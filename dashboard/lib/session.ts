@@ -7,7 +7,7 @@ import { serverEnv } from "./env";
 // The credential lives in an encrypted, httpOnly cookie. Browser code cannot
 // read it, and without DASHBOARD_SESSION_SECRET nobody can decrypt it.
 
-const COOKIE = "rb_session";
+export const SESSION_COOKIE = "rb_session";
 const MAX_AGE_SECONDS = 12 * 60 * 60;
 
 export interface Session {
@@ -51,7 +51,7 @@ export async function readSession(): Promise<Session | null> {
   // A session belongs to one request, and checking its expiry reads the
   // clock. This keeps it out of any prerender.
   await connection();
-  const value = (await cookies()).get(COOKIE)?.value;
+  const value = (await cookies()).get(SESSION_COOKIE)?.value;
   const session = value ? unseal<Session>(value) : null;
   // Sessions from before SSO have no kind: they hold an admin key.
   return session ? { ...session, kind: session.kind ?? "key" } : null;
@@ -64,7 +64,7 @@ export async function writeSession(
   expiresAt = Date.now() + MAX_AGE_SECONDS * 1000,
 ): Promise<void> {
   const session: Session = { apiKey, actor, kind, expiresAt };
-  (await cookies()).set(COOKIE, seal(session), {
+  (await cookies()).set(SESSION_COOKIE, seal(session), {
     httpOnly: true,
     sameSite: "strict",
     secure: process.env.NODE_ENV === "production",
@@ -74,5 +74,5 @@ export async function writeSession(
 }
 
 export async function clearSession(): Promise<void> {
-  (await cookies()).delete(COOKIE);
+  (await cookies()).delete(SESSION_COOKIE);
 }

@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { Geist, JetBrains_Mono, Jura } from "next/font/google";
+import { Geist, JetBrains_Mono, Sora } from "next/font/google";
 import "./globals.css";
 
 const geist = Geist({ variable: "--font-sans", subsets: ["latin"] });
-const jura = Jura({ variable: "--font-jura", subsets: ["latin"], weight: ["400", "500"] });
+// Same faces as riskbound.ai: Sora light for headings, Geist for the rest.
+const sora = Sora({ variable: "--font-sora", subsets: ["latin"], weight: ["300", "400"] });
 const jetbrains = JetBrains_Mono({ variable: "--font-jetbrains", subsets: ["latin"] });
 
 export const metadata: Metadata = {
@@ -16,7 +17,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geist.variable} ${jura.variable} ${jetbrains.variable} h-full antialiased`}
+      className={`${geist.variable} ${sora.variable} ${jetbrains.variable} h-full antialiased`}
     >
       <body className="min-h-full">{children}</body>
     </html>
