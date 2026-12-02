@@ -1,7 +1,11 @@
 # Riskbound SDK (TypeScript)
 
 The TypeScript SDK. It asks Riskbound before an AI agent acts, then carries out
-the answer. It has no dependencies and is not published yet.
+the answer. It has no dependencies.
+
+```sh
+npm install @riskbound/sdk
+```
 
 ```ts
 import { createRiskbound, RiskboundBlockedError } from "@riskbound/sdk";

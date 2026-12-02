@@ -2,7 +2,7 @@
   "name": "@riskbound/gateway",
   "version": "0.1.0",
   "private": true,
-  "description": "An MCP proxy that asks Riskbound before every tool call. Not published yet.",
+  "description": "An MCP proxy that asks Riskbound before every tool call. Ships as the riskbound-gateway container image.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
