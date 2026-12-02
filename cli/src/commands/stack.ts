@@ -23,7 +23,7 @@ import {
 
 export const COMPOSE_TEXT: string = composeText;
 
-// The GitHub organisation that will publish the images at launch. Change it
+// The GitHub organisation that publishes the images. Change it
 // per install with `init --owner`, or in config.json.
 const DEFAULT_IMAGE_OWNER = 'riskboundhq';
 
