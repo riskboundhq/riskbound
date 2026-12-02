@@ -1,0 +1,57 @@
+[
+  {
+    "name": "viewer access for 8 hours goes through",
+    "tool": "grant_access",
+    "params": { "grantee": "alice@example.com", "role": "viewer", "duration_hours": 8 },
+    "expect": { "outcome": "allow", "reasons": ["grant-viewer-short"] }
+  },
+  {
+    "name": "viewer access for a week waits for a person",
+    "tool": "grant_access",
+    "params": { "grantee": "alice@example.com", "role": "viewer", "duration_hours": 168 },
+    "expect": { "outcome": "ask_human", "reasons": ["grant-needs-approval"] }
+  },
+  {
+    "name": "editor access waits for a person",
+    "tool": "grant_access",
+    "params": { "grantee": "alice@example.com", "role": "editor", "duration_hours": 8 },
+    "expect": { "outcome": "ask_human", "reasons": ["grant-needs-approval"] }
+  },
+  {
+    "name": "admin access is blocked",
+    "tool": "grant_access",
+    "params": { "grantee": "alice@example.com", "role": "admin", "duration_hours": 1 },
+    "expect": { "outcome": "block", "reasons": ["grant-roles-not-allowed"] }
+  },
+  {
+    "name": "an agent granting access to itself is blocked",
+    "agent": "ops-bot",
+    "tool": "grant_access",
+    "params": { "grantee": "ops-bot", "role": "viewer", "duration_hours": 1 },
+    "expect": { "outcome": "block", "reasons": ["grant-not-to-self"] }
+  },
+  {
+    "name": "access for longer than 30 days is blocked",
+    "tool": "grant_access",
+    "params": { "grantee": "alice@example.com", "role": "viewer", "duration_hours": 2000 },
+    "expect": { "outcome": "block", "reasons": ["grant-max-duration"] }
+  },
+  {
+    "name": "removing editor access goes through",
+    "tool": "revoke_access",
+    "params": { "grantee": "alice@example.com", "role": "editor" },
+    "expect": { "outcome": "allow", "reasons": ["revoke-ordinary"] }
+  },
+  {
+    "name": "removing admin access waits for a person",
+    "tool": "revoke_access",
+    "params": { "grantee": "alice@example.com", "role": "admin" },
+    "expect": { "outcome": "ask_human", "reasons": ["revoke-privileged-needs-approval"] }
+  },
+  {
+    "name": "a grant that does not say for how long is blocked",
+    "tool": "grant_access",
+    "params": { "grantee": "alice@example.com", "role": "viewer" },
+    "expect": { "outcome": "block", "reasons": ["policy_error"] }
+  }
+]

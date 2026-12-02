@@ -1,0 +1,18 @@
+# The API image needs only these. Everything else stays out, so a secret or
+# a large folder in the tree never reaches the build. dashboard/ and the
+# gateway have their own contexts and ignore files.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!nest-cli.json
+!src
+!ee/src
+!ee/LICENSE
+!drizzle
+!scripts/create-tenant.ts
+!scripts/seed-showcase.ts
+# The policy templates, for seed-showcase in the image.
+!policies/*/*.cedar
+**/*.spec.ts

@@ -1,0 +1,298 @@
+[
+  {
+    "name": "a ₹180 refund for a missing item goes through",
+    "tool": "refund_order",
+    "params": {
+      "order_id": "FD-90211",
+      "amount_minor": 18000,
+      "currency": "INR",
+      "reason": "missing_item",
+      "delivery_confirmed": true,
+      "customer_refunds_7d": 0
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "food-refund-small"
+      ]
+    }
+  },
+  {
+    "name": "a ₹1,450 refund for a wrong order waits for a person",
+    "tool": "refund_order",
+    "params": {
+      "order_id": "FD-90212",
+      "amount_minor": 145000,
+      "currency": "INR",
+      "reason": "wrong_item",
+      "delivery_confirmed": true,
+      "customer_refunds_7d": 0
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "food-refund-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "'not delivered' on an order marked delivered waits for a person",
+    "tool": "refund_order",
+    "params": {
+      "amount_minor": 32000,
+      "currency": "INR",
+      "reason": "not_delivered",
+      "delivery_confirmed": true,
+      "customer_refunds_7d": 0
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "food-refund-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "'not delivered' with no delivery mark goes through",
+    "tool": "refund_order",
+    "params": {
+      "amount_minor": 32000,
+      "currency": "INR",
+      "reason": "not_delivered",
+      "delivery_confirmed": false,
+      "customer_refunds_7d": 0
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "food-refund-small"
+      ]
+    }
+  },
+  {
+    "name": "a fourth refund this week waits for a person",
+    "tool": "refund_order",
+    "params": {
+      "amount_minor": 9000,
+      "currency": "INR",
+      "reason": "late",
+      "delivery_confirmed": true,
+      "customer_refunds_7d": 3
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "food-refund-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "a ₹5,000 refund never runs",
+    "tool": "refund_order",
+    "params": {
+      "amount_minor": 500000,
+      "currency": "INR",
+      "reason": "quality",
+      "delivery_confirmed": true,
+      "customer_refunds_7d": 0
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "food-refund-hard-cap"
+      ]
+    }
+  },
+  {
+    "name": "a refund in dollars is blocked",
+    "tool": "refund_order",
+    "params": {
+      "amount_minor": 1000,
+      "currency": "USD",
+      "reason": "late",
+      "delivery_confirmed": true,
+      "customer_refunds_7d": 0
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "food-refund-currency"
+      ]
+    }
+  },
+  {
+    "name": "a refund past the ₹2,00,000 daily budget is blocked",
+    "tool": "refund_order",
+    "params": {
+      "amount_minor": 20000,
+      "currency": "INR",
+      "reason": "late",
+      "delivery_confirmed": true,
+      "customer_refunds_7d": 0
+    },
+    "spent_today_minor": 19990000,
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "food-refund-daily-budget"
+      ]
+    }
+  },
+  {
+    "name": "a refund with no reason is blocked",
+    "tool": "refund_order",
+    "params": {
+      "amount_minor": 20000,
+      "currency": "INR",
+      "delivery_confirmed": true,
+      "customer_refunds_7d": 0
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "policy_error"
+      ]
+    }
+  },
+  {
+    "name": "₹75 of wallet credit goes through",
+    "tool": "credit_wallet",
+    "params": {
+      "amount_minor": 7500,
+      "currency": "INR"
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "food-wallet-small"
+      ]
+    }
+  },
+  {
+    "name": "₹400 of wallet credit waits for a person",
+    "tool": "credit_wallet",
+    "params": {
+      "amount_minor": 40000,
+      "currency": "INR"
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "food-wallet-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "₹2,000 of wallet credit is blocked",
+    "tool": "credit_wallet",
+    "params": {
+      "amount_minor": 200000,
+      "currency": "INR"
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "food-wallet-hard-cap"
+      ]
+    }
+  },
+  {
+    "name": "a ₹150 rain incentive for a partner goes through",
+    "tool": "pay_partner_incentive",
+    "params": {
+      "amount_minor": 15000,
+      "currency": "INR"
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "food-incentive-small"
+      ]
+    }
+  },
+  {
+    "name": "a ₹800 incentive waits for a person",
+    "tool": "pay_partner_incentive",
+    "params": {
+      "amount_minor": 80000,
+      "currency": "INR"
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "food-incentive-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "a ₹5,000 incentive is blocked",
+    "tool": "pay_partner_incentive",
+    "params": {
+      "amount_minor": 500000,
+      "currency": "INR"
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "food-incentive-hard-cap"
+      ]
+    }
+  },
+  {
+    "name": "cancelling before the restaurant accepts goes through",
+    "tool": "cancel_order",
+    "params": {
+      "restaurant_accepted": false,
+      "food_prepared": false
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "food-cancel-before-accept"
+      ]
+    }
+  },
+  {
+    "name": "cancelling after it accepts waits for a person",
+    "tool": "cancel_order",
+    "params": {
+      "restaurant_accepted": true,
+      "food_prepared": false
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "food-cancel-before-prep"
+      ]
+    }
+  },
+  {
+    "name": "cancelling prepared food gets a dry run of the cost",
+    "tool": "cancel_order",
+    "params": {
+      "restaurant_accepted": true,
+      "food_prepared": true
+    },
+    "dry_run_supported": true,
+    "expect": {
+      "outcome": "dry_run",
+      "reasons": [
+        "food-cancel-prepared-preview"
+      ]
+    }
+  },
+  {
+    "name": "cancelling prepared food without a dry run is blocked",
+    "tool": "cancel_order",
+    "params": {
+      "restaurant_accepted": true,
+      "food_prepared": true
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "no_matching_policy"
+      ]
+    }
+  }
+]

@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Generic, Literal, Optional, TypedDict, TypeVar
+
+# The wire contract is the backend's /v1/decisions routes, in
+# ../src/modules/decisions, and matches the TypeScript SDK (../sdk/src/types.ts).
+
+Outcome = Literal["allow", "ask_human", "dry_run", "block"]
+
+DecisionStatus = Literal[
+    "allowed",
+    "pending_approval",
+    "approved",
+    "rejected",
+    "expired",
+    "dry_run",
+    "blocked",
+    "executed",
+    "failed",
+]
+
+# closed: if Riskbound cannot be reached, the action does not run. The default.
+# open: if Riskbound cannot be reached, the action runs unchecked.
+FailMode = Literal["closed", "open"]
+
+# await: the guard returns once the result report is sent. The default.
+# background: the guard returns as soon as the action does; the report is
+# sent after, on a daemon thread (or a task, for the async client).
+ReportResultMode = Literal["await", "background"]
+
+
+class Approval(TypedDict):
+    id: str
+    status: str
+    expiresAt: str
+
+
+class Decision(TypedDict):
+    """What the backend returns for a decision."""
+
+    id: str
+    outcome: Outcome
+    status: DecisionStatus
+    reasons: list[str]
+    agent: str
+    tool: str
+    policyVersion: Optional[int]
+    approval: Optional[Approval]
+    createdAt: str
+
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class GuardResult(Generic[T]):
+    """What happened.
+
+    ran: True if the real action ran.
+    outcome: "allow" or "ask_human" when it ran after a check, "dry_run" when
+    only the dry-run handler ran, "fail_open" when Riskbound was unreachable and
+    the guard is set to fail open.
+    decision_id: None only for fail_open.
+    value: what the action (or the dry-run handler) returned.
+    """
+
+    ran: bool
+    outcome: Literal["allow", "ask_human", "dry_run", "fail_open"]
+    decision_id: Optional[str]
+    value: T

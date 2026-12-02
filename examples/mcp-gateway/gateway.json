@@ -1,0 +1,22 @@
+{
+  "agent": "support-bot",
+  "riskbound": {
+    "baseUrl": "http://localhost:8200",
+    "apiKeyEnv": "RISKBOUND_API_KEY",
+    "approvalTimeoutMs": 300000,
+    "approvalPollMs": 1000
+  },
+  "upstream": {
+    "command": "node",
+    "args": ["--import", "tsx", "payments-server.ts"],
+    "env": { "PAYMENTS_API_KEY": "${PAYMENTS_API_KEY}" }
+  },
+  "readOnlyTools": ["list_orders"],
+  "allowedTools": ["list_orders", "refund_payment"],
+  "tools": {
+    "refund_payment": {
+      "tool": "refund",
+      "params": { "amount_minor": "amount_cents" }
+    }
+  }
+}

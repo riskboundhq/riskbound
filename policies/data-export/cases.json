@@ -1,0 +1,52 @@
+[
+  {
+    "name": "500 rows without PII to an internal place goes through",
+    "tool": "export_customer_data",
+    "params": { "row_count": 500, "includes_pii": false, "destination": "internal" },
+    "expect": { "outcome": "allow", "reasons": ["export-small-internal"] }
+  },
+  {
+    "name": "500 rows with PII to an internal place waits for a person",
+    "tool": "export_customer_data",
+    "params": { "row_count": 500, "includes_pii": true, "destination": "internal" },
+    "expect": { "outcome": "ask_human", "reasons": ["export-needs-approval"] }
+  },
+  {
+    "name": "50,000 rows without PII to an outside place waits for a person",
+    "tool": "export_customer_data",
+    "params": { "row_count": 50000, "includes_pii": false, "destination": "external" },
+    "expect": { "outcome": "ask_human", "reasons": ["export-needs-approval"] }
+  },
+  {
+    "name": "PII to an outside place is blocked, however few rows",
+    "tool": "export_customer_data",
+    "params": { "row_count": 10, "includes_pii": true, "destination": "external" },
+    "expect": { "outcome": "block", "reasons": ["export-no-pii-outside"] }
+  },
+  {
+    "name": "500,000 rows gets a dry run when the caller has one",
+    "tool": "export_customer_data",
+    "params": { "row_count": 500000, "includes_pii": false, "destination": "internal" },
+    "dry_run_supported": true,
+    "expect": { "outcome": "dry_run", "reasons": ["export-large-dry-run"] }
+  },
+  {
+    "name": "500,000 rows is blocked when the caller has no dry run",
+    "tool": "export_customer_data",
+    "params": { "row_count": 500000, "includes_pii": false, "destination": "internal" },
+    "expect": { "outcome": "block", "reasons": ["no_matching_policy"] }
+  },
+  {
+    "name": "2,000,000 rows is over the hard cap, even as a dry run",
+    "tool": "export_customer_data",
+    "params": { "row_count": 2000000, "includes_pii": false, "destination": "internal" },
+    "dry_run_supported": true,
+    "expect": { "outcome": "block", "reasons": ["export-hard-cap"] }
+  },
+  {
+    "name": "an export that does not say whether it holds PII is blocked",
+    "tool": "export_customer_data",
+    "params": { "row_count": 10, "destination": "internal" },
+    "expect": { "outcome": "block", "reasons": ["policy_error"] }
+  }
+]

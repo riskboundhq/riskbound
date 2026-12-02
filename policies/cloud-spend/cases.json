@@ -1,0 +1,52 @@
+[
+  {
+    "name": "a $40 a month instance goes through",
+    "tool": "provision_resource",
+    "params": { "resource_type": "vm", "region": "us-east-1", "monthly_cost_minor": 4000 },
+    "expect": { "outcome": "allow", "reasons": ["cloud-small"] }
+  },
+  {
+    "name": "a $2,000 a month database waits for a person",
+    "tool": "provision_resource",
+    "params": { "resource_type": "database", "region": "eu-west-1", "monthly_cost_minor": 200000 },
+    "expect": { "outcome": "ask_human", "reasons": ["cloud-needs-approval"] }
+  },
+  {
+    "name": "a cheap GPU still waits for a person",
+    "tool": "provision_resource",
+    "params": { "resource_type": "gpu", "region": "us-east-1", "monthly_cost_minor": 5000 },
+    "expect": { "outcome": "ask_human", "reasons": ["cloud-needs-approval"] }
+  },
+  {
+    "name": "a $20,000 a month cluster gets a plan only",
+    "tool": "provision_resource",
+    "params": { "resource_type": "cluster", "region": "us-east-1", "monthly_cost_minor": 2000000 },
+    "dry_run_supported": true,
+    "expect": { "outcome": "dry_run", "reasons": ["cloud-plan-only"] }
+  },
+  {
+    "name": "a $20,000 a month cluster is blocked without a plan step",
+    "tool": "provision_resource",
+    "params": { "resource_type": "cluster", "region": "us-east-1", "monthly_cost_minor": 2000000 },
+    "expect": { "outcome": "block", "reasons": ["no_matching_policy"] }
+  },
+  {
+    "name": "$80,000 a month is blocked",
+    "tool": "provision_resource",
+    "params": { "resource_type": "cluster", "region": "us-east-1", "monthly_cost_minor": 8000000 },
+    "dry_run_supported": true,
+    "expect": { "outcome": "block", "reasons": ["cloud-hard-cap"] }
+  },
+  {
+    "name": "a region not on the list is blocked",
+    "tool": "provision_resource",
+    "params": { "resource_type": "vm", "region": "ap-south-1", "monthly_cost_minor": 4000 },
+    "expect": { "outcome": "block", "reasons": ["cloud-regions"] }
+  },
+  {
+    "name": "a resource with no cost estimate is blocked",
+    "tool": "provision_resource",
+    "params": { "resource_type": "vm", "region": "us-east-1" },
+    "expect": { "outcome": "block", "reasons": ["policy_error"] }
+  }
+]

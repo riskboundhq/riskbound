@@ -1,0 +1,85 @@
+export type Outcome = 'allow' | 'ask_human' | 'dry_run' | 'block';
+
+export type DecisionStatus =
+  | 'allowed'
+  | 'pending_approval'
+  | 'approved'
+  | 'rejected'
+  | 'expired'
+  | 'dry_run'
+  | 'blocked'
+  | 'executed'
+  | 'failed';
+
+// What the backend returns for a decision.
+export interface Decision {
+  id: string;
+  outcome: Outcome;
+  status: DecisionStatus;
+  reasons: string[];
+  agent: string;
+  tool: string;
+  policyVersion: number | null;
+  approval: { id: string; status: string; expiresAt: string } | null;
+  createdAt: string;
+}
+
+// closed: if Riskbound cannot be reached, the action does not run. The default.
+// open: if Riskbound cannot be reached, the action runs unchecked.
+export type FailMode = 'closed' | 'open';
+
+export type ReportResultMode = 'await' | 'background';
+
+export type Via = 'sdk' | 'gateway';
+
+export interface RiskboundOptions {
+  apiKey: string;
+  baseUrl: string;
+  // How long to wait for the backend before treating it as unreachable.
+  timeoutMs?: number;
+  failMode?: FailMode;
+  approval?: {
+    // How often to check whether a person has answered.
+    pollIntervalMs?: number;
+    // How long to wait for an answer before giving up. The action does not run.
+    timeoutMs?: number;
+  };
+  // When to send the result report after an action runs.
+  // await (default): the guard returns once the report is sent.
+  // background: the guard returns as soon as the action does, and the report
+  // is sent after. A failed report still goes to onError. Use it when the
+  // caller is waiting, and make sure the process lives long enough to send it.
+  reportResult?: ReportResultMode;
+  // Called when something goes wrong that the SDK chose not to throw, such
+  // as a failed result report after the action already ran.
+  onError?: (error: unknown) => void;
+  // How requests are labelled for the risk score. The gateway sets
+  // 'gateway'; agent code leaves it unset and gets 'sdk'. Riskbound blocks
+  // 'gateway' from any key that is not a gateway key (ADR 0012).
+  via?: Via;
+  // For tests.
+  fetch?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface GuardOptions {
+  // The registered name of the agent that is acting.
+  agent: string;
+  failMode?: FailMode;
+}
+
+export interface CallOptions<D> {
+  // Runs the action without side effects. Without it, policy never offers
+  // a dry run for this call.
+  dryRun?: () => Promise<D> | D;
+  // Send the same key again to get the same answer instead of a new decision.
+  idempotencyKey?: string;
+}
+
+export type GuardResult<T, D> =
+  // The action ran. `outcome` says whether it needed a person first.
+  | { ran: true; outcome: 'allow' | 'ask_human'; decisionId: string; value: T }
+  // Policy asked for a dry run, so only the dry-run handler ran.
+  | { ran: false; outcome: 'dry_run'; decisionId: string; value: D }
+  // Riskbound was unreachable and this guard is set to fail open.
+  | { ran: true; outcome: 'fail_open'; decisionId: null; value: T };

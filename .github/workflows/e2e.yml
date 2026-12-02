@@ -1,0 +1,65 @@
+name: E2E
+
+# The end-to-end suite in e2e/: builds the images, starts the deploy compose
+# stack on the runner, and drives it through the API, the SDK, the gateway
+# and the dashboard. Slow, so it runs nightly and by hand, not on every push.
+# See e2e/README.md.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 2 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    # The nightly run needs the Enterprise CI licence, so it runs only where
+    # the repository variable E2E_NIGHTLY is true. Manual runs always work.
+    if: github.event_name != 'schedule' || vars.E2E_NIGHTLY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # The same images both ways: Enterprise on, and Community, where the
+    # Insure and SSO tests skip and their routes must answer 402.
+    strategy:
+      fail-fast: false
+      matrix:
+        ee: ['1', '0']
+    name: e2e (RISKBOUND_EE=${{ matrix.ee }})
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            e2e/package-lock.json
+            sdk/package-lock.json
+            dashboard/package-lock.json
+      # The tests import the SDK from this repo.
+      - run: npm ci && npm run build
+        working-directory: sdk
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run typecheck
+      - run: npm run e2e
+        env:
+          CI: 'true'
+          E2E_EE: ${{ matrix.ee }}
+          E2E_LICENSE: ${{ secrets.RISKBOUND_E2E_LICENSE }}
+      - name: Keep the report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report-ee-${{ matrix.ee }}
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7

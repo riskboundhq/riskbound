@@ -1,0 +1,85 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { MakeLive } from "@/components/make-live";
+import { Loading, PageHeader } from "@/components/page-header";
+import { buttonVariants } from "@/components/ui/button";
+import { ApiError, api } from "@/lib/api";
+import { dateTime } from "@/lib/format";
+
+export const metadata: Metadata = { title: "Policy version" };
+
+export default function PolicyVersionPage({ params }: PageProps<"/policies/[version]">) {
+  return (
+    <div className="space-y-6">
+      <Suspense fallback={<Loading rows={6} />}>
+        <Detail params={params} />
+      </Suspense>
+    </div>
+  );
+}
+
+async function Detail({ params }: { params: PageProps<"/policies/[version]">["params"] }) {
+  const version = Number((await params).version);
+  if (!Number.isSafeInteger(version)) notFound();
+
+  let policy;
+  try {
+    policy = await api.policy(version);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) notFound();
+    throw err;
+  }
+  const live = policy.active ? null : await api.livePolicy();
+
+  return (
+    <>
+      <PageHeader title={`Policy v${policy.version}`} description={policy.note ?? "No note."}>
+        <Link href="/policies" className="text-sm text-muted-foreground hover:text-foreground">
+          ← All versions
+        </Link>
+      </PageHeader>
+
+      <dl className="grid gap-4 text-sm sm:grid-cols-4">
+        <Fact label="State">
+          {policy.active ? <span className="text-emerald-300">Live</span> : "Stored, not live"}
+        </Fact>
+        <Fact label="Fingerprint">
+          <span className="font-mono text-xs">{policy.sourceHash.slice(0, 16)}</span>
+        </Fact>
+        <Fact label="Created">{dateTime(policy.createdAt)}</Fact>
+        <Fact label="Went live">{policy.activatedAt ? dateTime(policy.activatedAt) : "Never"}</Fact>
+      </dl>
+
+      <div className="flex flex-wrap items-start gap-3">
+        {!policy.active && (
+          <MakeLive version={policy.version} liveVersion={live?.version ?? null} />
+        )}
+        <Link
+          href={`/policies/new?from=${policy.version}`}
+          className={buttonVariants({ variant: "outline" })}
+        >
+          Start a new version from this
+        </Link>
+      </div>
+
+      {/* The text goes in <code>: browsers drop a newline that directly follows
+          <pre>, which would make the page differ from what the server sent. */}
+      <pre className="overflow-x-auto rounded-md border border-border bg-card p-4 font-mono text-[13px] leading-6">
+        <code>{policy.source}</code>
+      </pre>
+    </>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
+        {label}
+      </dt>
+      <dd className="mt-1">{children}</dd>
+    </div>
+  );
+}

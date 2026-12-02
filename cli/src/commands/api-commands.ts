@@ -1,0 +1,287 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
+import { resolve } from 'node:path';
+import { Api, ApiError } from '../api.ts';
+import { CliError, type Context } from '../context.ts';
+import { loadInstall, readCredentials } from '../install.ts';
+
+// keys and policy: commands that call the running API with the admin key.
+
+// The API and key to use. RISKBOUND_API_URL and RISKBOUND_ADMIN_KEY win, so
+// these commands also work against a server elsewhere. Otherwise the local
+// install's port and saved credentials are used.
+function apiFor(ctx: Context, dir: string): Api {
+  const envUrl = ctx.env.RISKBOUND_API_URL;
+  const envKey = ctx.env.RISKBOUND_ADMIN_KEY;
+  if (envUrl && envKey) return new Api(ctx.fetch, envUrl.replace(/\/+$/, ''), envKey);
+
+  const install = loadInstall(dir);
+  const key = envKey ?? readCredentials(install.layout)?.adminKey;
+  if (!key) {
+    throw new CliError(
+      `No admin key. Run \`riskbound up\` to save it to ${install.layout.credentials}, or set RISKBOUND_ADMIN_KEY.`,
+    );
+  }
+  const url = envUrl ?? `http://127.0.0.1:${install.config.apiPort}`;
+  return new Api(ctx.fetch, url.replace(/\/+$/, ''), key);
+}
+
+const AGENT_KEY = /^[a-z0-9][a-z0-9_-]*$/;
+
+function actor(): string {
+  try {
+    return `cli:${userInfo().username}`;
+  } catch {
+    return 'cli';
+  }
+}
+
+function keysRouteMissing(): CliError {
+  return new CliError(
+    [
+      'This Riskbound server has no /v1/keys route, so it cannot make agent keys.',
+      'Agent keys come with self-host mode (RISKBOUND_MODE=self_host). Run `riskbound upgrade`',
+      'to get a newer server.',
+    ].join('\n'),
+  );
+}
+
+export interface CreatedKey {
+  id?: string;
+  name?: string;
+  role?: string;
+  prefix?: string;
+  key: string;
+}
+
+// Registers the agent if it is new, then makes an agent key named after it.
+// The key is printed once; only its hash is kept on the server. An agent
+// key may call decisions; it is named for the agent, not bound to it
+// (docs/adr/0017).
+export async function keysCreate(
+  ctx: Context,
+  opts: { dir: string; agent: string; name?: string },
+): Promise<CreatedKey> {
+  if (!AGENT_KEY.test(opts.agent) || opts.agent.length > 120) {
+    throw new CliError('The agent name must use lowercase letters, digits, - and _, for example support-bot.', 2);
+  }
+  const api = apiFor(ctx, opts.dir);
+  try {
+    await api.request('POST', '/v1/agents', { key: opts.agent, name: opts.name ?? opts.agent });
+    ctx.io.out(`Registered agent ${opts.agent}.`);
+  } catch (err) {
+    // 409: the agent is already registered, which is fine.
+    if (!(err instanceof ApiError && err.status === 409)) throw err;
+  }
+  let created: CreatedKey;
+  try {
+    created = await api.request<CreatedKey>('POST', '/v1/keys', {
+      name: opts.name ?? opts.agent,
+      role: 'agent',
+      actor: actor(),
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) throw keysRouteMissing();
+    throw err;
+  }
+  if (!created || typeof created.key !== 'string') {
+    throw new CliError('The API made a key but did not return it. Check `riskbound keys list`.');
+  }
+  ctx.io.out(`Agent key for ${opts.agent}:`);
+  ctx.io.out('');
+  ctx.io.out(`  ${created.key}`);
+  ctx.io.out('');
+  ctx.io.out('Store it now. It is not shown again. Give it to the agent as RISKBOUND_API_KEY.');
+  return created;
+}
+
+export interface KeyView {
+  id: string;
+  name: string;
+  role: string;
+  prefix: string;
+  agents?: string[];
+  createdAt: string;
+  lastUsedAt?: string | null;
+  revokedAt?: string | null;
+}
+
+// Every key of the tenant: admin, agent and gateway keys, revoked ones too.
+export async function keysList(ctx: Context, opts: { dir: string; json?: boolean }): Promise<KeyView[]> {
+  const api = apiFor(ctx, opts.dir);
+  let rows: KeyView[];
+  try {
+    rows = await api.request<KeyView[]>('GET', '/v1/keys');
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) throw keysRouteMissing();
+    throw err;
+  }
+  if (opts.json) {
+    ctx.io.out(JSON.stringify(rows, null, 2));
+    return rows;
+  }
+  if (rows.length === 0) {
+    ctx.io.out('No keys. Make one with: riskbound keys create --agent <name>');
+    return rows;
+  }
+  ctx.io.out(`${'PREFIX'.padEnd(16)}${'ROLE'.padEnd(9)}${'STATUS'.padEnd(9)}${'CREATED'.padEnd(22)}NAME`);
+  for (const r of rows) {
+    const name = r.agents?.length ? `${r.name} (agents: ${r.agents.join(', ')})` : r.name;
+    ctx.io.out(
+      `${r.prefix.padEnd(16)}${r.role.padEnd(9)}${(r.revokedAt ? 'revoked' : 'active').padEnd(9)}${r.createdAt.slice(0, 19).replace('T', ' ').padEnd(22)}${name}`,
+    );
+  }
+  return rows;
+}
+
+function readPolicy(ctx: Context, file: string): string {
+  const path = resolve(ctx.cwd, file);
+  if (!existsSync(path)) throw new CliError(`No such file: ${file}`, 2);
+  const source = readFileSync(path, 'utf8');
+  if (!source.trim()) throw new CliError(`${file} is empty.`, 2);
+  return source;
+}
+
+interface Result {
+  outcome: string;
+  reasons: string[];
+}
+interface Simulation {
+  draft: Result | null;
+  live: (Result & { version: number }) | null;
+}
+
+interface TestCase {
+  name?: string;
+  agent?: string;
+  tool: string;
+  params?: Record<string, unknown>;
+  spent_today_minor?: number;
+  dry_run_supported?: boolean;
+  expect?: string;
+}
+
+const OUTCOMES = ['allow', 'dry_run', 'ask_human', 'block'];
+
+function parseCases(text: string, file: string): TestCase[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new CliError(`${file} is not valid JSON.`, 2);
+  }
+  const list = Array.isArray(data) ? data : (data as { cases?: unknown })?.cases;
+  if (!Array.isArray(list) || list.length === 0) {
+    throw new CliError(`${file} must hold a list of cases, each with at least "tool".`, 2);
+  }
+  return list.map((c: Partial<TestCase>, i) => {
+    if (!c || typeof c.tool !== 'string') throw new CliError(`Case ${i + 1} in ${file} has no "tool".`, 2);
+    if (c.expect !== undefined && !OUTCOMES.includes(c.expect)) {
+      throw new CliError(`Case ${i + 1} in ${file}: expect must be one of ${OUTCOMES.join(', ')}.`, 2);
+    }
+    return c as TestCase;
+  });
+}
+
+// Tries a policy file against one request, or a list of cases, with the
+// simulator. Nothing is stored and nothing goes live. Returns false when a
+// case did not get the outcome it expected.
+export async function policyTest(
+  ctx: Context,
+  opts: {
+    dir: string;
+    file: string;
+    agent?: string;
+    tool?: string;
+    params?: string;
+    spentToday?: string;
+    dryRunSupported?: boolean;
+    expect?: string;
+    cases?: string;
+  },
+): Promise<boolean> {
+  const source = readPolicy(ctx, opts.file);
+  let cases: TestCase[];
+  if (opts.cases) {
+    const path = resolve(ctx.cwd, opts.cases);
+    if (!existsSync(path)) throw new CliError(`No such file: ${opts.cases}`, 2);
+    cases = parseCases(readFileSync(path, 'utf8'), opts.cases);
+  } else if (opts.tool) {
+    let params: Record<string, unknown> = {};
+    if (opts.params) {
+      try {
+        params = JSON.parse(opts.params) as Record<string, unknown>;
+      } catch {
+        throw new CliError('--params must be JSON, for example \'{"amount_minor": 4000}\'.', 2);
+      }
+    }
+    if (opts.expect !== undefined && !OUTCOMES.includes(opts.expect)) {
+      throw new CliError(`--expect must be one of ${OUTCOMES.join(', ')}.`, 2);
+    }
+    const spent = opts.spentToday === undefined ? undefined : Number(opts.spentToday);
+    if (spent !== undefined && (!Number.isInteger(spent) || spent < 0)) {
+      throw new CliError('--spent-today must be a whole number of minor units, such as cents.', 2);
+    }
+    cases = [
+      {
+        agent: opts.agent,
+        tool: opts.tool,
+        params,
+        spent_today_minor: spent,
+        dry_run_supported: opts.dryRunSupported,
+        expect: opts.expect,
+      },
+    ];
+  } else {
+    throw new CliError('Say what to try: --tool <tool> [--params <json>], or --cases <file.json>.', 2);
+  }
+
+  const api = apiFor(ctx, opts.dir);
+  let ok = true;
+  for (const [i, c] of cases.entries()) {
+    const sim = await api.request<Simulation>('POST', '/v1/policies/simulate', {
+      source,
+      agent: c.agent ?? opts.agent ?? 'test-agent',
+      tool: c.tool,
+      params: c.params ?? {},
+      ...(c.spent_today_minor === undefined ? {} : { spent_today_minor: c.spent_today_minor }),
+      ...(c.dry_run_supported === undefined ? {} : { dry_run_supported: c.dry_run_supported }),
+    });
+    const draft = sim.draft;
+    const got = draft?.outcome ?? 'block';
+    const pass = c.expect === undefined || c.expect === got;
+    if (!pass) ok = false;
+    const label = c.name ?? `${c.tool} ${JSON.stringify(c.params ?? {})}`;
+    const mark = c.expect === undefined ? ' ' : pass ? 'ok' : 'FAIL';
+    const reasons = draft?.reasons?.length ? ` (${draft.reasons.join(', ')})` : '';
+    const live = sim.live ? `live v${sim.live.version}: ${sim.live.outcome}` : 'no live policy';
+    ctx.io.out(
+      `${mark.padEnd(5)}${cases.length > 1 ? `${i + 1}. ` : ''}${label}: ${got}${reasons}${c.expect !== undefined && !pass ? `, expected ${c.expect}` : ''} [${live}]`,
+    );
+  }
+  if (cases.some((c) => c.expect !== undefined)) {
+    ctx.io.out(ok ? 'All cases got the expected outcome.' : 'Some cases did not get the expected outcome.');
+  }
+  return ok;
+}
+
+// Stores the file as a new policy version and, unless --draft, makes it live.
+export async function policyPush(
+  ctx: Context,
+  opts: { dir: string; file: string; note?: string; draft?: boolean },
+): Promise<number> {
+  const source = readPolicy(ctx, opts.file);
+  const api = apiFor(ctx, opts.dir);
+  const stored = await api.request<{ version: number }>('POST', '/v1/policies', {
+    source,
+    ...(opts.note ? { note: opts.note } : {}),
+  });
+  ctx.io.out(`Stored ${opts.file} as policy version ${stored.version}.`);
+  if (opts.draft) {
+    ctx.io.out(`Not live yet. Try it with \`riskbound policy test\`, then push without --draft.`);
+    return stored.version;
+  }
+  await api.request('POST', `/v1/policies/${stored.version}/activate`, { actor: actor() });
+  ctx.io.out(`Version ${stored.version} is live.`);
+  return stored.version;
+}

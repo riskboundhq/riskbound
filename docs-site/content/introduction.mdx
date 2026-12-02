@@ -1,0 +1,77 @@
+# Introduction
+
+Riskbound is a control layer for AI agents that act on your systems. Before
+an agent refunds a customer, sends money, changes records or runs code, it
+asks Riskbound. Riskbound checks your rules and answers. Every answer is kept
+in a signed record that you, an auditor or an insurer can check.
+
+## The problem it solves
+
+An AI agent can take real actions. Often the only thing that limits it is
+its prompt. A prompt is not a control: you cannot prove what it allowed, and
+you cannot stop it in one click. Riskbound puts a check, a person and a
+record between the agent and the action.
+
+## What it does
+
+<Cards>
+  <Card title="Control" href="/concepts/#policy">
+    A policy check before each sensitive action. Four answers: allow, ask a person, dry run or
+    block. Spending caps, rate limits and a kill switch.
+  </Card>
+  <Card title="Approvals" href="/guide/approvals/">
+    Actions that need a person wait for one. Answer in the dashboard, with the API or in Slack.
+  </Card>
+  <Card title="Watch" href="/concepts/#risk-score">
+    An inventory of your agents and a risk score in five parts, each with the numbers behind it.
+  </Card>
+  <Card title="Evidence" href="/guide/evidence/">
+    An append-only log, hash-chained and signed. Anyone with the export and the public key can check
+    it without trusting Riskbound.
+  </Card>
+</Cards>
+
+Your rules live in Riskbound, not in the agent. You change them without
+changing the agent, and each change is a new version on the record.
+
+## Two ways to connect an agent
+
+| Way                            | Code change                                     | Best for                               |
+| ------------------------------ | ----------------------------------------------- | -------------------------------------- |
+| **SDK** (TypeScript or Python) | A few lines around each sensitive action        | Agents you build and run yourself      |
+| **Gateway**                    | None. You change the agent's tool configuration | Agents that reach their tools over MCP |
+
+Both use the same rules, the same dashboard and the same record. You can use
+both at once.
+
+## Safe by default
+
+Riskbound fails closed. If it cannot reach a clear allow, because of a
+missing rule, an unknown agent, a timeout or an error, the action does not
+run. See [Fail closed](/architecture/fail-closed-by-default/).
+
+## Open source
+
+The Community edition is free under the Apache License 2.0 and is a
+complete product: policy checks, approvals, limits, Watch, signed evidence,
+the gateway, both SDKs, the dashboard and the CLI. Enterprise adds single
+sign-on, signing in AWS KMS, sealing evidence to write-once storage, and
+Insure. Pages mark those features <span className="badge-ee">Enterprise</span>.
+See [Editions](/editions/).
+
+## Where to go next
+
+<Cards>
+  <Card title="Install" href="/install/">
+    Run Riskbound on your own machine in a few minutes.
+  </Card>
+  <Card title="Concepts" href="/concepts/">
+    Policy, decision, outcome, approval, evidence, risk score.
+  </Card>
+  <Card title="Onboarding guide" href="/guide/">
+    Connect your first agent, step by step, with a lead and an engineer.
+  </Card>
+  <Card title="Policy library" href="/policies/">
+    Ready-made Cedar policies for refunds, payments, data export and more.
+  </Card>
+</Cards>

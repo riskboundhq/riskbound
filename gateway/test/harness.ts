@@ -1,0 +1,227 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { parseConfig } from '../src/config.js';
+import { createGatewayServer } from '../src/proxy.js';
+
+export interface UpstreamCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface RiskboundRequest {
+  method: string;
+  path: string;
+  body: Record<string, unknown> | undefined;
+}
+
+type Outcome = 'allow' | 'ask_human' | 'dry_run' | 'block';
+
+export interface StubOptions {
+  // Decides each POST /v1/decisions. Return a status number to fail it.
+  decide?: (
+    body: Record<string, unknown>,
+  ) => { outcome: Outcome; reasons?: string[] } | number;
+  // Statuses returned, in order, while an approval is polled. The last repeats.
+  polls?: string[];
+  // Throw for every request, as if the network were down.
+  unreachable?: boolean;
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+
+// A stand-in for the Riskbound API: records every request and answers from
+// the options.
+export function riskboundStub(options: StubOptions = {}) {
+  const requests: RiskboundRequest[] = [];
+  // Key checks are kept apart from the decision traffic tests look at.
+  const keyChecks: string[] = [];
+  // Keys Riskbound treats as revoked, and whether the key check route is
+  // down. Tests change these while sessions are open.
+  const revoked = new Set<string>();
+  const keyCheck = { down: false, status: 200 };
+  // What a live key is. A key starting rb_gateway_ is a gateway key bound
+  // to `gatewayAgents`; others are agent keys. Tests can change roles and
+  // tenants per key.
+  const keys = {
+    gatewayAgents: ['support-bot', 'billing-bot'],
+    roles: new Map<string, string>(),
+    tenants: new Map<string, string>(),
+  };
+  const polls = [...(options.polls ?? ['approved'])];
+  let pending: Record<string, unknown> | null = null;
+
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (options.unreachable) throw new TypeError('fetch failed');
+    const url = new URL(String(input));
+    if (url.pathname === '/v1/auth/key') {
+      const key = (new Headers(init?.headers).get('authorization') ?? '').replace(
+        /^Bearer /,
+        '',
+      );
+      keyChecks.push(key);
+      if (keyCheck.down) throw new TypeError('fetch failed');
+      if (revoked.has(key)) return json(401, { message: 'Unknown or revoked API key' });
+      if (keyCheck.status !== 200) return json(keyCheck.status, { message: 'stub' });
+      const role =
+        keys.roles.get(key) ?? (key.startsWith('rb_gateway_') ? 'gateway' : 'agent');
+      return json(200, {
+        tenantId: keys.tenants.get(key) ?? 'tenant_1',
+        role,
+        ...(role === 'gateway' ? { agents: keys.gatewayAgents } : {}),
+      });
+    }
+    const request: RiskboundRequest = {
+      method: init?.method ?? 'GET',
+      path: url.pathname,
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+    };
+    requests.push(request);
+
+    if (request.method === 'POST' && request.path === '/v1/decisions') {
+      const answer = options.decide?.(request.body ?? {}) ?? {
+        outcome: 'allow' as const,
+      };
+      if (typeof answer === 'number') return json(answer, { message: 'stub failure' });
+      const decision = {
+        id: 'dec_1',
+        outcome: answer.outcome,
+        status: {
+          allow: 'allowed',
+          ask_human: 'pending_approval',
+          dry_run: 'dry_run',
+          block: 'blocked',
+        }[answer.outcome],
+        reasons: answer.reasons ?? [],
+        agent: request.body?.agent,
+        tool: request.body?.tool,
+        policyVersion: 1,
+        approval: null,
+        createdAt: new Date().toISOString(),
+      };
+      pending = decision;
+      return json(200, decision);
+    }
+    if (request.method === 'GET' && request.path.startsWith('/v1/decisions/')) {
+      const status = polls.length > 1 ? polls.shift()! : polls[0]!;
+      return json(200, { ...pending, status });
+    }
+    if (request.method === 'POST' && request.path.endsWith('/result')) {
+      return json(200, { ...pending, status: request.body?.status });
+    }
+    return json(404, { message: 'not found' });
+  }) as typeof fetch;
+
+  return { requests, keyChecks, revoked, keyCheck, keys, fetch: fetchImpl };
+}
+
+// A small payments server standing in for a real MCP tool server.
+export async function startPaymentsServer() {
+  const calls: UpstreamCall[] = [];
+  const server = new McpServer(
+    { name: 'payments', version: '2.1.0' },
+    { instructions: 'Refunds and order lookups.' },
+  );
+  server.registerTool(
+    'list_orders',
+    { description: 'List recent orders', inputSchema: { customer: z.string() } },
+    async (args) => {
+      calls.push({ name: 'list_orders', args });
+      return { content: [{ type: 'text', text: 'ord_1, ord_2' }] };
+    },
+  );
+  server.registerTool(
+    'refund_payment',
+    {
+      description: 'Refund an order',
+      inputSchema: {
+        order_id: z.string(),
+        amount_cents: z.number().int(),
+        currency: z.string(),
+      },
+    },
+    async (args) => {
+      calls.push({ name: 'refund_payment', args });
+      return { content: [{ type: 'text', text: `refunded ${args.amount_cents}` }] };
+    },
+  );
+  server.registerTool(
+    'flaky_refund',
+    {
+      description: 'A refund that the processor declines',
+      inputSchema: { amount_cents: z.number() },
+    },
+    async (args) => {
+      calls.push({ name: 'flaky_refund', args });
+      return { isError: true, content: [{ type: 'text', text: 'card declined' }] };
+    },
+  );
+  server.registerResource(
+    'policy-doc',
+    'docs://refunds',
+    { description: 'Refund rules' },
+    async () => ({
+      contents: [{ uri: 'docs://refunds', text: 'Refunds within 30 days.' }],
+    }),
+  );
+
+  const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  const upstream = new Client({ name: 'riskbound-gateway', version: '0.1.0' });
+  await upstream.connect(clientSide);
+  return { calls, upstream };
+}
+
+export async function harness(
+  stub: StubOptions = {},
+  configOverrides: Record<string, unknown> = {},
+) {
+  const { calls, upstream } = await startPaymentsServer();
+  const riskbound = riskboundStub(stub);
+  const logs: string[] = [];
+  const timings: Array<{ tool: string; decisionMs: number; outcome: string }> = [];
+
+  const config = parseConfig({
+    agent: 'support-bot',
+    riskbound: {
+      baseUrl: 'http://riskbound.test',
+      approvalPollMs: 5,
+      approvalTimeoutMs: 2000,
+    },
+    upstream: { command: 'unused-in-tests' },
+    readOnlyTools: ['list_orders'],
+    tools: {
+      refund_payment: { tool: 'refund', params: { amount_minor: 'amount_cents' } },
+    },
+    ...configOverrides,
+  });
+
+  const gateway = createGatewayServer({
+    config,
+    upstream,
+    apiKey: 'rb_gateway_test',
+    fetch: riskbound.fetch,
+    log: (m) => logs.push(m),
+    onTiming: (t) => timings.push(t),
+  });
+
+  const [gatewaySide, agentSide] = InMemoryTransport.createLinkedPair();
+  await gateway.connect(gatewaySide);
+  const agent = new Client({ name: 'test-agent', version: '1.0.0' });
+  await agent.connect(agentSide);
+
+  return { agent, calls, requests: riskbound.requests, logs, timings };
+}
+
+export const REFUND = { order_id: 'ord_2291', amount_cents: 48000, currency: 'USD' };
+
+export function text(result: unknown): string {
+  const content = (result as { content?: Array<{ type: string; text?: string }> })
+    .content;
+  return content?.find((c) => c.type === 'text')?.text ?? '';
+}

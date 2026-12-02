@@ -1,0 +1,20 @@
+node_modules
+dist
+sdk/node_modules
+sdk/dist
+gateway/node_modules
+demo/node_modules
+gateway/dist
+dashboard/node_modules
+dashboard/.next
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+.DS_Store
+coverage
+
+# Operator-specific facts and local notes. Never committed, never exported.
+# See docs/oss/publish-checklist.md.
+ops/
+CLAUDE.local.md

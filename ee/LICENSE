@@ -1,0 +1,101 @@
+Riskbound Enterprise License
+
+Copyright (c) 2026 The Riskbound Authors. All rights reserved.
+
+This license applies to the files in the ee/ directory of this repository
+and every subdirectory of it (the "Software"). Files outside ee/ are
+licensed under the Apache License, Version 2.0, and this license does not
+change that. In this license, "Riskbound", "we" and "us" mean the Riskbound
+Authors, and "you" means the person or organisation using the Software.
+
+1. Definitions
+
+   "Production Use" means using the Software to process real data or to
+   control, record or support real actions of any business, including
+   internal business use. Running the Software only to develop, test,
+   evaluate or demonstrate it is not Production Use.
+
+   "Subscription" means a paid Riskbound Enterprise or Cloud subscription,
+   or another written agreement with Riskbound, that covers the Software.
+
+   "License Key" means a licence key issued by Riskbound for the Software,
+   which the Software checks to turn its features on.
+
+   "Order" means the order form, agreement or online terms under which you
+   obtained a Subscription.
+
+2. What you may do without a Subscription
+
+   You may read, copy, modify and run the Software for development,
+   testing, evaluation and demonstration, and contribute changes back to
+   Riskbound. You may not make Production Use of it.
+
+3. What you may do with a Subscription
+
+   While your Subscription is active and you comply with this license and
+   your Order, you may make Production Use of the Software with a valid
+   License Key, within the scope your Order sets (for example the number
+   of environments, agents or users). You may modify the Software for your
+   own use within that scope.
+
+4. Restrictions
+
+   Whether or not you have a Subscription, you may not:
+
+   (a) remove, disable, bypass or alter the License Key check, or use the
+       Software's features without a valid License Key;
+   (b) offer the Software, or a service substantially built on it, to third
+       parties as a hosted or managed service;
+   (c) sell, sublicense, distribute or otherwise transfer the Software, or
+       a modified version of it, except as your Order allows;
+   (d) remove or obscure any copyright, license or attribution notice.
+
+5. Contributions
+
+   If you send Riskbound a change to the Software, you grant Riskbound a
+   perpetual, worldwide, royalty-free, irrevocable license to use, modify,
+   distribute and sublicense it, and you confirm you have the right to
+   grant that license.
+
+6. Third-party components
+
+   The Software may include or depend on components under other licenses.
+   Those licenses govern those components.
+
+7. Ownership
+
+   Riskbound and its licensors own the Software and all rights in it. This
+   license grants no rights except those stated in it. All other rights
+   are reserved. Modifications you make remain subject to this license.
+
+8. Termination
+
+   This license ends automatically if you breach it, or for Production Use
+   when your Subscription ends. When it ends you must stop Production Use
+   of the Software. Sections 4, 5, 7, 9, 10 and 11 survive termination.
+
+9. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE AND NON-INFRINGEMENT, EXCEPT AS YOUR ORDER EXPRESSLY
+   PROVIDES.
+
+10. Limitation of liability
+
+   TO THE EXTENT THE LAW ALLOWS, AND EXCEPT AS YOUR ORDER EXPRESSLY
+   PROVIDES, RISKBOUND WILL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL,
+   SPECIAL, CONSEQUENTIAL OR PUNITIVE DAMAGES, OR FOR LOST PROFITS, DATA
+   OR GOODWILL, ARISING OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THIS
+   LICENSE, AND ITS TOTAL LIABILITY WILL NOT EXCEED THE FEES YOU PAID FOR
+   THE SOFTWARE IN THE TWELVE MONTHS BEFORE THE CLAIM.
+
+11. General
+
+   If your Order conflicts with this license, your Order governs. If any
+   part of this license is held unenforceable, the rest remains in effect.
+   Riskbound may publish new versions of this license; a new version
+   applies to Software released under it.
+
+To buy a Subscription or ask about this license, write to
+hello@riskbound.ai.

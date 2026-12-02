@@ -1,0 +1,342 @@
+# Architecture (Phase 1)
+
+## What Phase 1 delivers
+
+One thing: an agent asks before it acts, and gets one of four answers.
+
+| Outcome | Meaning | What the SDK does |
+|---|---|---|
+| `allow` | Inside policy | Runs the action, reports the result |
+| `ask_human` | Needs a person | Waits for approval, then runs or stops |
+| `dry_run` | Run without side effects | Calls the dry-run handler, never the real action |
+| `block` | Against policy, over a limit, or stopped | Throws. The action does not run |
+
+## Editions
+
+The code outside `ee/` is the Community edition, Apache 2.0. `ee/` holds the
+Enterprise features under a commercial licence: SSO for the dashboard, the
+KMS signer, sealing evidence, and Insure. They load only with a
+valid licence (`RISKBOUND_LICENSE`, ADR 0020), through `src/edition/load-edition.ts`, and plug into ports
+that Community defines and fills with a fail-closed default. Community
+never imports from `ee/` and builds with it deleted. Sections below that
+describe an Enterprise feature say so. Design: ADR 0018.
+
+## Components
+
+```
+ agent code
+     |
+     |  riskbound.guard("refund", ...)          sdk/
+     v
+ POST /v1/decisions  ----------------------->  backend (src/)
+                                                  |
+        1. authenticate the API key               |
+        2. kill switch and agent status           |
+        3. rate limit and spending cap            |
+        4. Cedar policy check                     |
+        5. append to the decision log             |
+        6. open an approval if needed  --------> Slack (or log)
+                                                  |
+ <-----------  outcome + reasons  ----------------+
+```
+
+The backend is the only component that decides. The SDK never decides; it
+carries out the answer. That keeps one place to audit.
+
+## The decision pipeline
+
+Order matters. Cheap, absolute checks run first, and every step fails closed.
+
+1. **Identity.** The API key maps to one tenant. Unknown key: 401.
+2. **Agent.** The agent must be registered and `active`. Unknown, paused or
+   killed agent: `block`.
+3. **Kill switch.** A tenant-wide switch blocks every agent at once.
+4. **Limits.** Per-agent rate limit and daily spending cap. Over either: `block`.
+5. **Policy.** The tenant's active Cedar policy set is evaluated. No active
+   policy: `block`.
+6. **Record.** The decision is appended to a hash-chained event log in the
+   same transaction that stores it.
+7. **Approval.** For `ask_human`, an approval is opened and a notifier is told.
+
+## How four outcomes come out of Cedar
+
+Cedar answers allow or deny for one action. Riskbound asks up to three
+questions, in order, using three Cedar actions:
+
+| Cedar action | If permitted, the outcome is |
+|---|---|
+| `Action::"act"` | `allow` |
+| `Action::"act_with_approval"` | `ask_human` |
+| `Action::"dry_run"` | `dry_run` |
+
+If none is permitted, the outcome is `block`. A `forbid` policy overrides any
+`permit`, which is how hard limits are written. See ADR 0002.
+
+## Data model
+
+| Table | Purpose | Mutable |
+|---|---|---|
+| `tenants` | One row per customer, holds the kill switch | Yes |
+| `api_keys` | Hashed keys with a role: `agent`, `admin` or `gateway` | Yes |
+| `gateway_key_agents` | The agents each gateway key may act for. Fixed when the key is made (ADR 0012) | Append only |
+| `agents` | Registered agents, status and limits | Yes |
+| `policies` | Versioned Cedar policy sets, one active per tenant | Append, plus an active flag |
+| `decisions` | Current state of each decision (a read model) | Yes |
+| `approvals` | Open and resolved approval requests | Yes |
+| `events` | The evidence: append-only, hash-chained per tenant | Never |
+| `evidence_seals` | Phase 3, Enterprise: one row per sealed object in the evidence bucket | Never |
+| `evidence_seal_status` | Phase 3, Enterprise: how sealing is going for each tenant | Yes |
+| `slack_settings` | Slack workspace and channel per tenant | Yes, each change is an event |
+| `slack_approvers` | Slack users who may answer approvals, and the name recorded | Yes, each change is an event |
+| `sso_settings` | Enterprise: a tenant's OIDC provider, client id, secret name, and whether SSO is required | Yes, each change is an event |
+| `user_sessions` | Enterprise: people signed in to the dashboard with SSO, by token hash | Revoked, never deleted |
+| `risk_scores` | Phase 4: saved risk scores with their inputs, a read model | Append only |
+
+`decisions` can always be rebuilt from `events`. Only the event log
+is evidence.
+
+Every table, Enterprise ones included, is made by a migration in
+`drizzle/`, one linear journal for both editions. The Drizzle definitions
+of the Enterprise tables are in `ee/src/db/schema.ts`, and Community code
+never queries them (ADR 0018).
+
+## Code layout (backend)
+
+```
+src/
+  config/      environment parsing, fails at boot on a bad value
+  db/          Drizzle schema, connection, migrations
+  common/      auth guard, validation pipe, hashing, errors
+  edition/     the edition gate, the ee/ loader, GET /v1/edition, the 402s
+  modules/
+    policy/      Cedar engine (pure) and policy storage
+    agents/      registry, pause, kill, tenant kill switch
+    limits/      rate limiter port and spending cap
+    decisions/   the pipeline and the event log
+    approvals/   approval lifecycle and notifier port
+    evidence/    Phase 3: local signer, signing keys, verify and export,
+                 the KMS signer and sealing ports
+    telemetry/   Phase 3: OpenTelemetry spans, exporting off by default
+    watch/       Phase 4: inventory, risk score, failure groups
+    standards/   Phase 5: framework catalogs, evidence per item, signed packs
+    slack/       Slack approval buttons: notifier, signature check, presses
+    health/
+ee/              Enterprise, commercial licence (ee/LICENSE)
+  src/
+    sso/         SSO for the dashboard
+    evidence/    the KMS signer
+    sealing/     seal store port, sealing, schedule, seal checks
+    insure/      Phase 6: exposure, price model port, signed insurer pack
+    db/          Drizzle definitions of the Enterprise tables
+  test/
+  dashboard/     SSO and Insure pages, copied into dashboard/ at build time
+```
+
+Rules the layout enforces:
+
+- **Core logic is plain TypeScript.** Services take their dependencies through
+  the constructor and have no framework decorators. Nest modules wire them
+  with factories. Tests build them directly.
+- **Ports for anything external.** The rate limiter and the approval notifier
+  are interfaces with an in-memory or log implementation for tests and local
+  runs, and a Redis or Slack implementation for production.
+- **Every table carries `tenant_id`**, and every query filters on it.
+  Postgres enforces it too: the API connects as `riskbound_app`, and
+  row-level security limits every query to the tenant of the request's key,
+  even one that forgets its filter (ADR 0015).
+
+## The gateway (Phase 2)
+
+The gateway is an MCP server that wraps the agent's real MCP tool server
+(ADR 0006). A local agent's MCP configuration starts the gateway over stdio
+instead of the tool server. A remote agent connects to it over Streamable
+HTTP. Either way the gateway starts the tool server itself.
+
+```
+ agent  --MCP (stdio or HTTP)-->  gateway  --MCP-->  real tool server
+                                     |
+                                     +--> POST /v1/decisions (gateway key)
+```
+
+- Tool calls are checked with the same decision pipeline, using the SDK's
+  `guard()`. Lists, resources and prompts pass straight through.
+- The exact arguments that were checked are the ones forwarded, so policy
+  sees the real amount.
+- Tools named as read-only in the gateway config skip the check.
+- An optional `allowedTools` list hides every other tool from the agent, and
+  the gateway refuses a call to one without asking Riskbound or calling it.
+- The tool server's credentials live in the gateway's environment, not the
+  agent's. That is what stops an agent from going around it.
+- The gateway decides with its own gateway key (ADR 0012). Only a gateway
+  key can mark a decision as made through the gateway, and only for the
+  agents it is bound to. The gateway will not start with any other key.
+- Over HTTP, every request carries the agent's own key as a Bearer token. The
+  gateway accepts only keys whose SHA-256 is in its config and that Riskbound
+  says are live and in the gateway key's tenant, and ties each session to its
+  key. That session's decisions are made with the gateway key and the agent
+  name the config gives it. One gateway can serve several agents.
+- The gateway answers the agent when the tool returns and reports the result
+  to Riskbound after, in the background.
+
+Measured on a laptop against a local Postgres and API (2026-12-01, 20 small
+refunds after warm-up, median): the check added 5.3 ms per call over stdio
+and 5.4 ms over HTTP. Before the result report moved to the background it
+added about 8 ms. What is left is the decision round trip. These are local
+numbers, not production numbers.
+
+## Evidence (Phase 3)
+
+### Signing
+
+Every event is signed when it is appended, inside the same transaction. The
+signature covers the event's hash, so it covers the chain too. What is hashed
+did not change. Production signs with a local Ed25519 key from the server's
+`.env` (ADR 0008), which is what Community offers. Enterprise can sign with
+an AWS KMS key instead, so the private key never leaves AWS
+(`EVIDENCE_SIGNER=kms`); on Community that setting stops the boot.
+Development can also sign nothing. If signing fails, the transaction rolls
+back and the API answers 503, which the SDK treats as a refusal. The full
+design is in `docs/adr/0007-signed-evidence.md`.
+
+| Piece | Where |
+|---|---|
+| Signer port and local signer | `src/modules/evidence/` |
+| KMS signer (Enterprise) | `ee/src/evidence/` |
+| Signing at append | `EventLog` in `src/modules/decisions/event-log.ts` |
+| Check the chain and every signature | `GET /v1/events/verify` |
+| The keys that signed a tenant's events, with periods and counts | `GET /v1/events/keys` |
+| All of the above in the dashboard, with the export as a download | `dashboard/app/(console)/evidence` |
+| Export a tenant's log as JSON lines | `GET /v1/events/export` |
+| Check an export without us | `scripts/verify-evidence.ts`, one file, Node only |
+
+Events from before signing stay unsigned and are reported as such. Every
+public key that ever signed is kept in `signing_keys`, so a key rotation
+leaves old events verifiable, and each key is accepted only for events dated
+inside the period it was in use, give or take 15 minutes (ADR 0007
+addenda).
+
+### Sealing (Enterprise)
+
+Sealing is an Enterprise feature in `ee/src/sealing/`. Community has none:
+verify reports every event as unsealed, `POST /v1/events/seal` answers 402,
+and any `EVIDENCE_SEALER` other than `none` stops the boot. With Enterprise
+it is optional and chosen by config (`EVIDENCE_SEALER=none|local|s3`,
+off by default). When it is on with S3, every few minutes each tenant's events that are not sealed yet are written
+as one object to an S3 bucket with Object Lock in compliance mode, where
+nobody can change or delete them before the retention date. Verify then
+compares the database with the seals, which catches the newest events being
+deleted and sealed events being rewritten, even by someone with the signing
+key. Sealing runs in the background and never blocks a decision; a failed
+seal is recorded, shown and retried. Events after the last seal are reported
+as unsealed. The full design is in `docs/adr/0009-seal-evidence-to-s3-object-lock.md`.
+
+| Piece | Where |
+|---|---|
+| The sealing port verify and export ask | `src/modules/evidence/sealing.ts` |
+| Seal store port, S3, local directory and in-memory stores | `ee/src/sealing/seal-store.ts`, `s3-seal-store.ts` |
+| Sealing and the schedule | `SealService`, `SealScheduler` in `ee/src/sealing/` |
+| Seal records and per-tenant status | `evidence_seals`, `evidence_seal_status` |
+| Seal now, list seals and status | `POST /v1/events/seal`, `GET /v1/events/seals` |
+| Compare the log with its seals | `GET /v1/events/verify` (`seals`), `scripts/verify-evidence.ts --seal` |
+
+### Telemetry
+
+Each decision makes one OpenTelemetry span, `riskbound.decision`, with the
+outcome, reasons, policy version, agent, tool and ids. Never the params and
+never a key: params can hold customer data, and a trace backend is not where
+evidence lives. Each seal run makes a `riskbound.seal` span. Spans go nowhere
+unless `OTEL_TRACES_EXPORTER=otlp`, which sends them to the endpoint in the
+standard `OTEL_EXPORTER_OTLP_*` variables. Code: `src/modules/telemetry/`.
+
+## Watch (Phase 4)
+
+Watch reads the decision log and never changes it. Code:
+`src/modules/watch/`. Routes are admin only, under `/v1/watch`.
+
+| Piece | Route | Notes |
+|---|---|---|
+| Inventory | `GET /v1/watch/inventory` | Every agent registered or seen, its tools, outcome and status counts, amounts per currency, and how requests arrived (`sdk`, `gateway`, direct). `gateway` means made by a gateway key (ADR 0012) |
+| Risk score | `GET /v1/watch/agents/:key/score?window_days=30` | Five parts, each with its inputs and reasons. No overall score until every part has enough data. See ADR 0010 |
+| Saved scores | `POST /v1/watch/scores`, `GET /v1/watch/agents/:key/scores` | Saved with inputs in `risk_scores`, a read model, not evidence |
+| Failure groups | `GET /v1/watch/failures?window_days=30&agent=` | Grouped by kind, cause and tool behind the `FailureGrouper` port. Deterministic for now |
+
+The dashboard shows them on Watch (inventory), Watch / agent (score with its
+breakdown) and Failures.
+
+## Standards packs (Phase 5)
+
+Maps Riskbound controls and a tenant's records to NIST AI RMF, ISO/IEC 42001,
+the EU AI Act, the OWASP Top 10 for Agentic Applications, MITRE ATLAS and
+AIUC-1. Reads only. Code: `src/modules/standards/`. Design: ADR 0013.
+
+| Piece | Where |
+|---|---|
+| One catalog per framework, versioned, with coverage, gaps and unsure notes | `src/modules/standards/frameworks/` |
+| The controls items point to, and how each reads its evidence | `src/modules/standards/controls.ts` |
+| Counts and samples for a tenant and window | `EvidenceCollector` |
+| List, report, signed export | `GET /v1/standards`, `/v1/standards/:framework`, `/v1/standards/:framework/export` |
+| Check a pack without us | `scripts/verify-standards-pack.ts`, with `--evidence` to tie it to the log |
+| Dashboard | `dashboard/app/(console)/standards` |
+
+A pack is a mapping to help an audit. It is not a certification or legal
+advice, and every page and pack says so.
+
+## Insure (Phase 6, Enterprise)
+
+Insure is an Enterprise feature. On a Community server its routes answer
+402. Riskbound does not carry risk or sell insurance. Insure hands licensed
+partner insurers a priced, evidenced picture of a tenant's agents. It reads
+Watch, the live policy and the evidence check, and changes nothing. Code:
+`ee/src/insure/`. Routes are admin only, under `/v1/insure`. Design:
+ADR 0014.
+
+| Piece | Route | Notes |
+|---|---|---|
+| Exposure | `GET /v1/insure/exposure?window_days=90` | Per agent: tools and action types, money moved, what policy and limits let it move, volumes, incidents, Watch score |
+| Price | `GET /v1/insure/price?window_days=90` | Indicative yearly expected loss with a range, every factor with its input and effect, and what would lower it. Behind the `RiskPriceModel` port; base rates are placeholders |
+| Insurer pack | `GET /v1/insure/pack?download=1` | Exposure, controls, record, price and evidence status, signed with the evidence signer, versioned |
+
+The dashboard shows them on Insure, with the pack as a download.
+
+## SDKs
+
+Two SDKs carry out decisions: TypeScript (`sdk/`) and Python
+(`sdk-python/`, sync and asyncio). Both send the same request, carry out the
+four outcomes the same way, poll for approvals with a timeout, fail closed,
+and report results. Neither decides (ADR 0005). Both send `via: "sdk"`.
+`via: "gateway"` from any key but a gateway key is blocked (ADR 0012).
+
+## Slack approval buttons
+
+Off unless `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET` are set. Then an
+`ask_human` request for a tenant with Slack settings is posted to its
+channel with Approve and Deny buttons. A press comes back to
+`POST /v1/slack/interactions`, is checked by its Slack signature, workspace
+and approver list, and resolves the approval through the same service as the
+dashboard. The event records the approver and the Slack user. Setup is under
+`/v1/slack` (admin). Code: `src/modules/slack/`. Design: ADR 0011.
+
+## SSO for the dashboard (Enterprise)
+
+SSO is an Enterprise feature. Community people sign in to the dashboard
+with an admin key, and `/v1/sso` answers 402. With Enterprise, it is off
+for a tenant until it has SSO settings (`PUT /v1/sso/settings`).
+Then people sign in to the dashboard through the tenant's OpenID Connect
+provider: the authorization code flow with PKCE, the client secret kept on
+the server in `SSO_CLIENT_SECRETS` and named in the settings. The backend
+checks the ID token and opens a 12-hour session whose token works like an
+admin key and names the person. Approvals and other changes made with it
+record the person, not what the request body says. A tenant can require
+SSO: the dashboard then refuses admin keys, and only a person signed in
+with SSO (or a Slack approver) can answer an approval. Admin keys keep
+working for machines. Code: `ee/src/sso/`, behind the `DASHBOARD_SSO` port
+in `src/modules/auth/dashboard-sso.ts`. Design: ADR 0016.
+
+## What Phase 1 leaves out, on purpose
+
+| Left out | Why | Phase |
+|---|---|---|
+| Gateway over HTTP for remote agents | The first slice speaks stdio, the transport local agents use | 2 |
+| Policy check inside the SDK process | Needs policy sync and a revocation story first | 2 |
+| Dashboard | API first; a partner can run Phase 1 from the API and Slack | 4 |
+| Risk scores | Needs the event history that Phase 1 starts collecting | 4 (built: see Watch above) |

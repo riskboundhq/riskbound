@@ -1,0 +1,16 @@
+{
+  "name": "riskbound-example-typescript-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A support agent that refunds orders, with Riskbound guard() around the refund.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx agent.ts"
+  },
+  "dependencies": {
+    "@riskbound/sdk": "file:../../sdk"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}

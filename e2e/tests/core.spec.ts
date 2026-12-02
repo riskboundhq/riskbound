@@ -1,0 +1,257 @@
+// Flows 3 to 7, through the TypeScript SDK and the dashboard: allow, ask a
+// human and approve in the dashboard, block, the kill switch, and the
+// evidence of all of it.
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { createRiskbound, RiskboundBlockedError } from '@riskbound/sdk';
+import { api, waitFor, type Api } from '../src/api';
+import { REPO_DIR, RUN_DIR } from '../src/stack';
+import { apiUrl, evidencePublicKeyFile, tenant, type Tenant } from '../src/target';
+
+test.describe.configure({ mode: 'serial' });
+
+let t: Tenant;
+let admin: Api;
+
+// The agent's side, with its own agent key from POST /v1/keys.
+function agentSdk() {
+  return createRiskbound({
+    apiKey: t.agentKey,
+    baseUrl: apiUrl,
+    approval: { pollIntervalMs: 250, timeoutMs: 120_000 },
+  });
+}
+
+// The real action, standing in for a payments API. It counts its calls, so
+// a test can show a blocked action never ran.
+function payments() {
+  const refunds: Array<{ order: string; amount: number }> = [];
+  return {
+    refunds,
+    refund: (order: string, amount: number) => {
+      refunds.push({ order, amount });
+      return { refunded: amount, order };
+    },
+  };
+}
+
+test.beforeAll(() => {
+  t = tenant();
+  admin = api(t.adminKey);
+});
+
+// Whatever happens, never leave the tenant stopped.
+test.afterAll(async () => {
+  if (admin) await admin.raw('POST', '/v1/kill-switch', { on: false, actor: 'E2E cleanup' });
+});
+
+test('3. an allowed action runs and is recorded', async () => {
+  const p = payments();
+  const refund = agentSdk().guard('refund', { agent: t.agent });
+  const order = `ord_${t.runId}_40`;
+
+  const result = await refund(
+    { order_id: order, amount_minor: 4000, currency: 'USD' },
+    () => p.refund(order, 4000),
+  );
+
+  expect(result).toMatchObject({ ran: true, outcome: 'allow', value: { refunded: 4000 } });
+  expect(p.refunds).toEqual([{ order, amount: 4000 }]);
+
+  // The SDK reported the result, so the decision says it ran.
+  const decision = await admin.get(`/v1/decisions/${result.decisionId}`);
+  expect(decision).toMatchObject({ outcome: 'allow', status: 'executed', agent: t.agent });
+  expect(decision.reasons).toContain('refund-small');
+});
+
+test('4. a refund over the limit waits for a person, who approves it in the dashboard', async ({
+  page,
+}) => {
+  const p = payments();
+  const refund = agentSdk().guard('refund', { agent: t.agent });
+  const order = `ord_${t.runId}_480`;
+
+  // The agent asks and waits. Nothing runs yet.
+  const waiting = refund({ order_id: order, amount_minor: 48000, currency: 'USD' }, () =>
+    p.refund(order, 48000),
+  );
+  let settled = false;
+  void waiting.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+
+  const approval = await waitFor('the approval to show up', async () => {
+    const pending: Array<{ id: string; agent: string; params: Record<string, unknown> }> =
+      await admin.get('/v1/approvals');
+    return pending.find((a) => a.agent === t.agent && a.params.order_id === order);
+  });
+  expect(settled).toBe(false);
+  expect(p.refunds).toEqual([]);
+
+  // A person in finance signs in to the dashboard with the admin key.
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Finance');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  // The request is on the approvals page with its amount, and they approve it.
+  await page.goto('/approvals');
+  const row = page.getByRole('listitem').filter({ hasText: order });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('$480.00');
+  await expect(row).toContainText('refund-needs-approval');
+  await row.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: order })).toHaveCount(0);
+
+  // The agent's call goes through and the action runs, once.
+  const result = await waiting;
+  expect(result).toMatchObject({ ran: true, outcome: 'ask_human' });
+  expect(p.refunds).toEqual([{ order, amount: 48000 }]);
+
+  const decision = await admin.get(`/v1/decisions/${result.decisionId}`);
+  expect(decision.approval).toMatchObject({ id: approval.id, status: 'approved' });
+  expect(decision.status).toBe('executed');
+
+  // The approval names the person who signed in, in the evidence log.
+  const exported = await admin.raw('GET', '/v1/events/export');
+  const resolved = exported.text
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+    .find((e) => e.type === 'approval.resolved' && e.decision_id === result.decisionId);
+  expect(JSON.stringify(resolved?.payload)).toContain('E2E Finance');
+});
+
+test('4b. the Keys page makes a key, shows it once, and revokes it', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Admin');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  await page.goto('/keys');
+  // The agent's key from setup is listed with its prefix, never in full.
+  await expect(page.getByTestId(`key-${t.agentKey.slice(0, 14)}`)).toContainText('agent');
+  await expect(page.locator('body')).not.toContainText(t.agentKey);
+
+  const name = `e2e dashboard key ${t.runId}`;
+  await page.getByLabel('Name').fill(name);
+  await page.getByRole('button', { name: 'Make key' }).click();
+  const shown = (await page.getByTestId('new-key').textContent())?.trim() ?? '';
+  expect(shown).toMatch(/^rb_agent_/);
+  expect((await api(shown).raw('GET', '/v1/auth/key')).status).toBe(200);
+
+  // Gone after a reload: only its hash is kept.
+  await page.reload();
+  await expect(page.getByTestId('new-key')).toHaveCount(0);
+  const row = page.getByTestId(`key-${shown.slice(0, 14)}`);
+  await expect(row).toContainText(name);
+
+  // Revoking asks first, then the key stops working.
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await page.getByRole('button', { name: 'Revoke key' }).click();
+  await expect(row).toContainText('Revoked');
+  expect((await api(shown).raw('GET', '/v1/auth/key')).status).toBe(401);
+});
+
+test('5. a blocked action never reaches the tool', async () => {
+  const p = payments();
+  const refund = agentSdk().guard('refund', { agent: t.agent });
+  const order = `ord_${t.runId}_900`;
+
+  const attempt = refund({ order_id: order, amount_minor: 90000, currency: 'USD' }, () =>
+    p.refund(order, 90000),
+  );
+  await expect(attempt).rejects.toBeInstanceOf(RiskboundBlockedError);
+  const err = (await attempt.catch((e: unknown) => e)) as RiskboundBlockedError;
+  expect(err.reasons).toContain('refund-hard-cap');
+  expect(p.refunds).toEqual([]);
+
+  // Recorded all the same.
+  const blocked: Array<{ agent: string; reasons: string[] }> = await admin.get(
+    '/v1/decisions?outcome=block&limit=20',
+  );
+  expect(blocked.some((d) => d.agent === t.agent && d.reasons.includes('refund-hard-cap'))).toBe(
+    true,
+  );
+});
+
+test('6. the kill switch stops everything, and releasing it lets work go on', async () => {
+  const p = payments();
+  const sdk = agentSdk();
+  const refund = sdk.guard('refund', { agent: t.agent });
+  const lookup = sdk.guard('lookup_order', { agent: t.agent });
+
+  await admin.post('/v1/kill-switch', { on: true, actor: 'E2E On-call', reason: 'e2e drill' });
+  expect(await admin.get('/v1/tenant')).toMatchObject({ killSwitch: true });
+
+  // Even a small refund and a plain lookup, which policy allows, are stopped.
+  for (const [guard, params] of [
+    [refund, { order_id: `ord_${t.runId}_ks`, amount_minor: 100, currency: 'USD' }],
+    [lookup, { order_id: `ord_${t.runId}_ks` }],
+  ] as const) {
+    const attempt = guard(params, () => p.refund('should-not-run', 0));
+    const err = await attempt.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(RiskboundBlockedError);
+    expect((err as RiskboundBlockedError).reasons).toContain('kill_switch');
+  }
+  expect(p.refunds).toEqual([]);
+
+  await admin.post('/v1/kill-switch', { on: false, actor: 'E2E On-call' });
+  expect(await admin.get('/v1/tenant')).toMatchObject({ killSwitch: false });
+  const after = await refund(
+    { order_id: `ord_${t.runId}_after`, amount_minor: 100, currency: 'USD' },
+    () => p.refund('after', 100),
+  );
+  expect(after.outcome).toBe('allow');
+  expect(p.refunds).toHaveLength(1);
+});
+
+test('7. the evidence verifies, and the export checks out with verify-evidence.ts', async () => {
+  // The server's own check.
+  const verify = await admin.get('/v1/events/verify');
+  expect(verify).toMatchObject({ ok: true, chain: { ok: true } });
+  expect(verify.checked).toBeGreaterThan(5);
+
+  // The export, checked by the standalone script with a public key we hold
+  // ourselves, not one the export offers.
+  const keyFile = evidencePublicKeyFile();
+  test.skip(!keyFile, 'Set E2E_EVIDENCE_PUBLIC_KEY to check the export against a remote server');
+
+  const exported = await admin.raw('GET', '/v1/events/export');
+  expect(exported.status).toBe(200);
+  const file = join(RUN_DIR, 'evidence-export.jsonl');
+  writeFileSync(file, exported.text);
+
+  const header = JSON.parse(exported.text.split('\n')[0]!);
+  expect(header).toMatchObject({ kind: 'header', tenant_id: t.tenantId });
+
+  const script = join(REPO_DIR, 'scripts', 'verify-evidence.ts');
+  const check = (path: string) =>
+    spawnSync(process.execPath, [script, '--public-key', keyFile!, '--require-signed', path], {
+      encoding: 'utf8',
+    });
+
+  const good = check(file);
+  expect(good.status, good.stdout + good.stderr).toBe(0);
+  expect(good.stdout).toContain('Result: OK');
+  expect(good.stdout).toContain(`Events checked: ${header.event_count}`);
+
+  // Change one amount in one event and the same check fails.
+  const lines = readFileSync(file, 'utf8').split('\n');
+  const i = lines.findIndex((l) => l.includes('"amount_minor":48000'));
+  expect(i).toBeGreaterThan(0);
+  lines[i] = lines[i]!.replace('"amount_minor":48000', '"amount_minor":4800');
+  const tampered = join(RUN_DIR, 'evidence-export-tampered.jsonl');
+  writeFileSync(tampered, lines.join('\n'));
+  const bad = check(tampered);
+  expect(bad.status).toBe(1);
+  expect(bad.stdout).toContain('Result: FAILED');
+});

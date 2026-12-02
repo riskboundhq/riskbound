@@ -1,0 +1,520 @@
+import { and, desc, eq, lt } from 'drizzle-orm';
+import type { Clock } from '../../common/clock';
+import {
+  ConflictError,
+  ForbiddenError,
+  InvalidInputError,
+  NotFoundError,
+} from '../../common/errors';
+import {
+  agents,
+  approvals,
+  decisions,
+  tenants,
+  type ApiKeyRole,
+  type DecisionStatus,
+  type DecisionVia,
+  type Outcome,
+} from '../../db/schema';
+import type { Db } from '../../db/types';
+import type { ApprovalNotifier } from '../approvals/notifier';
+import type { RateLimiter } from '../limits/rate-limiter';
+import { spentTodayMinor } from '../limits/spend';
+import {
+  buildPolicyContext,
+  evaluatePolicy,
+  toCedarContext,
+} from '../policy/policy-engine';
+import type { PolicyStore } from '../policy/policy.store';
+import { decisionAttributes, failSpan, tracer } from '../telemetry/telemetry';
+import type { EventLog } from './event-log';
+
+export const DECISIONS = Symbol('DECISIONS');
+
+export interface DecideInput {
+  agent: string;
+  tool: string;
+  params: Record<string, unknown>;
+  // True when the caller can run the action without side effects.
+  dryRunSupported?: boolean;
+  // A repeat with the same key returns the first answer.
+  idempotencyKey?: string;
+  // How the request arrived, as the client says. Only 'sdk' is taken at its
+  // word, and it proves nothing. 'gateway' is believed only from a gateway
+  // key; from any other key the request is blocked (ADR 0012).
+  via?: DecisionVia;
+}
+
+// The key that is asking, from the auth guard. Never from the body.
+export interface Caller {
+  role: ApiKeyRole;
+  keyId: string;
+  // For a gateway key, the agents it may act for.
+  agents: readonly string[];
+}
+
+export interface DecisionView {
+  id: string;
+  outcome: Outcome;
+  status: DecisionStatus;
+  reasons: string[];
+  agent: string;
+  tool: string;
+  policyVersion: number | null;
+  approval: { id: string; status: string; expiresAt: string } | null;
+  createdAt: string;
+}
+
+interface Verdict {
+  outcome: Outcome;
+  reasons: string[];
+  policyVersion: number | null;
+}
+
+export interface DecisionsDeps {
+  db: Db;
+  policies: PolicyStore;
+  limiter: RateLimiter;
+  notifier: ApprovalNotifier;
+  clock: Clock;
+  approvalTtlSeconds: number;
+  eventLog: EventLog;
+}
+
+const block = (reason: string, policyVersion: number | null = null): Verdict => ({
+  outcome: 'block',
+  reasons: [reason],
+  policyVersion,
+});
+
+const STATUS_FOR: Record<Outcome, DecisionStatus> = {
+  allow: 'allowed',
+  ask_human: 'pending_approval',
+  dry_run: 'dry_run',
+  block: 'blocked',
+};
+
+// The decision pipeline. See docs/architecture.md for the order and why
+// every step fails closed.
+export class DecisionsService {
+  constructor(private readonly deps: DecisionsDeps) {}
+
+  // One span per decision, with the outcome, reasons, policy version, agent
+  // and tool. Never the params: see src/modules/telemetry/telemetry.ts.
+  // Without a caller the request is treated as coming from an agent key:
+  // it can never be marked as made through the gateway.
+  decide(tenantId: string, input: DecideInput, caller?: Caller): Promise<DecisionView> {
+    return tracer().startActiveSpan('riskbound.decision', async (span) => {
+      span.setAttributes({
+        'riskbound.tenant_id': tenantId,
+        'riskbound.agent': input.agent,
+        'riskbound.tool': input.tool,
+      });
+      try {
+        const view = await this.decideAndRecord(tenantId, input, caller);
+        span.setAttributes(decisionAttributes(tenantId, view));
+        return view;
+      } catch (err) {
+        failSpan(span, err);
+        throw err;
+      } finally {
+        span.end();
+      }
+    });
+  }
+
+  private async decideAndRecord(
+    tenantId: string,
+    input: DecideInput,
+    caller: Caller | undefined,
+  ): Promise<DecisionView> {
+    const { db, clock } = this.deps;
+
+    // A gateway key acts only for the agents it is bound to. Anything else
+    // is refused before it is looked at or recorded: the agent did not ask.
+    const gatewayKeyId = caller?.role === 'gateway' ? caller.keyId : null;
+    if (caller && gatewayKeyId && !caller.agents.includes(input.agent)) {
+      throw new ForbiddenError(
+        'agent_not_bound',
+        `This gateway key is not bound to agent "${input.agent}"`,
+      );
+    }
+
+    if (input.idempotencyKey) {
+      const existing = await this.findByIdempotencyKey(tenantId, input.idempotencyKey);
+      if (existing) return this.view(existing.id, tenantId, caller);
+    }
+
+    // What is recorded is what the key proves. A claim to be the gateway
+    // from any other key is a lie or a misconfiguration, and it is blocked
+    // and recorded, so it shows in Watch (ADR 0012).
+    const via: DecisionVia | null = gatewayKeyId
+      ? 'gateway'
+      : input.via === 'sdk'
+        ? 'sdk'
+        : null;
+    const untrustedGatewayClaim = input.via === 'gateway' && !gatewayKeyId;
+
+    const now = clock();
+    const amountMinor = readAmount(input.params);
+    const currency =
+      typeof input.params.currency === 'string' ? input.params.currency : null;
+    const context = toCedarContext(input.params);
+
+    const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
+    if (!tenant) throw new NotFoundError('tenant');
+    const [agent] = await db
+      .select()
+      .from(agents)
+      .where(and(eq(agents.tenantId, tenantId), eq(agents.key, input.agent)));
+
+    const verdict = untrustedGatewayClaim
+      ? block('via_not_trusted')
+      : await this.evaluate({
+          tenantId,
+          killSwitch: tenant.killSwitch,
+          agent,
+          input,
+          amountMinor,
+          context,
+          now,
+        });
+
+    let created: {
+      decisionId: string;
+      approvalId: string | null;
+      expiresAt: Date | null;
+    };
+    try {
+      created = await db.transaction(async (tx) => {
+        const [decision] = await tx
+          .insert(decisions)
+          .values({
+            tenantId,
+            agentId: agent?.id ?? null,
+            agentKey: input.agent,
+            tool: input.tool,
+            params: input.params,
+            outcome: verdict.outcome,
+            status: STATUS_FOR[verdict.outcome],
+            reasons: verdict.reasons,
+            policyVersion: verdict.policyVersion,
+            amountMinor,
+            currency,
+            idempotencyKey: input.idempotencyKey ?? null,
+            via,
+            gatewayKeyId,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning({ id: decisions.id });
+
+        let approvalId: string | null = null;
+        let expiresAt: Date | null = null;
+        if (verdict.outcome === 'ask_human') {
+          expiresAt = new Date(now.getTime() + this.deps.approvalTtlSeconds * 1000);
+          const [approval] = await tx
+            .insert(approvals)
+            .values({ tenantId, decisionId: decision!.id, expiresAt, createdAt: now })
+            .returning({ id: approvals.id });
+          approvalId = approval!.id;
+        }
+
+        await this.deps.eventLog.append(tx, now, {
+          tenantId,
+          type: 'decision.made',
+          decisionId: decision!.id,
+          payload: {
+            agent: input.agent,
+            tool: input.tool,
+            params: input.params,
+            outcome: verdict.outcome,
+            reasons: verdict.reasons,
+            policy_version: verdict.policyVersion,
+            approval_id: approvalId,
+            approval_expires_at: expiresAt?.toISOString() ?? null,
+            via,
+            gateway_key_id: gatewayKeyId,
+            claimed_via: input.via ?? null,
+          },
+        });
+        return { decisionId: decision!.id, approvalId, expiresAt };
+      });
+    } catch (err) {
+      // Two requests with the same idempotency key raced. The loser returns
+      // the winner's answer.
+      if (input.idempotencyKey) {
+        const existing = await this.findByIdempotencyKey(tenantId, input.idempotencyKey);
+        if (existing) return this.view(existing.id, tenantId, caller);
+      }
+      throw err;
+    }
+
+    if (created.approvalId && created.expiresAt) {
+      await this.deps.notifier
+        .notify({
+          tenantId,
+          approvalId: created.approvalId,
+          decisionId: created.decisionId,
+          agent: input.agent,
+          tool: input.tool,
+          params: input.params,
+          reasons: verdict.reasons,
+          expiresAt: created.expiresAt,
+        })
+        .catch((err) => console.error('approval notification failed', err));
+    }
+
+    return this.view(created.decisionId, tenantId, caller);
+  }
+
+  // The decision log, newest first. `before` is the createdAt of the last row
+  // already shown, for paging.
+  async listRecent(
+    tenantId: string,
+    options: { limit: number; before?: Date; outcome?: Outcome },
+  ) {
+    const filters = [eq(decisions.tenantId, tenantId)];
+    if (options.before) filters.push(lt(decisions.createdAt, options.before));
+    if (options.outcome) filters.push(eq(decisions.outcome, options.outcome));
+
+    const rows = await this.deps.db
+      .select({
+        id: decisions.id,
+        agent: decisions.agentKey,
+        tool: decisions.tool,
+        params: decisions.params,
+        outcome: decisions.outcome,
+        status: decisions.status,
+        reasons: decisions.reasons,
+        policyVersion: decisions.policyVersion,
+        amountMinor: decisions.amountMinor,
+        currency: decisions.currency,
+        createdAt: decisions.createdAt,
+        updatedAt: decisions.updatedAt,
+      })
+      .from(decisions)
+      .where(and(...filters))
+      .orderBy(desc(decisions.createdAt))
+      .limit(options.limit);
+
+    return rows.map((r) => ({
+      ...r,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  }
+
+  // Reads a decision. If its approval has run out of time, this is where it
+  // becomes a refusal.
+  async get(
+    tenantId: string,
+    decisionId: string,
+    caller?: Caller,
+  ): Promise<DecisionView> {
+    await this.assertVisible(tenantId, decisionId, caller);
+    await this.expireIfDue(tenantId, decisionId);
+    return this.view(decisionId, tenantId, caller);
+  }
+
+  // Records what happened when the action ran. Only an action that was
+  // allowed or approved can report a result.
+  async reportResult(
+    tenantId: string,
+    decisionId: string,
+    result: { status: 'executed' | 'failed'; detail?: string },
+    caller?: Caller,
+  ): Promise<DecisionView> {
+    await this.assertVisible(tenantId, decisionId, caller);
+    const now = this.deps.clock();
+    await this.deps.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(decisions)
+        .where(and(eq(decisions.tenantId, tenantId), eq(decisions.id, decisionId)))
+        .for('no key update');
+      if (!row) throw new NotFoundError('decision');
+      if (row.status !== 'allowed' && row.status !== 'approved') {
+        throw new ConflictError(
+          `A decision with status "${row.status}" cannot report a result`,
+        );
+      }
+      await tx
+        .update(decisions)
+        .set({ status: result.status, updatedAt: now })
+        .where(eq(decisions.id, decisionId));
+      await this.deps.eventLog.append(tx, now, {
+        tenantId,
+        type: 'decision.result',
+        decisionId,
+        payload: { status: result.status, detail: result.detail ?? null },
+      });
+    });
+    return this.view(decisionId, tenantId, caller);
+  }
+
+  // A gateway key sees only decisions for the agents it is bound to. To it,
+  // any other decision does not exist.
+  private async assertVisible(tenantId: string, decisionId: string, caller?: Caller) {
+    if (caller?.role !== 'gateway') return;
+    const [row] = await this.deps.db
+      .select({ agentKey: decisions.agentKey })
+      .from(decisions)
+      .where(and(eq(decisions.tenantId, tenantId), eq(decisions.id, decisionId)));
+    if (!row || !caller.agents.includes(row.agentKey)) {
+      throw new NotFoundError('decision');
+    }
+  }
+
+  private async evaluate(args: {
+    tenantId: string;
+    killSwitch: boolean;
+    agent: typeof agents.$inferSelect | undefined;
+    input: DecideInput;
+    amountMinor: number | null;
+    context: ReturnType<typeof toCedarContext>;
+    now: Date;
+  }): Promise<Verdict> {
+    const { tenantId, agent, input, amountMinor, now } = args;
+    const { db, limiter, policies } = this.deps;
+
+    if (!agent) return block('unknown_agent');
+    if (args.killSwitch) return block('kill_switch');
+    if (agent.status !== 'active') return block(`agent_${agent.status}`);
+
+    let spentToday = 0;
+    try {
+      if (agent.ratePerMinute !== null) {
+        const within = await limiter.hit(
+          `rl:${tenantId}:${agent.id}`,
+          agent.ratePerMinute,
+          60,
+        );
+        if (!within) return block('rate_limited');
+      }
+      spentToday = await spentTodayMinor(db, tenantId, agent.id, now);
+      if (
+        agent.dailySpendCapMinor !== null &&
+        amountMinor !== null &&
+        spentToday + amountMinor > agent.dailySpendCapMinor
+      ) {
+        return block('spend_cap');
+      }
+    } catch (err) {
+      console.error('limit check failed', err);
+      return block('limit_error');
+    }
+
+    let active;
+    try {
+      active = await policies.getActive(tenantId);
+    } catch (err) {
+      console.error('policy load failed', err);
+      return block('policy_error');
+    }
+    if (!active) return block('no_active_policy');
+
+    try {
+      const result = evaluatePolicy(active.parsed, {
+        agent: agent.key,
+        tool: input.tool,
+        context: buildPolicyContext(input.params, {
+          tool: input.tool,
+          agent: agent.key,
+          spentTodayMinor: spentToday,
+        }),
+        dryRunSupported: input.dryRunSupported ?? false,
+      });
+      return { ...result, policyVersion: active.version };
+    } catch (err) {
+      console.error('policy evaluation failed', err);
+      return block('policy_error', active.version);
+    }
+  }
+
+  private async expireIfDue(tenantId: string, decisionId: string): Promise<void> {
+    const now = this.deps.clock();
+    await this.deps.db.transaction(async (tx) => {
+      const [approval] = await tx
+        .select()
+        .from(approvals)
+        .where(
+          and(eq(approvals.tenantId, tenantId), eq(approvals.decisionId, decisionId)),
+        )
+        .for('no key update');
+      if (!approval || approval.status !== 'pending' || approval.expiresAt > now) return;
+
+      await tx
+        .update(approvals)
+        .set({ status: 'expired', resolvedAt: now })
+        .where(eq(approvals.id, approval.id));
+      await tx
+        .update(decisions)
+        .set({ status: 'expired', updatedAt: now })
+        .where(eq(decisions.id, decisionId));
+      await this.deps.eventLog.append(tx, now, {
+        tenantId,
+        type: 'approval.expired',
+        decisionId,
+        payload: { approval_id: approval.id },
+      });
+    });
+  }
+
+  private async findByIdempotencyKey(tenantId: string, key: string) {
+    const [row] = await this.deps.db
+      .select({ id: decisions.id })
+      .from(decisions)
+      .where(and(eq(decisions.tenantId, tenantId), eq(decisions.idempotencyKey, key)));
+    return row;
+  }
+
+  private async view(
+    decisionId: string,
+    tenantId: string,
+    caller?: Caller,
+  ): Promise<DecisionView> {
+    const [row] = await this.deps.db
+      .select()
+      .from(decisions)
+      .where(and(eq(decisions.tenantId, tenantId), eq(decisions.id, decisionId)));
+    if (!row) throw new NotFoundError('decision');
+    if (caller?.role === 'gateway' && !caller.agents.includes(row.agentKey)) {
+      throw new NotFoundError('decision');
+    }
+
+    const [approval] = await this.deps.db
+      .select()
+      .from(approvals)
+      .where(eq(approvals.decisionId, decisionId));
+
+    return {
+      id: row.id,
+      outcome: row.outcome,
+      status: row.status,
+      reasons: row.reasons,
+      agent: row.agentKey,
+      tool: row.tool,
+      policyVersion: row.policyVersion,
+      approval: approval
+        ? {
+            id: approval.id,
+            status: approval.status,
+            expiresAt: approval.expiresAt.toISOString(),
+          }
+        : null,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+}
+
+function readAmount(params: Record<string, unknown>): number | null {
+  const raw = params.amount_minor;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 0) {
+    throw new InvalidInputError(
+      'params.amount_minor must be a whole number of minor units, zero or more',
+    );
+  }
+  return raw;
+}

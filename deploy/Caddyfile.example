@@ -1,0 +1,34 @@
+# /etc/caddy/Caddyfile on the server. Caddy gets and renews the TLS
+# certificates itself once DNS points at the server.
+#
+# Replace riskbound.example with the real domain. Ports match API_PORT and
+# GATEWAY_PORT in each environment's .env.
+
+api.riskbound.example {
+	reverse_proxy 127.0.0.1:8000
+}
+
+gateway.riskbound.example {
+	# Long timeouts: a call can wait minutes for a person to approve it.
+	reverse_proxy 127.0.0.1:8310 {
+		transport http {
+			read_timeout 20m
+			write_timeout 20m
+		}
+		flush_interval -1
+	}
+}
+
+api-staging.riskbound.example {
+	reverse_proxy 127.0.0.1:8100
+}
+
+gateway-staging.riskbound.example {
+	reverse_proxy 127.0.0.1:8410 {
+		transport http {
+			read_timeout 20m
+			write_timeout 20m
+		}
+		flush_interval -1
+	}
+}

@@ -1,0 +1,345 @@
+// Shapes returned by the backend. Keep in step with ../src/modules.
+
+export type Outcome = "allow" | "ask_human" | "dry_run" | "block";
+
+export interface Tenant {
+  id: string;
+  name: string;
+  killSwitch: boolean;
+  killSwitchReason: string | null;
+}
+
+// GET /v1/keys and POST /v1/keys (docs/adr/0017).
+export type KeyRole = "agent" | "admin" | "gateway";
+
+export interface KeyView {
+  id: string;
+  name: string;
+  role: KeyRole;
+  prefix: string;
+  // For a gateway key, the agents it may act for. Empty for other roles.
+  agents: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+// The full key is in the answer once, and never again.
+export interface CreatedKey {
+  id: string;
+  prefix: string;
+  key: string;
+}
+
+// GET /v1/setup, asked before anyone signs in.
+export type SetupState =
+  | { mode: "multi_tenant" }
+  | {
+      mode: "self_host";
+      tenant: boolean;
+      agentKey: boolean;
+      policy: boolean;
+      done: boolean;
+    };
+
+export interface PendingApproval {
+  id: string;
+  decisionId: string;
+  expiresAt: string;
+  createdAt: string;
+  agent: string;
+  tool: string;
+  params: Record<string, unknown>;
+  reasons: string[];
+}
+
+export interface DecisionRow {
+  id: string;
+  agent: string;
+  tool: string;
+  params: Record<string, unknown>;
+  outcome: Outcome;
+  status: string;
+  reasons: string[];
+  policyVersion: number | null;
+  amountMinor: number | null;
+  currency: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Agent {
+  id: string;
+  key: string;
+  name: string;
+  status: "active" | "paused" | "killed";
+  dailySpendCapMinor: number | null;
+  ratePerMinute: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PolicyVersion {
+  version: number;
+  active: boolean;
+  note: string | null;
+  sourceHash: string;
+  createdAt: string;
+  activatedAt: string | null;
+}
+
+export interface ChainCheck {
+  ok: boolean;
+  checked: number;
+  brokenAtSeq: number | null;
+}
+
+// From GET /v1/edition (src/edition/edition.ts in the backend).
+export interface Edition {
+  edition: "community" | "enterprise";
+  features: ("sso" | "kms_signing" | "evidence_sealing" | "insure")[];
+}
+
+// ---- Evidence (Phase 3). From ../src/modules/evidence (seals: the sealing port).
+
+export interface SealFinding {
+  problem: string;
+  seq: number | null;
+  detail: string;
+}
+
+export interface SealReport {
+  enabled: boolean;
+  count: number;
+  sealedThroughSeq: number | null;
+  unsealed: { fromSeq: number; toSeq: number; count: number } | null;
+  store: { checked: boolean; objects: number; newestKey: string | null; error: string | null };
+  status: {
+    lastAttemptAt: string | null;
+    lastSuccessAt: string | null;
+    failures: number;
+    lastError: string | null;
+    nextAttemptAt: string | null;
+  } | null;
+  findings: SealFinding[];
+}
+
+export interface VerifyReport extends ChainCheck {
+  problem: string | null;
+  chain: { ok: boolean; brokenAtSeq: number | null };
+  signatures: {
+    signed: number;
+    unsigned: number;
+    invalid: number;
+    outsideKeyWindow: number;
+    firstInvalidSeq: number | null;
+    legacyUnsignedThroughSeq: number | null;
+    keyIds: string[];
+  };
+  fullySigned: boolean;
+  seals: SealReport;
+}
+
+export interface SigningKeyUse {
+  keyId: string;
+  known: boolean;
+  algorithm: string | null;
+  publicKeyPem: string | null;
+  firstUsedAt: string | null;
+  retiredAt: string | null;
+  current: boolean;
+  events: number;
+  firstSeq: number;
+  lastSeq: number;
+  firstEventAt: string;
+  lastEventAt: string;
+}
+
+export interface SigningKeys {
+  unsignedEvents: number;
+  keyWindowGraceSeconds: number;
+  keys: SigningKeyUse[];
+}
+
+export interface PolicyDetail extends PolicyVersion {
+  source: string;
+}
+
+export interface PolicyResult {
+  outcome: Outcome;
+  reasons: string[];
+}
+
+export interface SimulateResult {
+  draft: PolicyResult | null;
+  live: (PolicyResult & { version: number }) | null;
+}
+
+// ---- Watch (Phase 4). From ../src/modules/watch.
+
+export type OutcomeCounts = Record<Outcome, number>;
+
+export interface ToolUsage {
+  tool: string;
+  requests: number;
+  outcomes: OutcomeCounts;
+  amounts: { currency: string; maxMinor: number; totalMinor: number; count: number }[];
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+export interface AgentInventory {
+  key: string;
+  name: string | null;
+  registered: boolean;
+  status: "active" | "paused" | "killed" | "unregistered";
+  dailySpendCapMinor: number | null;
+  ratePerMinute: number | null;
+  requests: number;
+  outcomes: OutcomeCounts;
+  statuses: Record<string, number>;
+  results: { executed: number; failed: number };
+  approvals: { approved: number; rejected: number; expired: number; pending: number };
+  via: { sdk: number; gateway: number; direct: number };
+  tools: ToolUsage[];
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+}
+
+export type ScorePartName = "reach" | "autonomy" | "robustness" | "controls" | "track_record";
+export type Band = "low" | "medium" | "high";
+
+export interface ScorePart {
+  name: ScorePartName;
+  score: number | null;
+  enough: boolean;
+  weight: number;
+  why: string[];
+  inputs: Record<string, unknown>;
+}
+
+export interface RiskScore {
+  method: string;
+  agent: string;
+  overall: number | null;
+  band: Band | null;
+  enough: boolean;
+  missing: ScorePartName[];
+  parts: ScorePart[];
+  window: { start: string; end: string; days: number };
+}
+
+export interface SavedScore {
+  id: string;
+  agent: string;
+  method: string;
+  overall: number | null;
+  detail: RiskScore;
+  windowStart: string;
+  windowEnd: string;
+  savedAt: string;
+}
+
+export interface FailureGroup {
+  id: string;
+  kind: "blocked" | "failed" | "rejected" | "expired";
+  cause: string;
+  label: string;
+  tool: string;
+  count: number;
+  agents: string[];
+  firstAt: string;
+  lastAt: string;
+  sampleDecisionIds: string[];
+  sampleDetail: string | null;
+  grouper: string;
+}
+
+export interface FailureReport {
+  window: { start: string; end: string; days: number };
+  grouper: string;
+  failures: number;
+  truncated: boolean;
+  groups: FailureGroup[];
+}
+
+// ---- Standards packs (Phase 5). From ../src/modules/standards.
+
+export type Coverage = "full" | "partial" | "none";
+export type ControlStatus = "in_use" | "no_activity" | "off" | "failing";
+export type EvidenceStatus =
+  "backed" | "partly_backed" | "no_activity" | "failing" | "not_applicable";
+
+export interface FrameworkInfo {
+  id: string;
+  name: string;
+  publisher: string;
+  edition: string;
+  source: string;
+  catalogVersion: string;
+  scope: string;
+}
+
+export interface FrameworkList {
+  disclaimer: string;
+  frameworks: (FrameworkInfo & { items: number; coverage: Record<Coverage, number> })[];
+}
+
+export interface EventSample {
+  seq: number;
+  type: string;
+  created_at: string;
+  decision_id: string | null;
+  fields: Record<string, unknown>;
+}
+
+export interface ControlEvidence {
+  control: string;
+  name: string;
+  what: string;
+  where: string;
+  status: ControlStatus;
+  summary: string;
+  figures: { label: string; value: number | string | boolean | null }[];
+  samples: EventSample[];
+}
+
+export interface StandardsItem {
+  id: string;
+  ref: string | null;
+  title: string;
+  group: string;
+  coverage: Coverage;
+  controls: string[];
+  why: string;
+  gaps: string | null;
+  unsure: string | null;
+  evidenceStatus: EvidenceStatus;
+}
+
+export interface StandardsReport {
+  format: string;
+  disclaimer: string;
+  framework: FrameworkInfo;
+  tenantId: string;
+  generatedAt: string;
+  window: { from: string; to: string; days: number };
+  summary: {
+    items: number;
+    coverage: Record<Coverage, number>;
+    evidence: Record<EvidenceStatus, number>;
+  };
+  controls: ControlEvidence[];
+  items: StandardsItem[];
+  evidenceLog: {
+    ok: boolean;
+    checked: number;
+    problem: string | null;
+    chainOk: boolean;
+    signed: number;
+    fullySigned: boolean;
+    headSeq: number | null;
+    headHash: string | null;
+    seals: { enabled: boolean; count: number; sealedThroughSeq: number | null };
+  };
+}

@@ -1,0 +1,2 @@
+# The Riskbound Python SDK from this repo. It has no dependencies of its own.
+-e ../../sdk-python

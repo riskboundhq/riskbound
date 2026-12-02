@@ -1,0 +1,294 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
+import { ApiError, api, callWithKey } from "@/lib/api";
+import { clearSession, readSession, writeSession } from "@/lib/session";
+import { STARTER_POLICY } from "@/lib/policy-template";
+import type { Agent, KeyRole, SimulateResult, Tenant } from "@/lib/types";
+
+// Every action re-checks the session itself. Actions can be called directly
+// with a POST, so the page that shows the button proves nothing.
+
+export interface ActionState {
+  error?: string;
+}
+
+const message = (err: unknown) =>
+  err instanceof ApiError ? err.message : "Riskbound could not be reached. Try again.";
+
+export async function signIn(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const apiKey = String(form.get("apiKey") ?? "").trim();
+  const actor = String(form.get("actor") ?? "").trim();
+  if (!apiKey.startsWith("rb_")) return { error: "Paste a Riskbound API key. It starts with rb_." };
+  if (!actor) return { error: "Enter your name. It is recorded on every approval you make." };
+
+  try {
+    // Only an admin key can read the tenant, so this checks the role too.
+    await callWithKey<Tenant>(apiKey, "/v1/tenant");
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      return { error: "That key is unknown or revoked." };
+    }
+    if (err instanceof ApiError && err.code === "sso_required") {
+      return { error: "Your organisation signs in with SSO. Use Sign in with SSO." };
+    }
+    if (err instanceof ApiError && err.status === 403) {
+      return { error: "That is an agent key. Sign in with an admin key." };
+    }
+    return { error: message(err) };
+  }
+
+  await writeSession(apiKey, actor, "key");
+  // Only the first-run page may ask to come back. Anything else goes home,
+  // so the field cannot send anyone to another site.
+  redirect(form.get("next") === "/setup" ? "/setup" : "/");
+}
+
+export async function signOut(): Promise<void> {
+  const session = await readSession();
+  // End the SSO session at the backend too, so the token is dead even if
+  // the cookie were copied. Signing out here goes ahead either way. Only an
+  // Enterprise backend makes SSO sessions.
+  if (session?.kind === "sso") {
+    await callWithKey(session.apiKey, "/v1/sso/sign-out", { method: "POST" }).catch(() => null);
+  }
+  await clearSession();
+  redirect("/login");
+}
+
+async function actor(): Promise<string> {
+  const session = await readSession();
+  if (!session) redirect("/login");
+  return session.actor;
+}
+
+export async function resolveApproval(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const id = String(form.get("id") ?? "");
+  const approve = form.get("decision") === "approve";
+  const note = String(form.get("note") ?? "").trim() || undefined;
+  try {
+    await api.resolveApproval(id, approve, by, note);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function setKillSwitch(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const on = form.get("on") === "true";
+  const reason = String(form.get("reason") ?? "").trim() || undefined;
+  try {
+    await api.setKillSwitch(on, by, reason);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function setAgentStatus(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const key = String(form.get("key") ?? "");
+  const status = String(form.get("status") ?? "") as Agent["status"];
+  if (!["active", "paused", "killed"].includes(status)) return { error: "Unknown status." };
+  try {
+    await api.setAgentStatus(key, status, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export interface SimulateState {
+  error?: string;
+  result?: SimulateResult;
+}
+
+// Tries one request against the draft in the editor and the live policy.
+// Nothing is recorded.
+export async function simulatePolicy(_prev: SimulateState, form: FormData): Promise<SimulateState> {
+  await actor();
+  const source = String(form.get("source") ?? "");
+  const agent = String(form.get("agent") ?? "").trim();
+  const tool = String(form.get("tool") ?? "").trim();
+  if (!agent || !tool) return { error: "Enter an agent and a tool." };
+
+  let params: unknown;
+  try {
+    params = JSON.parse(String(form.get("params") ?? "{}"));
+  } catch {
+    return { error: 'Params must be valid JSON, for example {"amount_minor": 48000}.' };
+  }
+  if (!params || typeof params !== "object" || Array.isArray(params)) {
+    return { error: "Params must be a JSON object." };
+  }
+  const spent = Number(form.get("spent") ?? 0);
+  if (!Number.isSafeInteger(spent) || spent < 0) {
+    return { error: "Spent today must be a whole number of minor units, zero or more." };
+  }
+
+  try {
+    const result = await api.simulate({
+      source: source.trim() ? source : undefined,
+      agent,
+      tool,
+      params: params as Record<string, unknown>,
+      dry_run_supported: form.get("dryRun") === "on",
+      spent_today_minor: spent,
+    });
+    return { result };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+// Stores the draft as a new version. It is not live until someone makes it so.
+export async function savePolicy(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await actor();
+  const source = String(form.get("source") ?? "");
+  const note = String(form.get("note") ?? "").trim() || undefined;
+  if (!source.trim()) return { error: "The policy is empty." };
+
+  let version: number;
+  try {
+    version = (await api.createPolicy(source, note)).version;
+  } catch (err) {
+    return { error: message(err) };
+  }
+  redirect(`/policies/${version}`);
+}
+
+export async function activatePolicy(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const version = Number(form.get("version"));
+  if (!Number.isSafeInteger(version)) return { error: "Unknown version." };
+  try {
+    await api.activatePolicy(version, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+// Scores every agent now and saves each score with its inputs.
+export async function saveScores(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await actor();
+  const days = Number(form.get("windowDays") ?? 30);
+  try {
+    await api.saveScores(Number.isSafeInteger(days) && days > 0 ? days : 30);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export interface KeyState {
+  error?: string;
+  // The new key. Shown once on the page that made it, then gone: only its
+  // hash is kept.
+  created?: { key: string; prefix: string; name: string; role: KeyRole };
+}
+
+const AGENT_KEY = /^[a-z0-9][a-z0-9_-]*$/;
+
+// Makes an agent, admin or gateway key. A gateway key needs the agents it
+// may act for.
+export async function createKey(_prev: KeyState, form: FormData): Promise<KeyState> {
+  const by = await actor();
+  const name = String(form.get("name") ?? "").trim();
+  const role = String(form.get("role") ?? "agent");
+  if (!name) return { error: "Give the key a name, so it can be told apart later." };
+  if (name.length > 200) return { error: "The name is longer than 200 characters." };
+  if (role !== "agent" && role !== "admin" && role !== "gateway") {
+    return { error: "Unknown role." };
+  }
+  try {
+    if (role === "gateway") {
+      const agents = String(form.get("agents") ?? "")
+        .split(/[\s,]+/)
+        .map((a) => a.trim())
+        .filter(Boolean);
+      if (agents.length === 0) return { error: "A gateway key needs at least one agent." };
+      if (!agents.every((a) => AGENT_KEY.test(a))) {
+        return { error: "Agents are lowercase letters, digits, - and _, separated by commas." };
+      }
+      const made = await api.createGatewayKey(name, agents);
+      refresh();
+      return { created: { key: made.key, prefix: made.prefix, name, role } };
+    }
+    const made = await api.createKey(name, role, by);
+    refresh();
+    return { created: { key: made.key, prefix: made.prefix, name, role } };
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "sso_required") {
+      return { error: "Your organisation requires SSO. Sign in with SSO to make keys." };
+    }
+    return { error: message(err) };
+  }
+}
+
+export async function revokeKey(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const id = String(form.get("id") ?? "");
+  if (!id) return { error: "Unknown key." };
+  try {
+    await api.revokeKey(id, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+// First-run setup, step two: registers the agent from the refunds use case,
+// if it is not there yet, and makes an agent key for its code.
+export async function setupAgentKey(_prev: KeyState, form: FormData): Promise<KeyState> {
+  const by = await actor();
+  const agent = String(form.get("agent") ?? "").trim();
+  if (!AGENT_KEY.test(agent) || agent.length > 120) {
+    return { error: "Name the agent with lowercase letters, digits, - and _." };
+  }
+  try {
+    try {
+      // The limits from docs/use-case-refunds.md: $2,000 a day, 30 a minute.
+      await api.registerAgent({
+        key: agent,
+        name: agent,
+        daily_spend_cap_minor: 200_000,
+        rate_per_minute: 30,
+      });
+    } catch (err) {
+      // Already registered is fine: the key is what this step makes.
+      if (!(err instanceof ApiError && err.status === 409)) throw err;
+    }
+    const name = `${agent} key (first-run setup)`;
+    const made = await api.createKey(name, "agent", by);
+    refresh();
+    return { created: { key: made.key, prefix: made.prefix, name, role: "agent" } };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+// First-run setup, step three: stores the refunds policy and makes it live.
+export async function loadStarterPolicy(): Promise<ActionState> {
+  const by = await actor();
+  try {
+    const { version } = await api.createPolicy(
+      STARTER_POLICY,
+      "Starter policy: refunds (first-run setup)",
+    );
+    await api.activatePolicy(version, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}

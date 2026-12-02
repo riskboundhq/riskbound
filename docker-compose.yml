@@ -1,0 +1,40 @@
+# Local development: Postgres and Redis, plus the API if you want it in a
+# container. Production does not use this file (see docs/adr/0008).
+#
+# Host ports are 5440, 6390 and 8200, not the usual 5432, 6379 and 8000, so
+# this stack can run next to other local Postgres and Redis servers.
+name: riskbound
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: riskbound
+      POSTGRES_PASSWORD: riskbound
+      POSTGRES_DB: riskbound
+    ports: ["5440:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U riskbound"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6390:6379"]
+
+  api:
+    build: .
+    profiles: ["api"]
+    environment:
+      NODE_ENV: development
+      PORT: "8000"
+      DATABASE_URL: postgres://riskbound:riskbound@postgres:5432/riskbound
+      REDIS_URL: redis://redis:6379
+    ports: ["8200:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+volumes:
+  pgdata:

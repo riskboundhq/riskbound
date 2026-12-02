@@ -1,0 +1,17 @@
+{
+  "name": "riskbound-example-industries",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Three support agents, for a marketplace, a food delivery app and a ride-hailing app, with Riskbound guard() around every action that moves money or changes an account.",
+  "type": "module",
+  "scripts": {
+    "setup": "tsx setup.ts",
+    "start": "tsx run.ts"
+  },
+  "dependencies": {
+    "@riskbound/sdk": "file:../../sdk"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}

@@ -1,0 +1,127 @@
+import {
+  bigint,
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { tenants } from '../../../src/db/schema';
+
+// The tables only Enterprise features read and write (docs/adr/0018). The
+// migrations that make them stay in drizzle/, in the one linear journal,
+// so every database has them whichever edition runs. Community code never
+// queries them.
+
+const createdAt = () =>
+  timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
+
+// ---- Evidence sealing. See docs/adr/0009.
+
+// One row per object written to the evidence bucket: a tenant's events
+// first_seq to last_seq, sealed outside our database under S3 Object Lock.
+// Append-only, like events: never updated, never deleted.
+export const evidenceSeals = pgTable(
+  'evidence_seals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    firstSeq: bigint('first_seq', { mode: 'number' }).notNull(),
+    lastSeq: bigint('last_seq', { mode: 'number' }).notNull(),
+    eventCount: integer('event_count').notNull(),
+    // The hash before first_seq: the last seal's last_hash, or the genesis hash.
+    prevHash: text('prev_hash').notNull(),
+    // The hash of the event at last_seq. It pins every event up to it.
+    lastHash: text('last_hash').notNull(),
+    // 's3' or 'local', and the bucket or directory.
+    store: text('store').notNull(),
+    location: text('location').notNull(),
+    objectKey: text('object_key').notNull(),
+    versionId: text('version_id').notNull(),
+    // Base64 SHA-256 of the object, as S3 reports it in ChecksumSHA256.
+    checksumSha256: text('checksum_sha256').notNull(),
+    retainUntil: timestamp('retain_until', {
+      withTimezone: true,
+      mode: 'date',
+    }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('evidence_seals_tenant_first_uq').on(t.tenantId, t.firstSeq),
+    uniqueIndex('evidence_seals_tenant_last_uq').on(t.tenantId, t.lastSeq),
+  ],
+);
+
+// How sealing is going for one tenant, so a failing seal is visible and
+// retried with a backoff. A working table, not evidence: it is updated.
+export const evidenceSealStatus = pgTable('evidence_seal_status', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true, mode: 'date' }),
+  lastSuccessAt: timestamp('last_success_at', { withTimezone: true, mode: 'date' }),
+  // Failures in a row since the last success. Zero when healthy.
+  failures: integer('failures').notNull().default(0),
+  lastError: text('last_error'),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true, mode: 'date' }),
+});
+
+// ---- SSO for the dashboard. See docs/adr/0016.
+
+// How a tenant's people sign in with OpenID Connect. One row per tenant.
+// The client secret is never stored here: client_secret_name names it in
+// the server's secret store (SSO_CLIENT_SECRETS), outside the database and
+// outside git.
+export const ssoSettings = pgTable(
+  'sso_settings',
+  {
+    tenantId: uuid('tenant_id')
+      .primaryKey()
+      .references(() => tenants.id),
+    // What people type on the sign-in page to find their organisation.
+    loginName: text('login_name').notNull(),
+    issuer: text('issuer').notNull(),
+    clientId: text('client_id').notNull(),
+    // Null for a public client, which proves itself with PKCE alone.
+    clientSecretName: text('client_secret_name'),
+    // Lower-case email domains allowed to sign in. Empty means any account
+    // the identity provider accepts for this client.
+    allowedDomains: jsonb('allowed_domains').$type<string[]>().notNull().default([]),
+    // When on, people sign in to the dashboard only with SSO and only a
+    // person signed in with SSO can answer an approval. Admin keys still
+    // work for machines.
+    requireSso: boolean('require_sso').notNull().default(false),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex('sso_settings_login_name_uq').on(t.loginName)],
+);
+
+// A person signed in to the dashboard with SSO. The token is shown once and
+// only its hash is kept, like an API key. Revoked on sign-out, never deleted.
+export const userSessions = pgTable(
+  'user_sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    tokenHash: text('token_hash').notNull(),
+    // Who it is, as the identity provider said: issuer and subject together
+    // name one person; email and name are for people to read.
+    issuer: text('issuer').notNull(),
+    subject: text('subject').notNull(),
+    email: text('email'),
+    name: text('name'),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'date' }),
+  },
+  (t) => [uniqueIndex('user_sessions_token_hash_uq').on(t.tokenHash)],
+);

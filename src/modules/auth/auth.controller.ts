@@ -1,0 +1,137 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { ZodPipe } from '../../common/zod.pipe';
+import { ApiKeyGuard, CurrentPrincipal, Roles } from './api-key.guard';
+import { actorOf, type Principal } from './api-keys.service';
+import { GATEWAY_KEYS, GatewayKeysService } from './gateway-keys.service';
+import { KEYS, KeysService } from './keys.service';
+
+const agentKey = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[a-z0-9][a-z0-9_-]*$/, 'Use lowercase letters, digits, - and _');
+
+const createGatewayKeySchema = z.object({
+  name: z.string().min(1).max(200),
+  agents: z.array(agentKey).min(1).max(200),
+});
+
+const revokeSchema = z.object({ actor: z.string().min(1).max(200) });
+
+const createKeySchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  // Agent keys call decisions. Admin keys run the tenant. Gateway keys are
+  // made under /v1/gateway-keys, since they need their agents.
+  role: z.enum(['agent', 'admin']).default('agent'),
+  actor: z.string().min(1).max(200).optional(),
+});
+
+const revokeKeySchema = z.object({ actor: z.string().min(1).max(200).optional() });
+
+// Who a key change is recorded as when the caller names nobody: the key
+// that made it.
+const keyActor = (principal: Principal, given: string | undefined) =>
+  actorOf(principal, given ?? `admin key ${principal.keyId}`);
+
+@Controller('v1/auth')
+@UseGuards(ApiKeyGuard)
+export class AuthController {
+  // Confirms the calling key is live. Any valid key may call it. A revoked or
+  // unknown key gets 401 from the guard. The gateway uses this to cut off a
+  // revoked key, read-only tools included (docs/adr/0006), and to learn
+  // which agents its own key is bound to (docs/adr/0012).
+  @Get('key')
+  key(@CurrentPrincipal() principal: Principal) {
+    return principal.role === 'gateway'
+      ? { tenantId: principal.tenantId, role: principal.role, agents: principal.agents }
+      : { tenantId: principal.tenantId, role: principal.role };
+  }
+}
+
+// Admin only. A gateway key is the one key that may mark a decision as made
+// through the gateway (docs/adr/0012).
+@Controller('v1/gateway-keys')
+@UseGuards(ApiKeyGuard)
+@Roles('admin')
+export class GatewayKeysController {
+  constructor(
+    @Inject(GATEWAY_KEYS) private readonly keys: GatewayKeysService,
+    @Inject(KEYS) private readonly rules: KeysService,
+  ) {}
+
+  // The answer holds the full key. It is shown once and never again.
+  @Post()
+  async create(
+    @CurrentPrincipal() principal: Principal,
+    @Body(new ZodPipe(createGatewayKeySchema))
+    body: z.infer<typeof createGatewayKeySchema>,
+  ) {
+    await this.rules.assertMayMakeKeys(principal);
+    return this.keys.create(principal.tenantId, body);
+  }
+
+  @Get()
+  list(@CurrentPrincipal() principal: Principal) {
+    return this.keys.list(principal.tenantId);
+  }
+
+  @Post(':id/revoke')
+  @HttpCode(200)
+  async revoke(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(revokeSchema)) body: z.infer<typeof revokeSchema>,
+  ) {
+    await this.keys.revoke(principal.tenantId, id, body.actor);
+    return { revoked: true };
+  }
+}
+
+// Admin only. Every key of the tenant: make agent and admin keys, list all
+// of them with gateway keys and their agents, and revoke any (docs/adr/0017).
+@Controller('v1/keys')
+@UseGuards(ApiKeyGuard)
+@Roles('admin')
+export class KeysController {
+  constructor(@Inject(KEYS) private readonly keys: KeysService) {}
+
+  // The answer holds the full key. It is shown once and never again.
+  @Post()
+  create(
+    @CurrentPrincipal() principal: Principal,
+    @Body(new ZodPipe(createKeySchema)) body: z.infer<typeof createKeySchema>,
+  ) {
+    return this.keys.create(
+      principal,
+      { name: body.name, role: body.role },
+      keyActor(principal, body.actor),
+    );
+  }
+
+  @Get()
+  list(@CurrentPrincipal() principal: Principal) {
+    return this.keys.list(principal.tenantId);
+  }
+
+  @Post(':id/revoke')
+  @HttpCode(200)
+  async revoke(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(revokeKeySchema)) body: z.infer<typeof revokeKeySchema>,
+  ) {
+    await this.keys.revoke(principal, id, keyActor(principal, body.actor));
+    return { revoked: true };
+  }
+}

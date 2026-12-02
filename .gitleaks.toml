@@ -1,0 +1,16 @@
+# gitleaks settings for this repo: the default rules, plus an allowlist for
+# test values that look like keys but are not. Each entry says why.
+# See docs/oss/publish-checklist.md.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test values that are not secrets"
+regexTarget = "match"
+regexes = [
+  # AWS KMS key spec names in the KMS signer test (ee/test/kms-signer.spec.ts).
+  '''keySpec[:=\s'"!]+'?(ECC_NIST_EDWARDS25519|ECC_NIST_P256|RSA_2048)''',
+  # An idempotency key in an SDK test (sdk/test/guard.spec.ts).
+  '''idempotency_?[kK]ey:\s*'ord_2291-refund'''',
+]

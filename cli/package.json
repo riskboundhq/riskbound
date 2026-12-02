@@ -1,0 +1,29 @@
+{
+  "name": "riskbound",
+  "version": "0.1.0",
+  "description": "Run Riskbound on your own machine: install, start, and manage keys and policies.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "riskbound": "dist/riskbound.mjs"
+  },
+  "files": [
+    "dist/riskbound.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

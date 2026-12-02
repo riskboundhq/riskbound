@@ -1,0 +1,218 @@
+name: Deploy
+
+# Builds the API and gateway images, pushes them to GHCR tagged with the
+# commit, then deploys one environment to the Lightsail server over SSH:
+# write .env, pull, migrate, start, wait for health. See docs/deployment.md.
+#
+# Manual. Each GitHub environment (staging, production) needs the secrets
+# and variables listed in docs/deployment.md. If production has no required
+# reviewers, check the environment name before you press Run.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+
+# One deploy per environment at a time. A second one waits; it never cancels
+# a deploy that is halfway through.
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# The images live under the repository owner on GHCR:
+# ghcr.io/<owner>/riskbound-api and ghcr.io/<owner>/riskbound-gateway.
+# Each job names them first, because GHCR needs a lower-case owner.
+env:
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Name the images
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "API_IMAGE=ghcr.io/$owner/riskbound-api" >> "$GITHUB_ENV"
+          echo "GATEWAY_IMAGE=ghcr.io/$owner/riskbound-gateway" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push the API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.API_IMAGE }}:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Build and push the gateway image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/gateway.Dockerfile
+          push: true
+          tags: ${{ env.GATEWAY_IMAGE }}:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,mode=max,scope=gateway
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read # the server pulls the images with this job's token
+    env:
+      ENV_NAME: ${{ inputs.environment }}
+      APP_DIR: /opt/riskbound-${{ inputs.environment }}
+      SERVER: ubuntu@${{ secrets.SERVER_IP }}
+    steps:
+      - name: Name the images
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "API_IMAGE=ghcr.io/$owner/riskbound-api" >> "$GITHUB_ENV"
+          echo "GATEWAY_IMAGE=ghcr.io/$owner/riskbound-gateway" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v5
+
+      # Values reach the shell as environment variables, never pasted into the
+      # script, so a quote or a $ in a secret cannot change the command.
+      - name: Write the environment files
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_APP_PASSWORD: ${{ secrets.POSTGRES_APP_PASSWORD }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          EVIDENCE_SIGNING_KEY: ${{ secrets.EVIDENCE_SIGNING_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_SIGNING_SECRET: ${{ secrets.SLACK_SIGNING_SECRET }}
+          SSO_CLIENT_SECRETS: ${{ secrets.SSO_CLIENT_SECRETS }}
+          # Optional. An Enterprise licence (docs/adr/0020). Empty is Community.
+          RISKBOUND_LICENSE: ${{ secrets.RISKBOUND_LICENSE }}
+          SSO_REDIRECT_URIS: ${{ vars.SSO_REDIRECT_URIS }}
+          GATEWAY_ENV: ${{ secrets.GATEWAY_ENV }}
+          GATEWAY_CONFIG_JSON: ${{ vars.GATEWAY_CONFIG_JSON }}
+          APPROVAL_TTL_SECONDS: ${{ vars.APPROVAL_TTL_SECONDS || '900' }}
+        run: |
+          set -eu
+          for name in POSTGRES_PASSWORD POSTGRES_APP_PASSWORD REDIS_PASSWORD EVIDENCE_SIGNING_KEY; do
+            eval "value=\${$name}"
+            if [ -z "$value" ]; then echo "::error::secret $name is not set"; exit 1; fi
+          done
+          if [ "$ENV_NAME" = production ]; then
+            api_port=8000; gateway_port=8310
+          else
+            api_port=8100; gateway_port=8410
+          fi
+          profiles=""
+          if [ -n "$GATEWAY_CONFIG_JSON" ]; then profiles=gateway; fi
+          # SSO client secrets are JSON on one line, single-quoted in .env so
+          # compose keeps a $ in a secret as it is (ADR 0016).
+          case "$SSO_CLIENT_SECRETS" in
+            *"'"*) echo "::error::SSO_CLIENT_SECRETS must not contain a single quote"; exit 1 ;;
+          esac
+          if [ "$(printf '%s' "$SSO_CLIENT_SECRETS" | wc -l)" -ne 0 ]; then
+            echo "::error::SSO_CLIENT_SECRETS must be one line of JSON"; exit 1
+          fi
+
+          umask 077
+          mkdir -p out
+          # The signing key is a PEM or base64 value. Only base64 fits on one
+          # .env line, so a PEM is turned into one.
+          key="$EVIDENCE_SIGNING_KEY"
+          case "$key" in
+            *BEGIN*) key="$(printf '%s\n' "$key" | grep -v -- '-----' | tr -d '\n\r ')" ;;
+          esac
+          {
+            echo "COMPOSE_PROJECT_NAME=riskbound-$ENV_NAME"
+            echo "COMPOSE_PROFILES=$profiles"
+            echo "API_IMAGE=$API_IMAGE"
+            echo "GATEWAY_IMAGE=$GATEWAY_IMAGE"
+            echo "IMAGE_TAG=$IMAGE_TAG"
+            echo "API_PORT=$api_port"
+            echo "GATEWAY_PORT=$gateway_port"
+            echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD"
+            echo "POSTGRES_APP_PASSWORD=$POSTGRES_APP_PASSWORD"
+            echo "REDIS_PASSWORD=$REDIS_PASSWORD"
+            echo "EVIDENCE_SIGNER=local"
+            echo "EVIDENCE_SIGNING_KEY=$key"
+            echo "SLACK_WEBHOOK_URL=$SLACK_WEBHOOK_URL"
+            echo "SLACK_BOT_TOKEN=$SLACK_BOT_TOKEN"
+            echo "SLACK_SIGNING_SECRET=$SLACK_SIGNING_SECRET"
+            echo "APPROVAL_TTL_SECONDS=$APPROVAL_TTL_SECONDS"
+            echo "SSO_CLIENT_SECRETS='$SSO_CLIENT_SECRETS'"
+            echo "SSO_REDIRECT_URIS=$SSO_REDIRECT_URIS"
+            echo "RISKBOUND_LICENSE=$RISKBOUND_LICENSE"
+          } > out/.env
+          # Without a gateway config the gateway does not start, but the file
+          # still has to exist for compose to mount.
+          if [ -n "$GATEWAY_CONFIG_JSON" ]; then
+            printf '%s\n' "$GATEWAY_CONFIG_JSON" > out/gateway.json
+          else
+            echo '{}' > out/gateway.json
+          fi
+          printf '%s\n' "$GATEWAY_ENV" > out/gateway.env
+          cp deploy/docker-compose.deploy.yml deploy/backup.sh out/
+
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      # The host key is pinned in a secret, not fetched on the fly, so a
+      # machine in the middle cannot pose as the server.
+      - name: Trust the server's host key
+        env:
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upload the files
+        run: |
+          set -eu
+          scp -q out/.env out/gateway.json out/gateway.env \
+            out/docker-compose.deploy.yml out/backup.sh "$SERVER:$APP_DIR/"
+          ssh "$SERVER" "chmod 600 $APP_DIR/.env $APP_DIR/gateway.env && chmod 644 $APP_DIR/gateway.json && chmod 755 $APP_DIR/backup.sh"
+          rm -rf out
+
+      # The server logs in to GHCR with this job's own token, which expires
+      # when the job ends, and logs out again after pulling. No long-lived
+      # registry token is stored anywhere.
+      # Migrations run from the new image, as the owner, before anything
+      # switches to it, and give riskbound_app its password. If they fail, the
+      # old containers keep serving.
+      - name: Pull, migrate, start
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          set -eu
+          printf '%s' "$GHCR_TOKEN" | ssh "$SERVER" "sudo docker login ghcr.io -u '$GHCR_USER' --password-stdin >/dev/null"
+          ssh "$SERVER" "set -e
+            cd $APP_DIR
+            dc='sudo docker compose -f docker-compose.deploy.yml'
+            \$dc pull || { sudo docker logout ghcr.io >/dev/null; exit 1; }
+            sudo docker logout ghcr.io >/dev/null
+            \$dc run --rm -T migrate
+            \$dc up -d --remove-orphans --wait --wait-timeout 180
+            sudo docker image prune -f >/dev/null
+            \$dc ps"
+
+      - name: Show logs if it failed
+        if: failure()
+        run: |
+          ssh "$SERVER" "cd $APP_DIR && sudo docker compose -f docker-compose.deploy.yml ps -a && sudo docker compose -f docker-compose.deploy.yml logs --tail=200 api" || true

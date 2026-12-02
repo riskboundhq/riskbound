@@ -1,0 +1,420 @@
+import {
+  Module,
+  type DynamicModule,
+  type MiddlewareConsumer,
+  type NestModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type Provider,
+  Inject,
+} from '@nestjs/common';
+import Redis from 'ioredis';
+import type { Pool } from 'pg';
+import { CLOCK, systemClock, type Clock } from './common/clock';
+import { ENV, loadEnv, type Env } from './config/env';
+import { createDb, createPool } from './db/connection';
+import { createFirstTenant, firstRunBanner } from './db/create-tenant';
+import { rowSecurityProblem } from './db/row-security-check';
+import { runInRequestScope } from './db/tenant-scope';
+import { DB, type Db } from './db/types';
+import {
+  EDITION,
+  editionInfo,
+  enterpriseConfigError,
+  type EnterpriseEdition,
+} from './edition/edition';
+import {
+  EditionController,
+  EnterpriseOnlyController,
+} from './edition/edition.controller';
+import { AgentsController } from './modules/agents/agents.controller';
+import { AGENTS, AgentsService } from './modules/agents/agents.service';
+import { ApprovalsController } from './modules/approvals/approvals.controller';
+import { APPROVALS, ApprovalsService } from './modules/approvals/approvals.service';
+import {
+  APPROVAL_NOTIFIER,
+  LogNotifier,
+  SlackWebhookNotifier,
+  type ApprovalNotifier,
+} from './modules/approvals/notifier';
+import { ApiKeyGuard } from './modules/auth/api-key.guard';
+import {
+  AuthController,
+  GatewayKeysController,
+  KeysController,
+} from './modules/auth/auth.controller';
+import { API_KEYS, ApiKeysService } from './modules/auth/api-keys.service';
+import {
+  DASHBOARD_SSO,
+  NoDashboardSso,
+  type DashboardSso,
+} from './modules/auth/dashboard-sso';
+import { GATEWAY_KEYS, GatewayKeysService } from './modules/auth/gateway-keys.service';
+import { KEYS, KeysService } from './modules/auth/keys.service';
+import { DecisionsController } from './modules/decisions/decisions.controller';
+import { DECISIONS, DecisionsService } from './modules/decisions/decisions.service';
+import { EVENT_LOG, EventLog } from './modules/decisions/event-log';
+import { EvidenceController } from './modules/evidence/evidence.controller';
+import { EVIDENCE, EvidenceService } from './modules/evidence/evidence.service';
+import {
+  createSigner,
+  KMS_SIGNER,
+  type KmsSignerFactory,
+} from './modules/evidence/create-signer';
+import { EVIDENCE_SEALING, type EvidenceSealing } from './modules/evidence/sealing';
+import { EVENT_SIGNER, type EventSigner } from './modules/evidence/signer';
+import { SIGNING_KEYS, SigningKeyStore } from './modules/evidence/signing-keys';
+import { HealthController } from './modules/health/health.controller';
+import {
+  InMemoryRateLimiter,
+  RATE_LIMITER,
+  RedisRateLimiter,
+  type RateLimiter,
+} from './modules/limits/rate-limiter';
+import { PolicyController } from './modules/policy/policy.controller';
+import { POLICY_STORE, PolicyStore } from './modules/policy/policy.store';
+import { FetchSlackApi, SLACK_API, type SlackApi } from './modules/slack/slack-api';
+import {
+  SlackController,
+  SlackInteractionsController,
+} from './modules/slack/slack.controller';
+import { SlackInteractiveNotifier } from './modules/slack/slack-notifier';
+import { SLACK, SlackService } from './modules/slack/slack.service';
+import { EvidenceCollector } from './modules/standards/evidence-collector';
+import { StandardsController } from './modules/standards/standards.controller';
+import { STANDARDS, StandardsService } from './modules/standards/standards.service';
+import { SetupController } from './modules/setup/setup.controller';
+import { SETUP, SetupService } from './modules/setup/setup.service';
+import { startTelemetry, TELEMETRY, type Telemetry } from './modules/telemetry/telemetry';
+import {
+  DeterministicFailureGrouper,
+  FAILURE_GROUPER,
+  type FailureGrouper,
+} from './modules/watch/failure-grouper';
+import { WatchController } from './modules/watch/watch.controller';
+import { WATCH, WatchService } from './modules/watch/watch.service';
+
+export const PG_POOL = Symbol('PG_POOL');
+export const REDIS = Symbol('REDIS');
+
+// The one place where the plain services are wired together. Core classes
+// have no framework decorators; each is built here by a factory, which is
+// also exactly how the tests build them.
+const CONTROLLERS = [
+  HealthController,
+  DecisionsController,
+  ApprovalsController,
+  AgentsController,
+  PolicyController,
+  EvidenceController,
+  AuthController,
+  GatewayKeysController,
+  KeysController,
+  SetupController,
+  WatchController,
+  SlackController,
+  SlackInteractionsController,
+  StandardsController,
+  EditionController,
+];
+
+const PROVIDERS: Provider[] = [
+  ApiKeyGuard,
+  { provide: ENV, useFactory: () => loadEnv() },
+  { provide: CLOCK, useValue: systemClock },
+  {
+    // Before anything makes a span. Exports nothing unless configured.
+    provide: TELEMETRY,
+    inject: [ENV],
+    useFactory: (env: Env) => startTelemetry(env.OTEL_TRACES_EXPORTER),
+  },
+  {
+    provide: PG_POOL,
+    inject: [ENV],
+    useFactory: (env: Env) => createPool(env.DATABASE_URL),
+  },
+  { provide: DB, inject: [PG_POOL], useFactory: (pool: Pool) => createDb(pool) },
+  {
+    provide: REDIS,
+    inject: [ENV],
+    useFactory: (env: Env) => (env.REDIS_URL ? new Redis(env.REDIS_URL) : null),
+  },
+  {
+    provide: RATE_LIMITER,
+    inject: [REDIS, CLOCK],
+    useFactory: (redis: Redis | null, clock: Clock): RateLimiter =>
+      redis ? new RedisRateLimiter(redis, clock) : new InMemoryRateLimiter(clock),
+  },
+  {
+    // Null unless SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET are set.
+    provide: SLACK_API,
+    inject: [ENV],
+    useFactory: (env: Env): SlackApi | null =>
+      env.SLACK_BOT_TOKEN ? new FetchSlackApi(env.SLACK_BOT_TOKEN) : null,
+  },
+  {
+    // Slack buttons when configured and the tenant has a channel; else a
+    // plain webhook message, else the log.
+    provide: APPROVAL_NOTIFIER,
+    inject: [ENV, DB, SLACK_API],
+    useFactory: (env: Env, db: Db, slackApi: SlackApi | null): ApprovalNotifier => {
+      const plain = env.SLACK_WEBHOOK_URL
+        ? new SlackWebhookNotifier(env.SLACK_WEBHOOK_URL)
+        : new LogNotifier();
+      return slackApi ? new SlackInteractiveNotifier(db, slackApi, plain) : plain;
+    },
+  },
+  {
+    provide: SLACK,
+    inject: [DB, CLOCK, EVENT_LOG, APPROVALS, SLACK_API, ENV],
+    useFactory: (
+      db: Db,
+      clock: Clock,
+      eventLog: EventLog,
+      approvals: ApprovalsService,
+      api: SlackApi | null,
+      env: Env,
+    ) =>
+      new SlackService({
+        db,
+        clock,
+        eventLog,
+        approvals,
+        api,
+        signingSecret: env.SLACK_SIGNING_SECRET ?? null,
+      }),
+  },
+  {
+    provide: SIGNING_KEYS,
+    inject: [DB],
+    useFactory: (db: Db) => new SigningKeyStore(db),
+  },
+  {
+    // The key is registered before anything can sign with it, so every
+    // signature names a key that verify and export can find.
+    provide: EVENT_SIGNER,
+    inject: [ENV, SIGNING_KEYS, CLOCK, KMS_SIGNER],
+    useFactory: async (
+      env: Env,
+      keys: SigningKeyStore,
+      clock: Clock,
+      kms: KmsSignerFactory | null,
+    ) => {
+      const signer = await createSigner(env, kms);
+      if (signer) await keys.register(await signer.publicKey(), clock());
+      return signer;
+    },
+  },
+  {
+    provide: EVENT_LOG,
+    inject: [EVENT_SIGNER],
+    useFactory: (signer: EventSigner | null) => new EventLog(signer),
+  },
+  {
+    provide: EVIDENCE,
+    inject: [DB, SIGNING_KEYS, CLOCK, EVIDENCE_SEALING],
+    useFactory: (
+      db: Db,
+      keys: SigningKeyStore,
+      clock: Clock,
+      sealing: EvidenceSealing | null,
+    ) => new EvidenceService(db, keys, clock, sealing),
+  },
+  {
+    provide: API_KEYS,
+    inject: [DB, CLOCK],
+    useFactory: (db: Db, clock: Clock) => new ApiKeysService(db, clock),
+  },
+  {
+    // Agent and admin keys through the API, and the SSO rule for making
+    // any key (docs/adr/0017).
+    provide: KEYS,
+    inject: [DB, CLOCK, EVENT_LOG, DASHBOARD_SSO],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog, sso: DashboardSso) =>
+      new KeysService(db, clock, eventLog, sso),
+  },
+  {
+    provide: SETUP,
+    inject: [DB, ENV],
+    useFactory: (db: Db, env: Env) => new SetupService(db, env.RISKBOUND_MODE),
+  },
+  {
+    provide: GATEWAY_KEYS,
+    inject: [DB, CLOCK, EVENT_LOG],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog) =>
+      new GatewayKeysService(db, clock, eventLog),
+  },
+  {
+    provide: POLICY_STORE,
+    inject: [DB, CLOCK, EVENT_LOG],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog) =>
+      new PolicyStore(db, clock, eventLog),
+  },
+  {
+    provide: AGENTS,
+    inject: [DB, CLOCK, EVENT_LOG],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog) =>
+      new AgentsService(db, clock, eventLog),
+  },
+  {
+    provide: APPROVALS,
+    inject: [DB, CLOCK, EVENT_LOG],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog) =>
+      new ApprovalsService(db, clock, eventLog),
+  },
+  {
+    provide: DECISIONS,
+    inject: [DB, POLICY_STORE, RATE_LIMITER, APPROVAL_NOTIFIER, CLOCK, ENV, EVENT_LOG],
+    useFactory: (
+      db: Db,
+      policies: PolicyStore,
+      limiter: RateLimiter,
+      notifier: ApprovalNotifier,
+      clock: Clock,
+      env: Env,
+      eventLog: EventLog,
+    ) =>
+      new DecisionsService({
+        db,
+        policies,
+        limiter,
+        notifier,
+        clock,
+        approvalTtlSeconds: env.APPROVAL_TTL_SECONDS,
+        eventLog,
+      }),
+  },
+  // The deterministic grouper. A model-based grouper would be another
+  // implementation of the same port (ADR 0010).
+  { provide: FAILURE_GROUPER, useFactory: () => new DeterministicFailureGrouper() },
+  {
+    provide: WATCH,
+    inject: [DB, POLICY_STORE, FAILURE_GROUPER, CLOCK],
+    useFactory: (db: Db, policies: PolicyStore, grouper: FailureGrouper, clock: Clock) =>
+      new WatchService(db, policies, grouper, clock),
+  },
+  {
+    // Standards packs (Phase 5). Reads only, and signs packs with the
+    // same key as the evidence log (ADR 0013).
+    provide: STANDARDS,
+    inject: [DB, EVIDENCE, EVENT_SIGNER, CLOCK],
+    useFactory: (
+      db: Db,
+      evidence: EvidenceService,
+      signer: EventSigner | null,
+      clock: Clock,
+    ) => new StandardsService(new EvidenceCollector(db, evidence), signer, clock),
+  },
+];
+
+// The Community fillings of the ports an Enterprise edition may fill
+// instead (docs/adr/0018). Each one fails closed: config that asks for an
+// Enterprise feature stops the server at boot.
+const COMMUNITY_PORTS: Provider[] = [
+  // No SSO sessions, and no tenant requires SSO. SSO settings in the
+  // environment change nothing here, so say so.
+  {
+    provide: DASHBOARD_SSO,
+    inject: [ENV],
+    useFactory: (env: Env): DashboardSso => {
+      if (env.SSO_CLIENT_SECRETS || env.SSO_REDIRECT_URIS.length > 0) {
+        console.warn(
+          'SSO_CLIENT_SECRETS and SSO_REDIRECT_URIS are ignored: SSO is part of Riskbound Enterprise',
+        );
+      }
+      return new NoDashboardSso();
+    },
+  },
+  // Only the local signer. EVIDENCE_SIGNER=kms refuses to start.
+  { provide: KMS_SIGNER, useValue: null },
+  // No sealing. Any EVIDENCE_SEALER other than "none" refuses to start.
+  {
+    provide: EVIDENCE_SEALING,
+    inject: [ENV],
+    useFactory: (env: Env): EvidenceSealing | null => {
+      if (env.EVIDENCE_SEALER !== 'none') {
+        throw enterpriseConfigError(
+          'evidence_sealing',
+          `EVIDENCE_SEALER=${env.EVIDENCE_SEALER}`,
+        );
+      }
+      return null;
+    },
+  },
+];
+
+function tokenOf(provider: Provider): unknown {
+  return typeof provider === 'function' ? provider : provider.provide;
+}
+
+@Module({})
+export class AppModule
+  implements NestModule, OnApplicationBootstrap, OnApplicationShutdown
+{
+  // The app for one edition. With null, Community: Enterprise routes answer
+  // 402 and every port has its Community filling. With an edition from
+  // ee/ (src/edition/load-edition.ts), its controllers and providers are
+  // added, and a port it fills drops the Community filling.
+  static register(edition: EnterpriseEdition | null): DynamicModule {
+    const filled = new Set((edition?.providers ?? []).map(tokenOf));
+    return {
+      module: AppModule,
+      controllers: [
+        ...CONTROLLERS,
+        ...(edition ? edition.controllers : [EnterpriseOnlyController]),
+      ],
+      providers: [
+        ...PROVIDERS,
+        { provide: EDITION, useValue: editionInfo(edition) },
+        ...COMMUNITY_PORTS.filter((p) => !filled.has(tokenOf(p))),
+        ...(edition?.providers ?? []),
+      ],
+    };
+  }
+
+  constructor(
+    @Inject(ENV) private readonly env: Env,
+    @Inject(DB) private readonly db: Db,
+    @Inject(PG_POOL) private readonly pool: Pool,
+    @Inject(REDIS) private readonly redis: Redis | null,
+    @Inject(EVIDENCE_SEALING) private readonly sealing: EvidenceSealing | null,
+    @Inject(TELEMETRY) private readonly telemetry: Telemetry | null,
+    @Inject(EVENT_LOG) private readonly eventLog: EventLog,
+    @Inject(CLOCK) private readonly clock: Clock,
+  ) {}
+
+  // Every request starts with no tenant. The auth guard binds the tenant of
+  // the API key, and row-level security keeps the request to it.
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply((_req: unknown, _res: unknown, next: () => void) => runInRequestScope(next))
+      .forRoutes('*');
+  }
+
+  async onApplicationBootstrap(): Promise<void> {
+    // Production refuses to start on a database role that row-level security
+    // does not bind. Elsewhere it is a warning, since local setups often
+    // connect as the owner.
+    const problem = await rowSecurityProblem(this.db);
+    if (problem && this.env.NODE_ENV === 'production') throw new Error(problem);
+    if (problem && this.env.NODE_ENV === 'development') console.warn(problem);
+    // Self-host first run: one tenant and one admin key, only while the
+    // database has no tenant. Every later start makes nothing (ADR 0017).
+    if (this.env.RISKBOUND_MODE === 'self_host') {
+      const made = await createFirstTenant(this.db, this.env.RISKBOUND_TENANT_NAME, {
+        eventLog: this.eventLog,
+        now: this.clock(),
+      });
+      if (made) console.warn(firstRunBanner(made, this.env.RISKBOUND_TENANT_NAME));
+    }
+    // Sealing runs in the background, off the request path.
+    this.sealing?.start();
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.sealing?.stop();
+    await this.pool.end();
+    this.redis?.disconnect();
+    await this.telemetry?.shutdown();
+  }
+}

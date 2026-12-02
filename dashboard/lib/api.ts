@@ -1,0 +1,268 @@
+import "server-only";
+import { redirect } from "next/navigation";
+import { NextResponse } from "next/server";
+import { serverEnv } from "./env";
+import { readSession } from "./session";
+import type {
+  Agent,
+  AgentInventory,
+  FailureReport,
+  FrameworkList,
+  KeyView,
+  SetupState,
+  StandardsReport,
+  RiskScore,
+  SavedScore,
+  ChainCheck,
+  CreatedKey,
+  DecisionRow,
+  Edition,
+  Outcome,
+  PendingApproval,
+  PolicyDetail,
+  PolicyVersion,
+  SigningKeys,
+  SimulateResult,
+  Tenant,
+  VerifyReport,
+} from "./types";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    // The backend's error code, such as "sso_required".
+    readonly code: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+// Every call says it comes from the dashboard. A tenant that requires SSO
+// then refuses an admin key here, while machines keep using theirs.
+export const CLIENT_HEADER = { "x-riskbound-client": "dashboard" };
+
+// Calls the backend with a given key, or with none for the SSO sign-in
+// steps. Never cached: every read is live.
+export async function callWithKey<T>(
+  apiKey: string | null,
+  path: string,
+  init: { method?: "GET" | "POST"; body?: unknown } = {},
+): Promise<T> {
+  const res = await fetch(`${serverEnv().apiUrl}${path}`, {
+    method: init.method ?? "GET",
+    headers: {
+      ...CLIENT_HEADER,
+      ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+      ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    cache: "no-store",
+    signal: AbortSignal.timeout(8000),
+  });
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    const fields = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+    const message =
+      "message" in fields ? String(fields.message) : `The backend answered ${res.status}`;
+    throw new ApiError(res.status, message, typeof fields.code === "string" ? fields.code : null);
+  }
+  return body as T;
+}
+
+// The signed-in caller. Sends anyone without a valid session to sign in.
+export async function requireSession() {
+  const session = await readSession();
+  if (!session) redirect("/login");
+  return session;
+}
+
+// Calls the backend with the session's credential. Exported for the
+// Enterprise pages copied in from ee/dashboard (scripts/ee-overlay.mjs).
+export async function callApi<T>(path: string, init?: { method?: "GET" | "POST"; body?: unknown }) {
+  const session = await requireSession();
+  try {
+    return await callWithKey<T>(session.apiKey, path, init);
+  } catch (err) {
+    // The tenant now requires SSO, and this session holds an admin key.
+    if (err instanceof ApiError && err.code === "sso_required" && session.kind === "key") {
+      redirect("/login?sso_required=1");
+    }
+    // A revoked key or an ended SSO session, or a key that lost its role.
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      redirect("/login?expired=1");
+    }
+    throw err;
+  }
+}
+
+// Streams a file from the backend to the browser, for the download routes.
+// Goes through this server so the credential never reaches the browser, and
+// checks the session itself, like every action. `errors` gives the text for
+// backend statuses that need their own message, such as 404.
+export async function downloadFromApi(
+  request: Request,
+  path: string,
+  file: { type: string; name: string },
+  errors: Record<number, string> = {},
+): Promise<Response> {
+  const session = await readSession();
+  if (!session) return NextResponse.redirect(new URL("/login", request.url));
+
+  let res: Response;
+  try {
+    res = await fetch(`${serverEnv().apiUrl}${path}`, {
+      headers: { ...CLIENT_HEADER, authorization: `Bearer ${session.apiKey}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    return new NextResponse("Riskbound could not be reached. Try again.", { status: 502 });
+  }
+  if (res.status === 401 || res.status === 403) {
+    return NextResponse.redirect(new URL("/login?expired=1", request.url));
+  }
+  const error = errors[res.status];
+  if (error) return new NextResponse(error, { status: res.status });
+  if (!res.ok || !res.body) {
+    return new NextResponse(`The backend answered ${res.status}.`, { status: 502 });
+  }
+  return new NextResponse(res.body, {
+    headers: {
+      "content-type": res.headers.get("content-type") ?? file.type,
+      "content-disposition":
+        res.headers.get("content-disposition") ?? `attachment; filename="${file.name}"`,
+      "cache-control": "no-store",
+    },
+  });
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// How far a self-hosted install has got. Asked with no key, before anyone
+// signs in. Null when the backend cannot be reached: the pages then work as
+// they always have.
+export async function setupState(): Promise<SetupState | null> {
+  try {
+    return await callWithKey<SetupState>(null, "/v1/setup");
+  } catch {
+    return null;
+  }
+}
+
+// Which edition the backend runs (GET /v1/edition), asked with no key.
+// Null when the backend cannot be reached or is too old to say.
+export async function backendEdition(): Promise<Edition | null> {
+  try {
+    return await callWithKey<Edition>(null, "/v1/edition");
+  } catch {
+    return null;
+  }
+}
+
+export const api = {
+  tenant: () => callApi<Tenant>("/v1/tenant"),
+  keys: () => callApi<KeyView[]>("/v1/keys"),
+  createKey: (name: string, role: "agent" | "admin", actor: string) =>
+    callApi<CreatedKey>("/v1/keys", { method: "POST", body: { name, role, actor } }),
+  createGatewayKey: (name: string, agents: string[]) =>
+    callApi<CreatedKey>("/v1/gateway-keys", { method: "POST", body: { name, agents } }),
+  revokeKey: (id: string, actor: string) =>
+    callApi(`/v1/keys/${encodeURIComponent(id)}/revoke`, { method: "POST", body: { actor } }),
+  registerAgent: (body: {
+    key: string;
+    name: string;
+    daily_spend_cap_minor?: number;
+    rate_per_minute?: number;
+  }) => callApi<Agent>("/v1/agents", { method: "POST", body }),
+  // The time is taken with the data, so "time left" matches what was fetched.
+  pendingApprovals: async () => ({
+    items: await callApi<PendingApproval[]>("/v1/approvals"),
+    fetchedAt: Date.now(),
+  }),
+  // Counts by outcome over the last 24 hours, from the newest 200 decisions.
+  lastDay: async () => {
+    const rows = await callApi<DecisionRow[]>("/v1/decisions?limit=200");
+    const since = Date.now() - DAY_MS;
+    const counts: Record<Outcome, number> = { allow: 0, ask_human: 0, dry_run: 0, block: 0 };
+    let total = 0;
+    for (const d of rows) {
+      if (new Date(d.createdAt).getTime() < since) continue;
+      counts[d.outcome] += 1;
+      total += 1;
+    }
+    // If all 200 fall inside the day, there may be more than shown.
+    return { counts, total, capped: rows.length === 200 && total === 200 };
+  },
+  decisions: (options: { limit?: number; before?: string; outcome?: Outcome } = {}) => {
+    const query = new URLSearchParams();
+    query.set("limit", String(options.limit ?? 50));
+    if (options.before) query.set("before", options.before);
+    if (options.outcome) query.set("outcome", options.outcome);
+    return callApi<DecisionRow[]>(`/v1/decisions?${query}`);
+  },
+  agents: () => callApi<Agent[]>("/v1/agents"),
+  policies: () => callApi<PolicyVersion[]>("/v1/policies"),
+  policy: (version: number) => callApi<PolicyDetail>(`/v1/policies/${version}`),
+  // The text of the live version, or null when nothing is live yet.
+  livePolicy: async () => {
+    const live = (await callApi<PolicyVersion[]>("/v1/policies")).find((p) => p.active);
+    return live ? callApi<PolicyDetail>(`/v1/policies/${live.version}`) : null;
+  },
+  verifyChain: () => callApi<ChainCheck>("/v1/events/verify"),
+  // The full check: chain, signatures, key windows and seals. The time is
+  // taken with the data.
+  verifyEvidence: async () => ({
+    report: await callApi<VerifyReport>("/v1/events/verify"),
+    checkedAt: Date.now(),
+  }),
+  signingKeys: () => callApi<SigningKeys>("/v1/events/keys"),
+
+  // Watch (Phase 4).
+  inventory: () => callApi<AgentInventory[]>("/v1/watch/inventory"),
+  score: (agent: string, windowDays: number) =>
+    callApi<RiskScore>(
+      `/v1/watch/agents/${encodeURIComponent(agent)}/score?window_days=${windowDays}`,
+    ),
+  savedScores: (agent: string) =>
+    callApi<SavedScore[]>(`/v1/watch/agents/${encodeURIComponent(agent)}/scores?limit=20`),
+  saveScores: (windowDays: number) =>
+    callApi(`/v1/watch/scores?window_days=${windowDays}`, { method: "POST" }),
+  failures: (options: { windowDays: number; agent?: string }) => {
+    const query = new URLSearchParams({ window_days: String(options.windowDays) });
+    if (options.agent) query.set("agent", options.agent);
+    return callApi<FailureReport>(`/v1/watch/failures?${query}`);
+  },
+
+  // Standards packs (Phase 5).
+  frameworks: () => callApi<FrameworkList>("/v1/standards"),
+  standards: (framework: string, windowDays: number) =>
+    callApi<StandardsReport>(
+      `/v1/standards/${encodeURIComponent(framework)}?window_days=${windowDays}`,
+    ),
+
+  resolveApproval: (id: string, approve: boolean, resolvedBy: string, note?: string) =>
+    callApi(`/v1/approvals/${encodeURIComponent(id)}/resolve`, {
+      method: "POST",
+      body: { approve, resolved_by: resolvedBy, note },
+    }),
+  setKillSwitch: (on: boolean, actor: string, reason?: string) =>
+    callApi("/v1/kill-switch", { method: "POST", body: { on, actor, reason } }),
+  simulate: (body: {
+    source?: string;
+    agent: string;
+    tool: string;
+    params: Record<string, unknown>;
+    dry_run_supported: boolean;
+    spent_today_minor: number;
+  }) => callApi<SimulateResult>("/v1/policies/simulate", { method: "POST", body }),
+  createPolicy: (source: string, note?: string) =>
+    callApi<PolicyVersion>("/v1/policies", { method: "POST", body: { source, note } }),
+  activatePolicy: (version: number, actor: string) =>
+    callApi(`/v1/policies/${version}/activate`, { method: "POST", body: { actor } }),
+  setAgentStatus: (key: string, status: Agent["status"], actor: string) =>
+    callApi(`/v1/agents/${encodeURIComponent(key)}/status`, {
+      method: "POST",
+      body: { status, actor },
+    }),
+};

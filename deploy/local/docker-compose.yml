@@ -1,0 +1,173 @@
+# Riskbound on your own machine: API, dashboard, Postgres and Redis, plus the
+# MCP gateway when you ask for it. The `riskbound` CLI (cli/ in the Riskbound
+# repository) copies this file into ~/.riskbound/ and writes the .env next to
+# it. You can also run it by hand:
+#
+#   docker compose --env-file .env -f docker-compose.yml up -d
+#
+# Every port is bound to 127.0.0.1, so nothing is reachable from other
+# machines. Postgres and Redis have no host port at all.
+#
+# Values in ${...} come from .env in this folder. `riskbound init` makes it
+# with fresh passwords and a fresh evidence signing key.
+#
+# Images are ${RISKBOUND_REGISTRY}/${RISKBOUND_IMAGE_OWNER}/riskbound-<part>.
+# The owner is a setting because the GitHub organisation name is not final.
+
+x-images:
+  api: &api-image ${RISKBOUND_REGISTRY:-ghcr.io}/${RISKBOUND_IMAGE_OWNER:?set RISKBOUND_IMAGE_OWNER in .env}/riskbound-api:${RISKBOUND_VERSION:-latest}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: riskbound
+      POSTGRES_DB: riskbound
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U riskbound -d riskbound']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--requirepass',
+        '${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}',
+      ]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$$REDIS_PASSWORD" --no-auth-warning ping | grep PONG']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # Runs the migrations as the owner of the tables, gives riskbound_app its
+  # password, and exits. `riskbound up` and `riskbound upgrade` run it before
+  # the API starts. Its profile keeps a plain `up` from starting it.
+  migrate:
+    image: *api-image
+    profiles: ['migrate']
+    command: ['node', 'dist/src/db/migrate.js']
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://riskbound:${POSTGRES_PASSWORD}@postgres:5432/riskbound
+      APP_DATABASE_PASSWORD: ${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    image: *api-image
+    restart: unless-stopped
+    # Listed one by one, not with env_file, so the owner's password and the
+    # dashboard's session secret stay out of the API.
+    environment:
+      NODE_ENV: production
+      PORT: '8000'
+      # One tenant, made on first start with one admin key, which the API
+      # prints once to its log. `riskbound up` reads it from there.
+      RISKBOUND_MODE: self_host
+      # The API connects as riskbound_app, which row-level security binds
+      # (docs/adr/0015). The passwords are hex, so they need no escaping.
+      DATABASE_URL: postgres://riskbound_app:${POSTGRES_APP_PASSWORD}@postgres:5432/riskbound
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      EVIDENCE_SIGNER: local
+      EVIDENCE_SIGNING_KEY: ${EVIDENCE_SIGNING_KEY:?set EVIDENCE_SIGNING_KEY in .env}
+      EVIDENCE_SEALER: none
+      # Community unless RISKBOUND_LICENSE in .env holds a valid Enterprise
+      # licence (docs/adr/0020).
+      RISKBOUND_LICENSE: ${RISKBOUND_LICENSE:-}
+      APPROVAL_TTL_SECONDS: ${APPROVAL_TTL_SECONDS:-900}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+    ports:
+      - 127.0.0.1:${API_PORT:-8000}:8000
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8000/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  dashboard:
+    image: ${RISKBOUND_REGISTRY:-ghcr.io}/${RISKBOUND_IMAGE_OWNER}/riskbound-dashboard:${RISKBOUND_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: '1'
+      RISKBOUND_API_URL: http://api:8000
+      DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?set DASHBOARD_SESSION_SECRET in .env}
+      DASHBOARD_URL: http://localhost:${DASHBOARD_PORT:-3210}
+    ports:
+      - 127.0.0.1:${DASHBOARD_PORT:-3210}:3210
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3210/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # Optional. Starts only with the "gateway" profile (`riskbound up --gateway`).
+  # It needs gateway.json in this folder: see gateway/README.md in the
+  # repository. Use http://api:8000 as riskbound.baseUrl, and listen on host
+  # 0.0.0.0, port 8310. The tool server's credentials go in gateway.env,
+  # which only the gateway reads.
+  gateway:
+    image: ${RISKBOUND_REGISTRY:-ghcr.io}/${RISKBOUND_IMAGE_OWNER}/riskbound-gateway:${RISKBOUND_VERSION:-latest}
+    profiles: ['gateway']
+    restart: unless-stopped
+    env_file:
+      - path: gateway.env
+        required: false
+    environment:
+      NODE_ENV: production
+    volumes:
+      - ./gateway.json:/config/gateway.json:ro
+    ports:
+      - 127.0.0.1:${GATEWAY_PORT:-8310}:8310
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8310/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+volumes:
+  pgdata:
+  redisdata:

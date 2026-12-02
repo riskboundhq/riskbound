@@ -1,0 +1,337 @@
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { runCli } from '../src/cli.ts';
+import { keysCreate, keysList, policyPush, policyTest } from '../src/commands/api-commands.ts';
+import { down, init, uninstall, up } from '../src/commands/stack.ts';
+import { verify } from '../src/commands/verify.ts';
+import { layoutOf, readCredentials, writeCredentials } from '../src/install.ts';
+import { composeVerb, fake, type DockerScript, type FakeRoute } from './fakes.ts';
+
+const BANNER = 'Riskbound self-host: first run\n  Admin key: rb_admin_Emuguh8mmJ6ejmzqS4tYIIZEBkHzR7bJ\n';
+
+async function installed(opts: { docker?: DockerScript; routes?: FakeRoute[] } = {}) {
+  const f = fake(opts);
+  await init(f.ctx, { owner: 'acme', imageTag: '1.0.0' });
+  return { ...f, dir: join(f.home, '.riskbound') };
+}
+
+function verbs(calls: { args: string[] }[]): string[] {
+  return calls.filter((c) => c.args[0] === 'compose' && c.args[1] !== 'version').map((c) => composeVerb(c.args).join(' '));
+}
+
+describe('init', () => {
+  it('writes the install folder with private secrets', async () => {
+    const f = fake();
+    await init(f.ctx, { owner: 'Acme' });
+    const layout = layoutOf(join(f.home, '.riskbound'));
+    for (const file of [layout.compose, layout.env, layout.config, layout.publicKey]) expect(existsSync(file)).toBe(true);
+    expect(statSync(layout.env).mode & 0o777).toBe(0o600);
+    const config = JSON.parse(readFileSync(layout.config, 'utf8'));
+    expect(config).toMatchObject({ imageOwner: 'acme', imageTag: '0.0.0-test', projectName: 'riskbound-selfhost' });
+    expect(f.out.join('\n')).toContain('Next: riskbound up');
+  });
+
+  it('puts the install in ./riskbound with --here', async () => {
+    const f = fake();
+    await init(f.ctx, { here: true });
+    expect(existsSync(join(f.home, 'riskbound', 'config.json'))).toBe(true);
+  });
+
+  it('refuses to overwrite an install', async () => {
+    const f = await installed();
+    await expect(init(f.ctx, {})).rejects.toThrow(/already set up/);
+  });
+});
+
+describe('up', () => {
+  const noVolume: DockerScript = (a) => (a[0] === 'volume' ? { code: 1 } : undefined);
+
+  it('migrates before starting the API, then saves the key from the first-run log', async () => {
+    const f = await installed({
+      docker: (a) => noVolume(a) ?? (a.includes('logs') ? { stdout: BANNER } : undefined),
+    });
+    await up(f.ctx, { dir: f.dir });
+    expect(verbs(f.calls)).toEqual([
+      'pull --quiet',
+      'up --detach --wait --wait-timeout 120 postgres redis',
+      'run --rm -T migrate',
+      'up --detach --wait --wait-timeout 180 --remove-orphans',
+      'logs --no-color --no-log-prefix api',
+    ]);
+    const layout = layoutOf(f.dir);
+    expect(readCredentials(layout)?.adminKey).toBe('rb_admin_Emuguh8mmJ6ejmzqS4tYIIZEBkHzR7bJ');
+    expect(statSync(layout.credentials).mode & 0o777).toBe(0o600);
+    expect(f.out.join('\n')).toContain('Admin key  rb_admin_Emuguh8mmJ6ejmzqS4tYIIZEBkHzR7bJ');
+    expect(JSON.parse(readFileSync(layout.config, 'utf8')).started).toBe(true);
+  });
+
+  it('does not print the full key again on a later start', async () => {
+    const f = await installed({ docker: noVolume });
+    writeCredentials(layoutOf(f.dir), { adminKey: 'rb_admin_Emuguh8mmJ6ejmzqS4tYIIZEBkHzR7bJ', savedAt: 'x' });
+    await up(f.ctx, { dir: f.dir, pull: false });
+    expect(f.out.join('\n')).not.toContain('rb_admin_Emuguh8mmJ6ejmzqS4tYIIZEBkHzR7bJ');
+    expect(f.out.join('\n')).toContain('rb_admin_Emugu...');
+  });
+
+  it('refuses a database volume left by another setup', async () => {
+    const f = await installed();
+    await expect(up(f.ctx, { dir: f.dir, pull: false })).rejects.toThrow(/riskbound-selfhost_pgdata already exists/);
+    expect(verbs(f.calls)).toEqual([]);
+  });
+
+  it('falls back to create-tenant on a server without self-host mode', async () => {
+    const created = 'Tenant created: t\nAdmin key: rb_admin_cccccccccccccccccccccccc\n';
+    const f = await installed({
+      docker: (a) => noVolume(a) ?? (a.join(' ').includes('create-tenant.js') ? { stdout: created } : undefined),
+    });
+    await up(f.ctx, { dir: f.dir, pull: false });
+    expect(verbs(f.calls).at(-1)).toBe('run --rm -T migrate node cli/scripts/create-tenant.js --name Riskbound');
+    expect(readCredentials(layoutOf(f.dir))?.adminKey).toBe('rb_admin_cccccccccccccccccccccccc');
+    expect(f.err.join('\n')).toContain('no self-host first run');
+  });
+
+  it('never makes a second tenant on a self-host server that lost its key', async () => {
+    const f = await installed({
+      docker: noVolume,
+      routes: [{ method: 'GET', path: '/v1/setup', status: 200, body: { mode: 'self_host', tenant: true } }],
+    });
+    await expect(up(f.ctx, { dir: f.dir, pull: false })).rejects.toThrow(/already has its tenant/);
+    expect(verbs(f.calls).some((v) => v.includes('create-tenant'))).toBe(false);
+  });
+
+  it('stops and shows the API log when the stack is not healthy', async () => {
+    const f = await installed({
+      docker: (a) =>
+        noVolume(a) ??
+        (a.includes('--remove-orphans') ? { code: 1, stderr: 'container api is unhealthy' } : a.includes('logs') ? { stdout: 'boom' } : undefined),
+    });
+    await expect(up(f.ctx, { dir: f.dir, pull: false })).rejects.toThrow(/did not become healthy[\s\S]*unhealthy[\s\S]*boom/);
+    expect(readCredentials(layoutOf(f.dir))).toBeNull();
+  });
+
+  it('uses local images when the pull fails, and stops when there are none', async () => {
+    const f = await installed({
+      docker: (a) => noVolume(a) ?? (a.includes('pull') ? { code: 1, stderr: 'denied' } : a.includes('logs') ? { stdout: BANNER } : undefined),
+    });
+    await up(f.ctx, { dir: f.dir });
+    expect(f.err.join('\n')).toContain('Using the ones already on this machine');
+
+    const g = await installed({
+      docker: (a) => noVolume(a) ?? (a.includes('pull') || a[0] === 'image' ? { code: 1, stderr: 'denied' } : undefined),
+    });
+    await expect(up(g.ctx, { dir: g.dir })).rejects.toThrow(/ghcr.io\/acme\/riskbound-api:1.0.0/);
+  });
+
+  it('needs gateway.json before it starts the gateway', async () => {
+    const f = await installed({ docker: noVolume });
+    await expect(up(f.ctx, { dir: f.dir, gateway: true })).rejects.toThrow(/gateway.json/);
+    writeFileSync(join(f.dir, 'gateway.json'), '{}');
+    writeCredentials(layoutOf(f.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
+    await up(f.ctx, { dir: f.dir, gateway: true, pull: false });
+    expect(f.calls.some((c) => c.args.join(' ').includes('--profile gateway up'))).toBe(true);
+  });
+});
+
+describe('down and uninstall', () => {
+  it('down keeps the data', async () => {
+    const f = await installed();
+    await down(f.ctx, { dir: f.dir });
+    expect(verbs(f.calls)).toEqual(['down --remove-orphans']);
+  });
+
+  it('uninstall asks, and refuses without a terminal', async () => {
+    const f = await installed();
+    await expect(uninstall(f.ctx, { dir: f.dir })).rejects.toThrow(/No terminal/);
+    f.answers.push('no');
+    expect(await uninstall(f.ctx, { dir: f.dir })).toBe(false);
+    expect(existsSync(f.dir)).toBe(true);
+    expect(verbs(f.calls)).toEqual([]);
+  });
+
+  it('uninstall deletes volumes and the folder once confirmed', async () => {
+    const f = await installed();
+    f.answers.push('delete');
+    expect(await uninstall(f.ctx, { dir: f.dir })).toBe(true);
+    expect(verbs(f.calls)).toEqual(['down --volumes --remove-orphans']);
+    expect(existsSync(f.dir)).toBe(false);
+  });
+
+  it('uninstall keeps the folder when the volumes cannot be removed', async () => {
+    const f = await installed({ docker: (a) => (a.includes('down') ? { code: 1, stderr: 'busy' } : undefined) });
+    await expect(uninstall(f.ctx, { dir: f.dir, yes: true })).rejects.toThrow(/busy/);
+    expect(existsSync(f.dir)).toBe(true);
+  });
+});
+
+describe('keys', () => {
+  async function withKey(routes: FakeRoute[]) {
+    const f = await installed({ routes });
+    writeCredentials(layoutOf(f.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
+    return f;
+  }
+
+  it('registers the agent, then makes an agent key named after it', async () => {
+    const f = await withKey([
+      { method: 'POST', path: '/v1/agents', status: 409, body: { message: 'already registered' } },
+      { method: 'POST', path: '/v1/keys', status: 201, body: { id: '1', key: 'rb_agent_new', role: 'agent' } },
+    ]);
+    const made = await keysCreate(f.ctx, { dir: f.dir, agent: 'support-bot' });
+    expect(made.key).toBe('rb_agent_new');
+    expect(f.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['POST /v1/agents', 'POST /v1/keys']);
+    expect(f.requests[1]!.body).toMatchObject({ name: 'support-bot', role: 'agent' });
+    expect(f.requests[1]!.auth).toBe('Bearer rb_admin_x');
+    expect(f.out.join('\n')).toContain('rb_agent_new');
+  });
+
+  it('explains a server without /v1/keys', async () => {
+    const f = await withKey([{ method: 'POST', path: '/v1/agents', status: 201, body: {} }]);
+    await expect(keysCreate(f.ctx, { dir: f.dir, agent: 'bot' })).rejects.toThrow(/no \/v1\/keys route/);
+  });
+
+  it('refuses a bad agent name before calling anything', async () => {
+    const f = await withKey([]);
+    await expect(keysCreate(f.ctx, { dir: f.dir, agent: 'Support Bot' })).rejects.toThrow(/lowercase/);
+    expect(f.requests).toEqual([]);
+  });
+
+  it('lists keys', async () => {
+    const f = await withKey([
+      {
+        method: 'GET',
+        path: '/v1/keys',
+        status: 200,
+        body: [
+          { id: '1', name: 'support-bot', role: 'agent', prefix: 'rb_agent_abcde', agents: [], createdAt: '2026-12-02T02:26:54.000Z', revokedAt: null },
+          { id: '2', name: 'gw', role: 'gateway', prefix: 'rb_gateway_abc', agents: ['a', 'b'], createdAt: '2026-12-02T02:26:00.000Z', revokedAt: '2026-12-02T03:00:00.000Z' },
+        ],
+      },
+    ]);
+    await keysList(f.ctx, { dir: f.dir });
+    const text = f.out.join('\n');
+    expect(text).toMatch(/rb_agent_abcde\s+agent\s+active\s+2026-12-02 02:26:54\s+support-bot/);
+    expect(text).toMatch(/revoked.*gw \(agents: a, b\)/);
+  });
+
+  it('uses RISKBOUND_API_URL and RISKBOUND_ADMIN_KEY with no install', async () => {
+    const f = fake({
+      env: { RISKBOUND_API_URL: 'https://api.example.com/', RISKBOUND_ADMIN_KEY: 'rb_admin_env' },
+      routes: [{ method: 'GET', path: '/v1/keys', status: 200, body: [] }],
+    });
+    await keysList(f.ctx, { dir: join(f.home, 'nowhere') });
+    expect(f.requests[0]!.auth).toBe('Bearer rb_admin_env');
+  });
+
+  it('says to run up when there is no key', async () => {
+    const f = await installed();
+    await expect(keysList(f.ctx, { dir: f.dir })).rejects.toThrow(/No admin key/);
+  });
+});
+
+describe('policy', () => {
+  const sim = (outcome: string, reasons: string[]) => ({ draft: { outcome, reasons }, live: null });
+
+  async function withPolicy(routes: FakeRoute[]) {
+    const f = await installed({ routes });
+    writeCredentials(layoutOf(f.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
+    writeFileSync(join(f.home, 'p.cedar'), 'permit (principal, action, resource);');
+    return f;
+  }
+
+  it('test sends the draft to the simulator and checks --expect', async () => {
+    const f = await withPolicy([{ method: 'POST', path: '/v1/policies/simulate', status: 200, body: sim('block', ['refund-hard-cap']) }]);
+    const ok = await policyTest(f.ctx, { dir: f.dir, file: 'p.cedar', tool: 'refund', params: '{"amount_minor":90000}', expect: 'allow' });
+    expect(ok).toBe(false);
+    expect(f.requests[0]!.body).toEqual({
+      source: 'permit (principal, action, resource);',
+      agent: 'test-agent',
+      tool: 'refund',
+      params: { amount_minor: 90000 },
+    });
+    expect(f.out.join('\n')).toContain('FAIL refund {"amount_minor":90000}: block (refund-hard-cap), expected allow');
+  });
+
+  it('test runs a cases file', async () => {
+    const f = await withPolicy([{ method: 'POST', path: '/v1/policies/simulate', status: 200, body: sim('allow', ['r']) }]);
+    writeFileSync(join(f.home, 'cases.json'), JSON.stringify([{ tool: 'refund', expect: 'allow' }, { tool: 'refund', spent_today_minor: 5 }]));
+    expect(await policyTest(f.ctx, { dir: f.dir, file: 'p.cedar', cases: 'cases.json' })).toBe(true);
+    expect(f.requests).toHaveLength(2);
+    expect(f.requests[1]!.body).toMatchObject({ spent_today_minor: 5 });
+  });
+
+  it('test refuses bad input before calling the API', async () => {
+    const f = await withPolicy([]);
+    await expect(policyTest(f.ctx, { dir: f.dir, file: 'p.cedar' })).rejects.toThrow(/Say what to try/);
+    await expect(policyTest(f.ctx, { dir: f.dir, file: 'p.cedar', tool: 't', params: '{bad' })).rejects.toThrow(/--params must be JSON/);
+    await expect(policyTest(f.ctx, { dir: f.dir, file: 'p.cedar', tool: 't', expect: 'maybe' })).rejects.toThrow(/--expect/);
+    await expect(policyTest(f.ctx, { dir: f.dir, file: 'missing.cedar', tool: 't' })).rejects.toThrow(/No such file/);
+    expect(f.requests).toEqual([]);
+  });
+
+  it('push stores a version and makes it live, unless --draft', async () => {
+    const routes: FakeRoute[] = [
+      { method: 'POST', path: '/v1/policies', status: 201, body: { version: 4 } },
+      { method: 'POST', path: '/v1/policies/4/activate', status: 200, body: { version: 4 } },
+    ];
+    const f = await withPolicy(routes);
+    expect(await policyPush(f.ctx, { dir: f.dir, file: 'p.cedar', note: 'n' })).toBe(4);
+    expect(f.requests.map((r) => r.path)).toEqual(['/v1/policies', '/v1/policies/4/activate']);
+    expect((f.requests[1]!.body as { actor: string }).actor).toMatch(/^cli/);
+
+    const g = await withPolicy(routes);
+    await policyPush(g.ctx, { dir: g.dir, file: 'p.cedar', draft: true });
+    expect(g.requests.map((r) => r.path)).toEqual(['/v1/policies']);
+  });
+});
+
+describe('verify', () => {
+  it('needs a public key when the install has none', () => {
+    const f = fake();
+    writeFileSync(join(f.home, 'export.jsonl'), '');
+    expect(() => verify(f.ctx, { dir: join(f.home, 'none'), file: 'export.jsonl', publicKeys: [], seals: [] })).toThrow(/--public-key/);
+  });
+
+  it('uses the install key by default and reports unreadable input with code 2', async () => {
+    const f = await installed();
+    writeFileSync(join(f.home, 'export.jsonl'), 'not json');
+    let caught: unknown;
+    try {
+      verify(f.ctx, { dir: f.dir, file: 'export.jsonl', publicKeys: [], seals: [] });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toMatchObject({ exitCode: 2 });
+    expect(f.out.join('\n')).toContain('Using the public key of this install');
+  });
+});
+
+describe('the command line', () => {
+  it('prints help and the version', async () => {
+    const f = fake();
+    expect(await runCli([], f.ctx)).toBe(0);
+    expect(f.out.join('\n')).toContain('Usage: riskbound <command>');
+    expect(await runCli(['--version'], f.ctx)).toBe(0);
+    expect(f.out.at(-1)).toBe('riskbound 0.0.0-test');
+  });
+
+  it('exits 2 on usage errors', async () => {
+    const f = fake();
+    await expect(runCli(['nope'], f.ctx)).rejects.toMatchObject({ exitCode: 2 });
+    await expect(runCli(['up', '--bogus'], f.ctx)).rejects.toMatchObject({ exitCode: 2 });
+    await expect(runCli(['keys', 'create'], f.ctx)).rejects.toMatchObject({ exitCode: 2 });
+    await expect(runCli(['init', '--api-port', '99999'], f.ctx)).rejects.toMatchObject({ exitCode: 2 });
+  });
+
+  it('runs init end to end', async () => {
+    const f = fake();
+    expect(await runCli(['init', '--owner', 'acme', '--version', '2.0.0'], f.ctx)).toBe(0);
+    expect(JSON.parse(readFileSync(join(f.home, '.riskbound', 'config.json'), 'utf8')).imageTag).toBe('2.0.0');
+  });
+
+  it('makes no network call of its own: no telemetry', async () => {
+    const f = fake();
+    await runCli(['init'], f.ctx);
+    await runCli(['--help'], f.ctx);
+    expect(f.requests).toEqual([]);
+  });
+});

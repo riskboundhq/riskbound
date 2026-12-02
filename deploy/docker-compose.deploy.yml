@@ -1,0 +1,135 @@
+# The server stack: API, gateway, Postgres and Redis on one Lightsail box.
+# See docs/deployment.md and docs/adr/0008.
+#
+# Each environment lives in its own folder (/opt/riskbound-production,
+# /opt/riskbound-staging) with this file, a .env and a gateway.json. The deploy
+# workflow writes all three. COMPOSE_PROJECT_NAME in .env keeps the two
+# environments' containers, networks and volumes apart.
+#
+# Only the API and gateway are published, and only on 127.0.0.1. Caddy on the
+# host terminates TLS and forwards to them. Postgres and Redis have no host
+# port at all.
+#
+# Values in ${...} come from .env in this folder.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: riskbound
+      POSTGRES_DB: riskbound
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U riskbound -d riskbound']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--requirepass',
+        '${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}',
+      ]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$$REDIS_PASSWORD" --no-auth-warning ping | grep PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  api:
+    image: ${API_IMAGE:?set API_IMAGE in .env}:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: '8000'
+      # The API connects as riskbound_app, which row-level security binds
+      # (docs/adr/0015). It refuses to start as the owner. The passwords are
+      # hex, so they need no escaping in a URL.
+      DATABASE_URL: postgres://riskbound_app:${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}@postgres:5432/riskbound
+      # The owner's password stays out of the API's environment.
+      POSTGRES_PASSWORD: ''
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    ports:
+      - 127.0.0.1:${API_PORT:-8000}:8000
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8000/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # Runs the migrations as the owner of the tables, then gives riskbound_app
+  # its password, and exits. The deploy runs it before starting the new API:
+  #   docker compose -f docker-compose.deploy.yml run --rm -T migrate
+  # Its profile keeps `up` from starting it.
+  migrate:
+    image: ${API_IMAGE}:${IMAGE_TAG}
+    profiles: ['migrate']
+    command: ['node', 'dist/src/db/migrate.js']
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://riskbound:${POSTGRES_PASSWORD}@postgres:5432/riskbound
+      APP_DATABASE_PASSWORD: ${POSTGRES_APP_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Optional. Starts only when COMPOSE_PROFILES in .env includes "gateway".
+  # Its upstream tool server is started inside this container, so the command
+  # in gateway.json must work there (for example `npx -y <package>`).
+  # gateway.json should use http://api:8000 as riskbound.baseUrl, the API over
+  # the compose network. Its listen block needs host "0.0.0.0", port 8310.
+  gateway:
+    image: ${GATEWAY_IMAGE:?set GATEWAY_IMAGE in .env}:${IMAGE_TAG}
+    profiles: ['gateway']
+    restart: unless-stopped
+    # The tool server's credentials, which gateway.json names as ${NAME}.
+    # Kept out of .env so the API never sees them.
+    env_file:
+      - path: gateway.env
+        required: false
+    environment:
+      NODE_ENV: production
+    volumes:
+      - ./gateway.json:/config/gateway.json:ro
+    ports:
+      - 127.0.0.1:${GATEWAY_PORT:-8310}:8310
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8310/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+volumes:
+  pgdata:
+  redisdata:

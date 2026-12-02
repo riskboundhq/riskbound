@@ -1,0 +1,13 @@
+# Used instead of the root .dockerignore when building
+# deploy/gateway.Dockerfile. Sends only what the gateway build needs.
+*
+!sdk/package.json
+!sdk/package-lock.json
+!sdk/tsconfig.json
+!sdk/tsconfig.build.json
+!sdk/src
+!gateway/package.json
+!gateway/package-lock.json
+!gateway/tsconfig.json
+!gateway/tsconfig.build.json
+!gateway/src

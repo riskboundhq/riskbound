@@ -1,0 +1,10 @@
+Riskbound
+Copyright 2026 The Riskbound Authors
+
+This product is licensed under the Apache License, Version 2.0 (see
+LICENSE), except for the contents of the ee/ directory, which are under
+a separate commercial license (see ee/LICENSE).
+
+This product includes software developed by third parties. Their licenses
+are listed in each package's dependency manifest (package.json,
+package-lock.json and sdk-python/pyproject.toml).

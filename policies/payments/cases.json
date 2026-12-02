@@ -1,0 +1,57 @@
+[
+  {
+    "name": "$300 to a known payee goes through",
+    "tool": "send_payment",
+    "params": { "amount_minor": 30000, "currency": "USD", "payee_is_new": false },
+    "expect": { "outcome": "allow", "reasons": ["payment-known-payee"] }
+  },
+  {
+    "name": "$300 to a new payee waits for a person",
+    "tool": "send_payment",
+    "params": { "amount_minor": 30000, "currency": "USD", "payee_is_new": true },
+    "expect": { "outcome": "ask_human", "reasons": ["payment-needs-approval"] }
+  },
+  {
+    "name": "$2,500 to a known payee waits for a person",
+    "tool": "send_payment",
+    "params": { "amount_minor": 250000, "currency": "USD", "payee_is_new": false },
+    "expect": { "outcome": "ask_human", "reasons": ["payment-needs-approval"] }
+  },
+  {
+    "name": "$2,500 to a new payee is blocked",
+    "tool": "send_payment",
+    "params": { "amount_minor": 250000, "currency": "USD", "payee_is_new": true },
+    "expect": { "outcome": "block", "reasons": ["payment-new-payee-cap"] }
+  },
+  {
+    "name": "$6,000 is over the hard cap",
+    "tool": "send_payment",
+    "params": { "amount_minor": 600000, "currency": "USD", "payee_is_new": false },
+    "expect": { "outcome": "block", "reasons": ["payment-hard-cap"] }
+  },
+  {
+    "name": "a payment in another currency is blocked",
+    "tool": "send_payment",
+    "params": { "amount_minor": 1000, "currency": "EUR", "payee_is_new": false },
+    "expect": { "outcome": "block", "reasons": ["payment-currency"] }
+  },
+  {
+    "name": "a payment that crosses $20,000 for the day is blocked",
+    "tool": "send_payment",
+    "params": { "amount_minor": 30000, "currency": "USD", "payee_is_new": false },
+    "spent_today_minor": 1990000,
+    "expect": { "outcome": "block", "reasons": ["payment-daily-budget"] }
+  },
+  {
+    "name": "a payment that does not say whether the payee is new is blocked",
+    "tool": "send_payment",
+    "params": { "amount_minor": 1000, "currency": "USD" },
+    "expect": { "outcome": "block", "reasons": ["policy_error"] }
+  },
+  {
+    "name": "adding a payee always waits for a person",
+    "tool": "add_payee",
+    "params": { "name": "Acme Supplies", "country": "US" },
+    "expect": { "outcome": "ask_human", "reasons": ["add-payee-needs-approval"] }
+  }
+]

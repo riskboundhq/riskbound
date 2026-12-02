@@ -1,0 +1,274 @@
+import { parseArgs, type ParseArgsConfig } from 'node:util';
+import { keysCreate, keysList, policyPush, policyTest } from './commands/api-commands.ts';
+import { down, init, logs, status, uninstall, up, upgrade } from './commands/stack.ts';
+import { verify } from './commands/verify.ts';
+import { CliError, type Context } from './context.ts';
+import { findDir } from './install.ts';
+
+// Reads the command line and runs one command. Returns the exit code.
+// No telemetry: the only network calls are to Docker and to your own API.
+
+export const HELP = `riskbound: run Riskbound on your own machine.
+
+Usage: riskbound <command> [options]
+
+Set up and run
+  init [--here] [--owner <org>] [--version <tag>]
+                        Make ~/.riskbound/ (or ./riskbound/) with a compose file,
+                        generated secrets and config.json
+  up [--gateway] [--no-pull]
+                        Pull images, migrate, start, wait for health, and print
+                        the dashboard URL and the first admin key
+  down                  Stop everything. Data is kept
+  status                Show what is running
+  logs [service] [-f] [--tail <n>]
+                        Show logs: api, dashboard, gateway, postgres, redis
+  upgrade [--version <tag>]
+                        Pull newer images, migrate and restart
+  uninstall [--yes]     Stop and delete everything, data included. Asks first
+
+Use it
+  keys create --agent <name> [--name <label>]
+                        Make an agent key (registers the agent if new)
+  keys list [--json]    List agent keys
+  policy test <file> --tool <tool> [--params <json>] [--agent <name>]
+                [--spent-today <minor>] [--expect <outcome>]
+  policy test <file> --cases <cases.json>
+                        Try a Cedar policy with the simulator. Nothing goes live
+  policy push <file> [--note <text>] [--draft]
+                        Store a policy as a new version and make it live
+  verify <export> [--public-key <pem>]... [--seal <file>]... [--require-signed] [--json]
+                        Check an evidence export offline
+
+Options for every command
+  --dir <path>          The install folder. Default: $RISKBOUND_HOME, then
+                        ./riskbound if it exists, then ~/.riskbound
+  -h, --help            Show this help
+  -v, --version         Show the version
+
+keys and policy use RISKBOUND_API_URL and RISKBOUND_ADMIN_KEY when both are set,
+so they also work against a Riskbound server elsewhere.`;
+
+type Options = NonNullable<ParseArgsConfig['options']>;
+
+const COMMON: Options = {
+  dir: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+};
+
+function parse(args: string[], options: Options) {
+  try {
+    return parseArgs({ args, options: { ...COMMON, ...options }, allowPositionals: true, strict: true });
+  } catch (err) {
+    throw new CliError(`${(err as Error).message}\nSee: riskbound --help`, 2);
+  }
+}
+
+function port(value: unknown, name: string): number | undefined {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new CliError(`--${name} must be a port number.`, 2);
+  return n;
+}
+
+function str(v: unknown): string | undefined {
+  return typeof v === 'string' ? v : undefined;
+}
+
+function strs(v: unknown): string[] {
+  return Array.isArray(v) ? v.map(String) : [];
+}
+
+function noExtra(positionals: string[], allowed: number, usage: string): void {
+  if (positionals.length > allowed) throw new CliError(`Unexpected argument: ${positionals[allowed]}\nUsage: ${usage}`, 2);
+}
+
+export async function runCli(argv: string[], ctx: Context): Promise<number> {
+  const [command, ...rest] = argv;
+  if (!command || command === '-h' || command === '--help' || command === 'help') {
+    ctx.io.out(HELP);
+    return 0;
+  }
+  if (command === '-v' || command === '--version' || command === 'version') {
+    ctx.io.out(`riskbound ${ctx.version}`);
+    return 0;
+  }
+
+  const dirOf = (values: Record<string, unknown>) =>
+    findDir({ dirFlag: str(values.dir), env: ctx.env, cwd: ctx.cwd, home: ctx.home });
+
+  switch (command) {
+    case 'init': {
+      const { values, positionals } = parse(rest, {
+        here: { type: 'boolean' },
+        owner: { type: 'string' },
+        registry: { type: 'string' },
+        version: { type: 'string' },
+        'api-port': { type: 'string' },
+        'dashboard-port': { type: 'string' },
+        'gateway-port': { type: 'string' },
+      });
+      if (values.help) return help(ctx);
+      noExtra(positionals, 0, 'riskbound init [--here]');
+      await init(ctx, {
+        here: values.here === true,
+        dir: str(values.dir),
+        owner: str(values.owner),
+        registry: str(values.registry),
+        imageTag: str(values.version),
+        apiPort: port(values['api-port'], 'api-port'),
+        dashboardPort: port(values['dashboard-port'], 'dashboard-port'),
+        gatewayPort: port(values['gateway-port'], 'gateway-port'),
+      });
+      return 0;
+    }
+    case 'up': {
+      const { values, positionals } = parse(rest, {
+        gateway: { type: 'boolean' },
+        'no-pull': { type: 'boolean' },
+      });
+      if (values.help) return help(ctx);
+      noExtra(positionals, 0, 'riskbound up [--gateway] [--no-pull]');
+      await up(ctx, { dir: dirOf(values), gateway: values.gateway === true, pull: values['no-pull'] !== true });
+      return 0;
+    }
+    case 'down': {
+      const { values, positionals } = parse(rest, {});
+      if (values.help) return help(ctx);
+      noExtra(positionals, 0, 'riskbound down');
+      await down(ctx, { dir: dirOf(values) });
+      return 0;
+    }
+    case 'status': {
+      const { values, positionals } = parse(rest, {});
+      if (values.help) return help(ctx);
+      noExtra(positionals, 0, 'riskbound status');
+      return (await status(ctx, { dir: dirOf(values) })) ? 0 : 1;
+    }
+    case 'logs': {
+      const { values, positionals } = parse(rest, {
+        follow: { type: 'boolean', short: 'f' },
+        tail: { type: 'string' },
+      });
+      if (values.help) return help(ctx);
+      noExtra(positionals, 1, 'riskbound logs [service] [-f] [--tail <n>]');
+      return logs(ctx, {
+        dir: dirOf(values),
+        service: positionals[0],
+        follow: values.follow === true,
+        tail: str(values.tail),
+      });
+    }
+    case 'upgrade': {
+      const { values, positionals } = parse(rest, {
+        version: { type: 'string' },
+        'no-pull': { type: 'boolean' },
+      });
+      if (values.help) return help(ctx);
+      noExtra(positionals, 0, 'riskbound upgrade [--version <tag>]');
+      await upgrade(ctx, { dir: dirOf(values), imageTag: str(values.version), pull: values['no-pull'] !== true });
+      return 0;
+    }
+    case 'uninstall': {
+      const { values, positionals } = parse(rest, { yes: { type: 'boolean', short: 'y' } });
+      if (values.help) return help(ctx);
+      noExtra(positionals, 0, 'riskbound uninstall [--yes]');
+      await uninstall(ctx, { dir: dirOf(values), yes: values.yes === true });
+      return 0;
+    }
+    case 'keys': {
+      const [sub, ...args] = rest;
+      if (sub === 'create') {
+        const { values, positionals } = parse(args, {
+          agent: { type: 'string' },
+          name: { type: 'string' },
+        });
+        if (values.help) return help(ctx);
+        noExtra(positionals, 0, 'riskbound keys create --agent <name>');
+        const agent = str(values.agent);
+        if (!agent) throw new CliError('Say which agent: riskbound keys create --agent <name>', 2);
+        await keysCreate(ctx, { dir: dirOf(values), agent, name: str(values.name) });
+        return 0;
+      }
+      if (sub === 'list') {
+        const { values, positionals } = parse(args, { json: { type: 'boolean' } });
+        if (values.help) return help(ctx);
+        noExtra(positionals, 0, 'riskbound keys list [--json]');
+        await keysList(ctx, { dir: dirOf(values), json: values.json === true });
+        return 0;
+      }
+      throw new CliError('Usage: riskbound keys create --agent <name>, or riskbound keys list', 2);
+    }
+    case 'policy': {
+      const [sub, ...args] = rest;
+      if (sub === 'test') {
+        const { values, positionals } = parse(args, {
+          agent: { type: 'string' },
+          tool: { type: 'string' },
+          params: { type: 'string' },
+          'spent-today': { type: 'string' },
+          'dry-run-supported': { type: 'boolean' },
+          expect: { type: 'string' },
+          cases: { type: 'string' },
+        });
+        if (values.help) return help(ctx);
+        const file = positionals[0];
+        if (!file) throw new CliError('Usage: riskbound policy test <file> --tool <tool> [--params <json>]', 2);
+        noExtra(positionals, 1, 'riskbound policy test <file> ...');
+        const ok = await policyTest(ctx, {
+          dir: dirOf(values),
+          file,
+          agent: str(values.agent),
+          tool: str(values.tool),
+          params: str(values.params),
+          spentToday: str(values['spent-today']),
+          dryRunSupported: values['dry-run-supported'] === true ? true : undefined,
+          expect: str(values.expect),
+          cases: str(values.cases),
+        });
+        return ok ? 0 : 1;
+      }
+      if (sub === 'push') {
+        const { values, positionals } = parse(args, {
+          note: { type: 'string' },
+          draft: { type: 'boolean' },
+        });
+        if (values.help) return help(ctx);
+        const file = positionals[0];
+        if (!file) throw new CliError('Usage: riskbound policy push <file> [--note <text>] [--draft]', 2);
+        noExtra(positionals, 1, 'riskbound policy push <file>');
+        await policyPush(ctx, { dir: dirOf(values), file, note: str(values.note), draft: values.draft === true });
+        return 0;
+      }
+      throw new CliError('Usage: riskbound policy test <file> ..., or riskbound policy push <file>', 2);
+    }
+    case 'verify': {
+      const { values, positionals } = parse(rest, {
+        'public-key': { type: 'string', multiple: true },
+        seal: { type: 'string', multiple: true },
+        'require-signed': { type: 'boolean' },
+        json: { type: 'boolean' },
+      });
+      if (values.help) return help(ctx);
+      const file = positionals[0];
+      if (!file) throw new CliError('Usage: riskbound verify <export> [--public-key <pem>]', 2);
+      noExtra(positionals, 1, 'riskbound verify <export>');
+      const ok = verify(ctx, {
+        dir: dirOf(values),
+        file,
+        publicKeys: strs(values['public-key']),
+        seals: strs(values.seal),
+        requireSigned: values['require-signed'] === true,
+        json: values.json === true,
+      });
+      return ok ? 0 : 1;
+    }
+    default:
+      throw new CliError(`Unknown command "${command}". See: riskbound --help`, 2);
+  }
+}
+
+function help(ctx: Context): number {
+  ctx.io.out(HELP);
+  return 0;
+}

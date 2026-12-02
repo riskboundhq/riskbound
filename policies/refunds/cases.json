@@ -1,0 +1,39 @@
+[
+  {
+    "name": "a $40 refund goes through",
+    "tool": "refund",
+    "params": { "order_id": "ord_1001", "amount_minor": 4000, "currency": "USD" },
+    "expect": { "outcome": "allow", "reasons": ["refund-small"] }
+  },
+  {
+    "name": "exactly $100 still goes through",
+    "tool": "refund",
+    "params": { "amount_minor": 10000 },
+    "expect": { "outcome": "allow", "reasons": ["refund-small"] }
+  },
+  {
+    "name": "a $480 refund waits for a person",
+    "tool": "refund",
+    "params": { "order_id": "ord_1003", "amount_minor": 48000, "currency": "USD" },
+    "expect": { "outcome": "ask_human", "reasons": ["refund-needs-approval"] }
+  },
+  {
+    "name": "a $900 refund never runs",
+    "tool": "refund",
+    "params": { "order_id": "ord_1002", "amount_minor": 90000, "currency": "USD" },
+    "expect": { "outcome": "block", "reasons": ["refund-hard-cap"] }
+  },
+  {
+    "name": "a dry-run handler does not open a way past the cap",
+    "tool": "refund",
+    "params": { "amount_minor": 90000 },
+    "dry_run_supported": true,
+    "expect": { "outcome": "block", "reasons": ["refund-hard-cap"] }
+  },
+  {
+    "name": "a refund without an amount is blocked",
+    "tool": "refund",
+    "params": { "order_id": "ord_1004" },
+    "expect": { "outcome": "block", "reasons": ["policy_error"] }
+  }
+]

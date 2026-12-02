@@ -1,0 +1,27 @@
+{
+  "name": "riskbound-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "End-to-end tests against the real Riskbound stack: API, SDK, gateway and dashboard.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "e2e": "tsx src/run.ts",
+    "test": "playwright test",
+    "stack:up": "tsx src/run.ts --up",
+    "stack:down": "tsx src/run.ts --down",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@riskbound/sdk": "file:../sdk"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

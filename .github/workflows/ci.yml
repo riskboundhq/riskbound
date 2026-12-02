@@ -1,0 +1,272 @@
+name: CI
+
+# Every push and pull request: lint, type-check, test and build, for the
+# backend, the SDK, the Python SDK, the gateway, the demo, the dashboard and
+# the docs site, with ee/ (Enterprise) and without it (the community job).
+# Backend tests use an in-process Postgres, and a real one for the
+# concurrency tests.
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    # A real Postgres for the concurrency tests. The other tests use an
+    # in-process one, which cannot show lock problems.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: riskbound
+          POSTGRES_PASSWORD: riskbound
+          POSTGRES_DB: riskbound_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U riskbound"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://riskbound:riskbound@localhost:5432/riskbound_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  # The Community edition: this checkout with ee/ deleted (docs/adr/0018).
+  # Proves that nothing outside ee/ needs it to build, test or run, for the
+  # backend and the dashboard. The jobs above run with ee/ present.
+  community:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: riskbound
+          POSTGRES_PASSWORD: riskbound
+          POSTGRES_DB: riskbound_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U riskbound"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://riskbound:riskbound@localhost:5432/riskbound_test
+    steps:
+      - uses: actions/checkout@v5
+      - name: Delete ee/
+        run: rm -rf ee && test ! -e ee
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            dashboard/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: The build has no Enterprise code
+        run: test ! -e dist/ee
+      - name: The server starts as Community and refuses Enterprise
+        env:
+          DATABASE_URL: postgres://riskbound:riskbound@localhost:5432/riskbound_test
+          PORT: '8000'
+        run: |
+          node dist/src/db/migrate.js
+          node dist/src/main.js > api.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          curl -sf localhost:8000/v1/edition | grep -q '"edition":"community"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/v1/insure/exposure)" = 402
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/v1/sso)" = 402
+          kill "$pid"
+          # Turning Enterprise on without ee/ must stop the server, not fall back.
+          if RISKBOUND_EE=1 node dist/src/main.js > ee.log 2>&1; then exit 1; fi
+          grep -q 'no ee/ folder' ee.log
+      - run: npm ci
+        working-directory: dashboard
+      - run: npm run lint
+        working-directory: dashboard
+      - run: npm run format:check
+        working-directory: dashboard
+      - run: npm run typecheck
+        working-directory: dashboard
+      - run: npm run build
+        working-directory: dashboard
+      - name: The dashboard has no Enterprise pages
+        working-directory: dashboard
+        run: test ! -e lib/ee && test ! -e '.next/server/app/(console)/(ee)'
+
+  # The policy templates in policies/. Each cases.json runs through the real
+  # policy engine. The backend job runs this test too; this job names it, so
+  # a broken template is easy to spot.
+  policy-templates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx vitest run test/policy-templates.spec.ts
+
+  sdk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdk/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  gateway:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            sdk/package-lock.json
+            gateway/package-lock.json
+      # The gateway uses the SDK from this repo, so build it first.
+      - run: npm ci && npm run build
+        working-directory: sdk
+      - run: npm ci
+        working-directory: gateway
+      - run: npm run lint
+        working-directory: gateway
+      - run: npm run format:check
+        working-directory: gateway
+      - run: npm run typecheck
+        working-directory: gateway
+      - run: npm test
+        working-directory: gateway
+      - run: npm run build
+        working-directory: gateway
+
+  # The Python SDK, on the oldest and newest Python it supports.
+  sdk-python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.14"]
+    defaults:
+      run:
+        working-directory: sdk-python
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install -e '.[dev]'
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      - run: pytest
+
+  demo:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: demo
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: demo/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+
+  dashboard:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run build
+      # With ee/ in the checkout, the Enterprise pages are copied in and built.
+      - name: The dashboard has the Enterprise pages
+        run: test -e lib/ee/insure.ts && test -e .ee-overlay.json
+
+  # The public docs site (docs-site/). It reads the guide, the policy and
+  # example READMEs, the package READMEs and some ADRs at build time, so it
+  # runs on every change: a renamed file or a broken link fails here.
+  docs-site:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs-site
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run check-links
+
+  # The two images the server runs, and the server compose file.
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t riskbound-api:ci .
+      # The gateway image builds from the repository root.
+      - run: docker build -f deploy/gateway.Dockerfile -t riskbound-gateway:ci .
+      - name: Check the deploy compose file
+        working-directory: deploy
+        run: |
+          cp env.example .env
+          sed -i 's/^IMAGE_TAG=$/IMAGE_TAG=ci/; s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=x/; s/^POSTGRES_APP_PASSWORD=$/POSTGRES_APP_PASSWORD=x/; s/^REDIS_PASSWORD=$/REDIS_PASSWORD=x/' .env
+          docker compose -f docker-compose.deploy.yml --profile gateway config --quiet
+      - run: sh -n deploy/backup.sh && sh -n deploy/setup-server.sh && sh -n deploy/set-secrets.sh

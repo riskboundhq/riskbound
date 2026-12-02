@@ -1,0 +1,44 @@
+[
+  {
+    "name": "an email to 20 colleagues goes through",
+    "tool": "send_email",
+    "params": { "recipient_domains": ["example.com"], "recipient_count": 20, "has_attachment": true },
+    "expect": { "outcome": "allow", "reasons": ["email-internal"] }
+  },
+  {
+    "name": "a reply to one customer goes through",
+    "tool": "send_email",
+    "params": { "recipient_domains": ["customer.test"], "recipient_count": 1, "has_attachment": false },
+    "expect": { "outcome": "allow", "reasons": ["email-external-small"] }
+  },
+  {
+    "name": "an attachment to a customer waits for a person",
+    "tool": "send_email",
+    "params": { "recipient_domains": ["customer.test"], "recipient_count": 1, "has_attachment": true },
+    "expect": { "outcome": "ask_human", "reasons": ["email-needs-approval"] }
+  },
+  {
+    "name": "an email to 200 people outside waits for a person",
+    "tool": "send_email",
+    "params": { "recipient_domains": ["example.com", "customer.test"], "recipient_count": 200, "has_attachment": false },
+    "expect": { "outcome": "ask_human", "reasons": ["email-needs-approval"] }
+  },
+  {
+    "name": "an email to 1,000 people is blocked",
+    "tool": "send_email",
+    "params": { "recipient_domains": ["example.com"], "recipient_count": 1000, "has_attachment": false },
+    "expect": { "outcome": "block", "reasons": ["email-mass-send"] }
+  },
+  {
+    "name": "an email to a denied domain is blocked",
+    "tool": "send_email",
+    "params": { "recipient_domains": ["customer.test", "competitor.example"], "recipient_count": 2, "has_attachment": false },
+    "expect": { "outcome": "block", "reasons": ["email-denied-domains"] }
+  },
+  {
+    "name": "an email that does not list its domains is blocked",
+    "tool": "send_email",
+    "params": { "recipient_count": 1, "has_attachment": false },
+    "expect": { "outcome": "block", "reasons": ["policy_error"] }
+  }
+]

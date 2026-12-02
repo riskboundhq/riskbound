@@ -1,0 +1,9 @@
+# Added on top of deploy/docker-compose.deploy.yml for the end-to-end tests
+# only. It changes nothing about how the stack runs. It only puts the
+# stand-in tool server inside the gateway container, where the gateway
+# starts it as its upstream. The file sits next to the gateway's own
+# node_modules, so its imports resolve without installing anything.
+services:
+  gateway:
+    volumes:
+      - ./payments.mjs:/app/gateway/e2e/payments.mjs:ro

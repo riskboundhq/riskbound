@@ -1,0 +1,246 @@
+[
+  {
+    "name": "a $9 fare fix for a longer route goes through",
+    "tool": "adjust_fare",
+    "params": {
+      "trip_id": "T-55120",
+      "amount_minor": 900,
+      "currency": "USD",
+      "trip_fare_minor": 3200
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "ride-fare-small"
+      ]
+    }
+  },
+  {
+    "name": "a $60 fare fix waits for a person",
+    "tool": "adjust_fare",
+    "params": {
+      "trip_id": "T-55121",
+      "amount_minor": 6000,
+      "currency": "USD",
+      "trip_fare_minor": 8800
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "ride-fare-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "a refund bigger than the trip's fare is blocked",
+    "tool": "adjust_fare",
+    "params": {
+      "amount_minor": 1400,
+      "currency": "USD",
+      "trip_fare_minor": 1100
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "ride-fare-over-trip"
+      ]
+    }
+  },
+  {
+    "name": "a $150 fare fix is blocked",
+    "tool": "adjust_fare",
+    "params": {
+      "amount_minor": 15000,
+      "currency": "USD",
+      "trip_fare_minor": 21000
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "ride-fare-hard-cap"
+      ]
+    }
+  },
+  {
+    "name": "a fare fix in another currency is blocked",
+    "tool": "adjust_fare",
+    "params": {
+      "amount_minor": 500,
+      "currency": "GBP",
+      "trip_fare_minor": 2000
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "ride-fare-currency"
+      ]
+    }
+  },
+  {
+    "name": "a fare fix past the $5,000 daily budget is blocked",
+    "tool": "adjust_fare",
+    "params": {
+      "amount_minor": 800,
+      "currency": "USD",
+      "trip_fare_minor": 2000
+    },
+    "spent_today_minor": 499500,
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "ride-fare-daily-budget"
+      ]
+    }
+  },
+  {
+    "name": "a fare fix with no trip fare is blocked",
+    "tool": "adjust_fare",
+    "params": {
+      "amount_minor": 800,
+      "currency": "USD"
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "policy_error"
+      ]
+    }
+  },
+  {
+    "name": "waiving a $5 cancellation fee goes through",
+    "tool": "waive_cancellation_fee",
+    "params": {
+      "amount_minor": 500
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "ride-waiver-small"
+      ]
+    }
+  },
+  {
+    "name": "waiving a $25 fee waits for a person",
+    "tool": "waive_cancellation_fee",
+    "params": {
+      "amount_minor": 2500
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "ride-waiver-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "waiving $50 is blocked",
+    "tool": "waive_cancellation_fee",
+    "params": {
+      "amount_minor": 5000
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "ride-waiver-hard-cap"
+      ]
+    }
+  },
+  {
+    "name": "a $20 toll top-up for a driver goes through",
+    "tool": "pay_driver_adjustment",
+    "params": {
+      "amount_minor": 2000,
+      "currency": "USD"
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "ride-driver-pay-small"
+      ]
+    }
+  },
+  {
+    "name": "a $140 driver adjustment waits for a person",
+    "tool": "pay_driver_adjustment",
+    "params": {
+      "amount_minor": 14000,
+      "currency": "USD"
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "ride-driver-pay-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "a $600 driver adjustment gets a dry run",
+    "tool": "pay_driver_adjustment",
+    "params": {
+      "amount_minor": 60000,
+      "currency": "USD"
+    },
+    "dry_run_supported": true,
+    "expect": {
+      "outcome": "dry_run",
+      "reasons": [
+        "ride-driver-pay-preview"
+      ]
+    }
+  },
+  {
+    "name": "a $600 driver adjustment without a dry run is blocked",
+    "tool": "pay_driver_adjustment",
+    "params": {
+      "amount_minor": 60000,
+      "currency": "USD"
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "no_matching_policy"
+      ]
+    }
+  },
+  {
+    "name": "a $3,000 driver adjustment is blocked",
+    "tool": "pay_driver_adjustment",
+    "params": {
+      "amount_minor": 300000,
+      "currency": "USD"
+    },
+    "dry_run_supported": true,
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "ride-driver-pay-hard-cap"
+      ]
+    }
+  },
+  {
+    "name": "deactivating a driver waits for a person",
+    "tool": "deactivate_account",
+    "params": {
+      "account_type": "driver"
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "ride-deactivate-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "deactivating a rider waits for a person",
+    "tool": "deactivate_account",
+    "params": {
+      "account_type": "rider"
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "ride-deactivate-needs-approval"
+      ]
+    }
+  }
+]

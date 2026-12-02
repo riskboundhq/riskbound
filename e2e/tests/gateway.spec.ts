@@ -1,0 +1,211 @@
+// Flow 8: the MCP gateway in HTTP mode, in its own container from the
+// deploy compose file, in front of a small stand-in tool server. The agent
+// talks MCP to the gateway; the policy is the same one the SDK flows used.
+//
+// Gateway keys (ADR 0012) are switched on when the server has
+// /v1/gateway-keys. Then the gateway runs with its own gateway key, bound to
+// the agent, and one more test revokes it.
+import { createHash } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { api, hasRoute, waitFor, type Api } from '../src/api';
+import { GATEWAY_PORT, logs, startGateway, stopGateway } from '../src/stack';
+import { isLocal, tenant, type Tenant } from '../src/target';
+
+test.describe.configure({ mode: 'serial' });
+
+const mcpUrl = new URL(`http://127.0.0.1:${GATEWAY_PORT}/mcp`);
+
+let t: Tenant;
+let admin: Api;
+let agentKey: string;
+let gatewayKey: { id: string; key: string } | null = null;
+let client: Client;
+
+type ToolResult = { isError?: boolean; content?: Array<{ type: string; text?: string }> };
+const text = (r: unknown) =>
+  ((r as ToolResult).content ?? []).map((c) => c.text ?? '').join(' ');
+
+async function refund(order: string, cents: number): Promise<ToolResult> {
+  return (await client.callTool(
+    { name: 'refund_payment', arguments: { order_id: order, amount_cents: cents, currency: 'USD' } },
+    undefined,
+    { timeout: 120_000 },
+  )) as ToolResult;
+}
+
+// What actually reached the tool server, asked of the tool server itself.
+async function toolCalls(): Promise<Array<{ order_id: string; amount_cents: number }>> {
+  return JSON.parse(text(await client.callTool({ name: 'list_calls', arguments: {} })));
+}
+
+test.beforeAll(async () => {
+  test.skip(!isLocal, 'The gateway is started with docker compose on this machine');
+  t = tenant();
+  admin = api(t.adminKey);
+  // As in the SDK flows, the agent uses its own agent key.
+  agentKey = t.agentKey;
+
+  const gatewayEnv: Record<string, string> = { PAYMENTS_API_KEY: 'e2e-payments-key' };
+  if (await hasRoute(admin, '/v1/gateway-keys')) {
+    const made = await admin.post('/v1/gateway-keys', {
+      name: `e2e gateway ${t.runId}`,
+      agents: [t.agent],
+    });
+    gatewayKey = { id: made.id, key: made.key };
+    gatewayEnv.RISKBOUND_API_KEY = made.key;
+  }
+
+  // What GATEWAY_CONFIG_JSON would hold on the server, per
+  // docs/deployment.md: the API over the compose network, listening on
+  // 0.0.0.0:8310 inside the container, key hashes only.
+  startGateway(
+    {
+      riskbound: { baseUrl: 'http://api:8000', approvalTimeoutMs: 120_000, approvalPollMs: 250 },
+      upstream: {
+        command: 'node',
+        args: ['/app/gateway/e2e/payments.mjs'],
+        env: { PAYMENTS_API_KEY: '${PAYMENTS_API_KEY}' },
+      },
+      readOnlyTools: ['list_orders', 'list_calls'],
+      tools: { refund_payment: { tool: 'refund', params: { amount_minor: 'amount_cents' } } },
+      listen: {
+        host: '0.0.0.0',
+        port: 8310,
+        path: '/mcp',
+        agents: [
+          { agent: t.agent, keySha256: createHash('sha256').update(agentKey).digest('hex') },
+        ],
+      },
+    },
+    gatewayEnv,
+  );
+
+  client = new Client({ name: 'e2e-agent', version: '1.0.0' });
+  await client.connect(
+    new StreamableHTTPClientTransport(mcpUrl, {
+      requestInit: { headers: { authorization: `Bearer ${agentKey}` } },
+    }),
+  );
+});
+
+test.afterAll(async () => {
+  if (!isLocal) return;
+  await client?.close().catch(() => undefined);
+  if (test.info().status !== test.info().expectedStatus) {
+    console.log('[e2e] Gateway logs:\n' + logs('gateway', 100));
+  }
+  stopGateway();
+});
+
+test('8a. the gateway is healthy and refuses a caller with no key or a wrong key', async () => {
+  const health = await fetch(`http://127.0.0.1:${GATEWAY_PORT}/health`);
+  expect(health.status).toBe(200);
+  expect(await health.json()).toMatchObject({ status: 'ok', upstream: 'connected' });
+
+  const init = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'stranger', version: '1.0.0' },
+    },
+  };
+  const callers: Array<Record<string, string>> = [
+    {},
+    { authorization: 'Bearer rb_admin_not_a_real_key' },
+  ];
+  for (const headers of callers) {
+    const res = await fetch(mcpUrl, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        ...headers,
+      },
+      body: JSON.stringify(init),
+    });
+    expect(res.status).toBe(401);
+  }
+});
+
+test('8b. the agent sees the tools, and lookups pass straight through', async () => {
+  const tools = (await client.listTools()).tools.map((x) => x.name);
+  expect(tools).toEqual(expect.arrayContaining(['refund_payment', 'list_orders']));
+  const orders = await client.callTool({ name: 'list_orders', arguments: { customer: 'cus_1' } });
+  expect(text(orders)).toContain('ord_1001');
+});
+
+test('8c. an allowed refund reaches the tool', async () => {
+  const order = `gw_${t.runId}_40`;
+  const result = await refund(order, 4000);
+  expect(result.isError ?? false).toBe(false);
+  expect(text(result)).toContain(`for ${order}`);
+  expect(await toolCalls()).toContainEqual({ order_id: order, amount_cents: 4000, currency: 'USD' });
+});
+
+test('8d. a refund over the hard cap is blocked and never reaches the tool', async () => {
+  const order = `gw_${t.runId}_900`;
+  const result = await refund(order, 90000);
+  expect(result.isError).toBe(true);
+  expect(text(result)).toContain('refund-hard-cap');
+  expect((await toolCalls()).map((c) => c.order_id)).not.toContain(order);
+});
+
+test('8e. a refund that needs a person is held until it is approved', async () => {
+  const order = `gw_${t.runId}_480`;
+  const held = refund(order, 48000);
+
+  const approval = await waitFor('the gateway approval', async () => {
+    const pending: Array<{ id: string; agent: string; params: Record<string, unknown> }> =
+      await admin.get('/v1/approvals');
+    return pending.find((a) => a.agent === t.agent && a.params.order_id === order);
+  });
+  // Held: the tool has not seen it yet.
+  expect((await toolCalls()).map((c) => c.order_id)).not.toContain(order);
+
+  await admin.post(`/v1/approvals/${approval.id}/resolve`, {
+    approve: true,
+    resolved_by: 'E2E Finance',
+  });
+  const result = await held;
+  expect(result.isError ?? false).toBe(false);
+  expect(text(result)).toContain(`for ${order}`);
+  expect(await toolCalls()).toContainEqual({ order_id: order, amount_cents: 48000, currency: 'USD' });
+});
+
+test('8f. the kill switch stops the gateway too', async () => {
+  const order = `gw_${t.runId}_ks`;
+  await admin.post('/v1/kill-switch', { on: true, actor: 'E2E On-call', reason: 'gateway drill' });
+  try {
+    const result = await refund(order, 100);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('kill_switch');
+    expect((await toolCalls()).map((c) => c.order_id)).not.toContain(order);
+  } finally {
+    await admin.post('/v1/kill-switch', { on: false, actor: 'E2E On-call' });
+  }
+});
+
+test('8g. gateway keys: revoking the gateway key stops its tool calls', async () => {
+  test.skip(!gatewayKey, 'This server has no gateway keys (/v1/gateway-keys)');
+  await admin.post(`/v1/gateway-keys/${gatewayKey!.id}/revoke`, { actor: 'E2E Security' });
+
+  const order = `gw_${t.runId}_revoked`;
+  const result = await refund(order, 100).catch((err: Error) => ({
+    isError: true,
+    content: [{ type: 'text', text: err.message }],
+  }));
+  expect(result.isError).toBe(true);
+  // Fail closed: the tool was not called. If the gateway has already cut
+  // the session off, the read-only tool is refused too, and that is the
+  // stronger answer: nothing reaches the tool at all.
+  const reachedTool = await toolCalls().then(
+    (calls) => calls.map((c) => c.order_id).includes(order),
+    () => false,
+  );
+  expect(reachedTool).toBe(false);
+});

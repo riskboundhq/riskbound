@@ -1,0 +1,73 @@
+[
+  {
+    "name": "updating 50 records goes through",
+    "tool": "bulk_update_records",
+    "params": { "record_count": 50, "table": "customers" },
+    "expect": { "outcome": "allow", "reasons": ["bulk-update-small"] }
+  },
+  {
+    "name": "updating 5,000 records waits for a person",
+    "tool": "bulk_update_records",
+    "params": { "record_count": 5000, "table": "customers" },
+    "expect": { "outcome": "ask_human", "reasons": ["bulk-update-needs-approval"] }
+  },
+  {
+    "name": "updating 50,000 records gets a dry run",
+    "tool": "bulk_update_records",
+    "params": { "record_count": 50000, "table": "customers" },
+    "dry_run_supported": true,
+    "expect": { "outcome": "dry_run", "reasons": ["bulk-update-dry-run"] }
+  },
+  {
+    "name": "updating 500,000 records is blocked",
+    "tool": "bulk_update_records",
+    "params": { "record_count": 500000, "table": "customers" },
+    "dry_run_supported": true,
+    "expect": { "outcome": "block", "reasons": ["bulk-update-hard-cap"] }
+  },
+  {
+    "name": "deleting one record still waits for a person",
+    "tool": "delete_records",
+    "params": { "record_count": 1, "table": "customers" },
+    "expect": { "outcome": "ask_human", "reasons": ["delete-needs-approval"] }
+  },
+  {
+    "name": "deleting 5,000 records gets a dry run",
+    "tool": "delete_records",
+    "params": { "record_count": 5000, "table": "customers" },
+    "dry_run_supported": true,
+    "expect": { "outcome": "dry_run", "reasons": ["delete-dry-run"] }
+  },
+  {
+    "name": "deleting 5,000 records without a dry run is blocked",
+    "tool": "delete_records",
+    "params": { "record_count": 5000, "table": "customers" },
+    "expect": { "outcome": "block", "reasons": ["no_matching_policy"] }
+  },
+  {
+    "name": "deleting 20,000 records is blocked",
+    "tool": "delete_records",
+    "params": { "record_count": 20000, "table": "customers" },
+    "dry_run_supported": true,
+    "expect": { "outcome": "block", "reasons": ["delete-hard-cap"] }
+  },
+  {
+    "name": "changing a protected table is blocked, however small",
+    "tool": "bulk_update_records",
+    "params": { "record_count": 1, "table": "ledger" },
+    "expect": { "outcome": "block", "reasons": ["records-protected-tables"] }
+  },
+  {
+    "name": "deleting from a protected table is blocked",
+    "tool": "delete_records",
+    "params": { "record_count": 1, "table": "audit_log" },
+    "dry_run_supported": true,
+    "expect": { "outcome": "block", "reasons": ["records-protected-tables"] }
+  },
+  {
+    "name": "a change that does not name its table is blocked",
+    "tool": "bulk_update_records",
+    "params": { "record_count": 1 },
+    "expect": { "outcome": "block", "reasons": ["policy_error"] }
+  }
+]

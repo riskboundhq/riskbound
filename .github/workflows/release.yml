@@ -1,0 +1,223 @@
+name: Release
+
+# On a version tag (v0.1.0 and so on): builds the self-host images for amd64
+# and arm64 and pushes them to GHCR, builds the riskbound CLI and its
+# standalone binaries, and makes a GitHub Release with install.sh, the
+# binaries and SHA256SUMS. See cli/README.md and the README's self-hosting
+# section.
+#
+# Images are ghcr.io/<repository owner>/riskbound-{api,gateway,dashboard},
+# tagged with the version (0.1.0, no v) and latest. The CLI's default image
+# tag is its own version, so a CLI and the images of the same release match.
+#
+# GHCR makes a new package private. After the first release, set each of the
+# three packages to public once, in the package settings on GitHub.
+#
+# The SDK jobs publish to npm and PyPI once PUBLISH_SDKS is on (see the
+# jobs at the end). The CLI is still a manual npm step:
+#   cd cli && npm version <version> --no-git-tag-version && npm publish
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # The API and dashboard images hold ee/ too, under its commercial
+          # licence. It runs only with RISKBOUND_EE=1 (docs/adr/0018).
+          - name: api
+            context: .
+            file: Dockerfile
+            licenses: Apache-2.0 AND LicenseRef-Riskbound-Enterprise
+          - name: gateway
+            context: .
+            file: deploy/gateway.Dockerfile
+            licenses: Apache-2.0
+          - name: dashboard
+            # The root .dockerignore excludes dashboard/, so it is its own context.
+            context: dashboard
+            file: dashboard/Dockerfile
+            licenses: Apache-2.0 AND LicenseRef-Riskbound-Enterprise
+    steps:
+      - uses: actions/checkout@v5
+      - name: Work out the image name and version
+        id: meta
+        run: |
+          owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          echo "image=ghcr.io/$owner/riskbound-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      # The dashboard's context is dashboard/, which cannot see ee/. Copy the
+      # Enterprise pages in first (docs/adr/0018).
+      - name: Copy the Enterprise pages into the dashboard
+        if: matrix.name == 'dashboard'
+        run: node dashboard/scripts/ee-overlay.mjs
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push ${{ matrix.name }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=${{ matrix.licenses }}
+          cache-from: type=gha,scope=release-${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=release-${{ matrix.name }}
+
+  cli:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cli/package-lock.json
+      - uses: oven-sh/setup-bun@v2
+      - run: npm ci
+      - name: Set the version from the tag
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # One standalone binary per system, with the runtime built in, so
+      # install.sh needs no Node. The names are what install.sh asks for.
+      - name: Build standalone binaries
+        run: |
+          mkdir -p out
+          for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+            bun build dist/riskbound.mjs --compile --minify \
+              --target="bun-$target" --outfile "out/riskbound-$target"
+          done
+          cp dist/riskbound.mjs out/riskbound.mjs
+          ./out/riskbound-linux-x64 --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli
+          path: cli/out/
+          if-no-files-found: error
+
+  release:
+    needs: [images, cli]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli
+          path: out
+      - name: Add install.sh and the checksums
+        run: |
+          cp install.sh out/install.sh
+          cd out
+          sha256sum riskbound-* install.sh > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --title "Riskbound $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag
+
+  # The SDKs, on npm (@riskbound/sdk) and PyPI (riskbound), versioned from
+  # the tag. Off until the repository variable PUBLISH_SDKS is "true", so a
+  # release works before the npm and PyPI accounts exist. To turn it on:
+  #   npm:  publish the first version by hand (npm only lets you add a
+  #         trusted publisher to a package that exists), then on npmjs.com
+  #         add a trusted publisher for @riskbound/sdk: this repository,
+  #         workflow release.yml. No token is stored. NPM_TOKEN, if set, is
+  #         a fallback.
+  #   PyPI: on pypi.org add a trusted publisher (a "pending publisher" works
+  #         before the project exists): project riskbound, this repository,
+  #         workflow release.yml, environment pypi.
+  sdk-npm:
+    if: vars.PUBLISH_SDKS == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: sdk
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@11
+      - run: npm ci
+      - name: Set the version from the tag
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+      - run: npm test
+      - run: npm run build
+      # npm attaches provenance only for public repositories.
+      - name: Publish
+        run: |
+          if [ "${{ github.event.repository.private }}" = "true" ]; then
+            npm publish --access public --provenance=false
+          else
+            npm publish --access public --provenance
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  sdk-pypi:
+    if: vars.PUBLISH_SDKS == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Set the version from the tag
+        working-directory: sdk-python
+        run: sed -i "s/^version = \".*\"/version = \"${GITHUB_REF_NAME#v}\"/" pyproject.toml
+      - name: Test and build
+        working-directory: sdk-python
+        run: |
+          python -m pip install --upgrade pip build
+          python -m pip install -e '.[dev]'
+          python -m pytest -q
+          python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: sdk-python/dist

@@ -1,0 +1,340 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+// Every table carries tenant_id, and every query filters on it.
+
+const createdAt = () =>
+  timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow();
+
+export const tenants = pgTable('tenants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  // Blocks every agent of the tenant at once.
+  killSwitch: boolean('kill_switch').notNull().default(false),
+  killSwitchReason: text('kill_switch_reason'),
+  createdAt: createdAt(),
+});
+
+export const apiKeys = pgTable(
+  'api_keys',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    name: text('name').notNull(),
+    // First characters of the key, shown in listings so a key can be told apart.
+    prefix: text('prefix').notNull(),
+    // SHA-256 of the full key. The key itself is never stored.
+    keyHash: text('key_hash').notNull(),
+    role: text('role').$type<ApiKeyRole>().notNull(),
+    createdAt: createdAt(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'date' }),
+    // When the key last authenticated a request, to the minute or so. Not
+    // evidence: a hint for spotting keys nobody uses.
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true, mode: 'date' }),
+  },
+  (t) => [uniqueIndex('api_keys_key_hash_uq').on(t.keyHash)],
+);
+
+export const agents = pgTable(
+  'agents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    // The name agent code uses, for example "support-bot".
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    status: text('status').$type<AgentStatus>().notNull().default('active'),
+    // Null means no cap. Amounts are in minor units (cents).
+    dailySpendCapMinor: bigint('daily_spend_cap_minor', { mode: 'number' }),
+    ratePerMinute: integer('rate_per_minute'),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex('agents_tenant_key_uq').on(t.tenantId, t.key)],
+);
+
+export const policies = pgTable(
+  'policies',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    version: integer('version').notNull(),
+    // Cedar policy text. Never edited in place: a change is a new version.
+    source: text('source').notNull(),
+    sourceHash: text('source_hash').notNull(),
+    note: text('note'),
+    active: boolean('active').notNull().default(false),
+    createdAt: createdAt(),
+    activatedAt: timestamp('activated_at', { withTimezone: true, mode: 'date' }),
+  },
+  (t) => [uniqueIndex('policies_tenant_version_uq').on(t.tenantId, t.version)],
+);
+
+// Current state of each decision. A read model: it can be rebuilt from events.
+export const decisions = pgTable(
+  'decisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    // Null when the request named an agent that is not registered.
+    agentId: uuid('agent_id').references(() => agents.id),
+    agentKey: text('agent_key').notNull(),
+    tool: text('tool').notNull(),
+    params: jsonb('params').$type<Record<string, unknown>>().notNull(),
+    outcome: text('outcome').$type<Outcome>().notNull(),
+    status: text('status').$type<DecisionStatus>().notNull(),
+    reasons: jsonb('reasons').$type<string[]>().notNull(),
+    policyVersion: integer('policy_version'),
+    amountMinor: bigint('amount_minor', { mode: 'number' }),
+    currency: text('currency'),
+    idempotencyKey: text('idempotency_key'),
+    // How the request arrived. 'gateway' only when a gateway key made the
+    // request, and then gateway_key_id names it. 'sdk' is what the client
+    // says and proves nothing. Null for a direct API call or an older client
+    // (ADR 0012).
+    via: text('via').$type<DecisionVia>(),
+    // The gateway key that made the request, set from the key, never from
+    // the body. This is the field Watch trusts (ADR 0012).
+    gatewayKeyId: uuid('gateway_key_id').references(() => apiKeys.id),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('decisions_tenant_idem_uq').on(t.tenantId, t.idempotencyKey),
+    index('decisions_spend_idx').on(t.tenantId, t.agentId, t.createdAt),
+    // A decision marked as made through the gateway must name the gateway
+    // key that made it.
+    check(
+      'decisions_gateway_via_ck',
+      sql`${t.via} is distinct from 'gateway' or ${t.gatewayKeyId} is not null`,
+    ),
+  ],
+);
+
+export const approvals = pgTable(
+  'approvals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    decisionId: uuid('decision_id')
+      .notNull()
+      .references(() => decisions.id),
+    status: text('status').$type<ApprovalStatus>().notNull().default('pending'),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+    resolvedBy: text('resolved_by'),
+    note: text('note'),
+    createdAt: createdAt(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true, mode: 'date' }),
+  },
+  (t) => [
+    uniqueIndex('approvals_decision_uq').on(t.decisionId),
+    index('approvals_tenant_status_idx').on(t.tenantId, t.status),
+  ],
+);
+
+// The evidence. Append-only and hash-chained per tenant: each row stores the
+// hash of the row before it. Never updated, never deleted.
+export const events = pgTable(
+  'events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    seq: bigint('seq', { mode: 'number' }).notNull(),
+    type: text('type').$type<EventType>().notNull(),
+    // Null for events that are not about one decision, such as a kill switch.
+    decisionId: uuid('decision_id'),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    prevHash: text('prev_hash').notNull(),
+    hash: text('hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull(),
+    // Signature over the 32 bytes of `hash`, base64. Null for events written
+    // before signing was turned on. See docs/adr/0007.
+    signature: text('signature'),
+    signingKeyId: text('signing_key_id'),
+    signatureAlg: text('signature_alg').$type<SignatureAlgorithm>(),
+  },
+  (t) => [uniqueIndex('events_tenant_seq_uq').on(t.tenantId, t.seq)],
+);
+
+// Every public key that has ever signed evidence, so events signed before a
+// key rotation still verify. Public keys only: a private key is never
+// stored. This is the one table without tenant_id, because the signing key
+// belongs to the server, not to a tenant, and the table holds nothing about
+// any tenant. Readers look up only the key ids a tenant's events name. See
+// docs/adr/0007.
+export const signingKeys = pgTable('signing_keys', {
+  // As written to events.signing_key_id.
+  keyId: text('key_id').primaryKey(),
+  algorithm: text('algorithm').$type<SignatureAlgorithm>().notNull(),
+  publicKeyPem: text('public_key_pem').notNull(),
+  // When a server first registered the key, at startup, before it signed
+  // anything with it.
+  firstUsedAt: timestamp('first_used_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+  // When a server started with a different key. A key verifies only events
+  // dated inside its window, first_used_at to retired_at, give or take 15
+  // minutes (ADR 0009).
+  retiredAt: timestamp('retired_at', { withTimezone: true, mode: 'date' }),
+});
+
+// 'gateway' keys belong to a Riskbound gateway and may decide only for the
+// agents they are bound to (ADR 0012).
+export type ApiKeyRole = 'agent' | 'admin' | 'gateway';
+export type DecisionVia = 'sdk' | 'gateway';
+export type AgentStatus = 'active' | 'paused' | 'killed';
+export type Outcome = 'allow' | 'ask_human' | 'dry_run' | 'block';
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired';
+export type DecisionStatus =
+  | 'allowed'
+  | 'pending_approval'
+  | 'approved'
+  | 'rejected'
+  | 'expired'
+  | 'dry_run'
+  | 'blocked'
+  | 'executed'
+  | 'failed';
+export type EventType =
+  | 'decision.made'
+  | 'approval.resolved'
+  | 'approval.expired'
+  | 'decision.result'
+  | 'policy.activated'
+  | 'agent.status_changed'
+  | 'tenant.kill_switch_changed'
+  | 'slack.settings_changed'
+  | 'slack.approver_changed'
+  | 'gateway_key.created'
+  | 'gateway_key.revoked'
+  | 'api_key.created'
+  | 'api_key.revoked'
+  | 'sso.settings_changed'
+  | 'sso.signed_in';
+// Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
+// signature. See docs/adr/0007.
+export type SignatureAlgorithm = 'ed25519' | 'ecdsa-p256-sha256';
+
+// ---- Evidence sealing (Phase 3, Enterprise). The evidence_seals and
+// evidence_seal_status tables are made by migration 0003, and their Drizzle
+// definitions are in ee/src/db/schema.ts. Community code never reads them
+// (docs/adr/0018).
+
+// ---- Watch (Phase 4). See docs/adr/0010.
+
+// A saved risk score for one agent: the five parts, the inputs each was
+// computed from, and why. A read model, not evidence: a score can always be
+// recomputed from decisions and events. Rows are only ever added, so a
+// score's history can be shown.
+export const riskScores = pgTable(
+  'risk_scores',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    agentKey: text('agent_key').notNull(),
+    // Version of the scoring method, so old rows stay readable after it changes.
+    method: text('method').notNull(),
+    // 0 to 100, higher is riskier. Null when there was not enough data.
+    overall: integer('overall'),
+    // The whole score: parts, inputs, reasons, window.
+    detail: jsonb('detail').$type<Record<string, unknown>>().notNull(),
+    windowStart: timestamp('window_start', {
+      withTimezone: true,
+      mode: 'date',
+    }).notNull(),
+    windowEnd: timestamp('window_end', { withTimezone: true, mode: 'date' }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('risk_scores_tenant_agent_idx').on(t.tenantId, t.agentKey, t.createdAt)],
+);
+
+// ---- Slack approvals. See docs/adr/0011.
+
+// Where a tenant's approval requests go in Slack. One row per tenant. The
+// team id is checked on every button press, so a press from another Slack
+// workspace is refused.
+export const slackSettings = pgTable('slack_settings', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  teamId: text('team_id').notNull(),
+  channelId: text('channel_id').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+});
+
+// Who may answer an approval from Slack, and the name recorded when they
+// do. A Slack user not listed here cannot approve or deny. Every change is
+// an event.
+export const slackApprovers = pgTable(
+  'slack_approvers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    slackUserId: text('slack_user_id').notNull(),
+    approver: text('approver').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('slack_approvers_tenant_user_uq').on(t.tenantId, t.slackUserId)],
+);
+
+// ---- Gateway keys. See docs/adr/0012.
+
+// The agents one gateway key may decide for. Fixed when the key is created:
+// to change the list, issue a new key and revoke the old one.
+export const gatewayKeyAgents = pgTable(
+  'gateway_key_agents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    apiKeyId: uuid('api_key_id')
+      .notNull()
+      .references(() => apiKeys.id),
+    agentKey: text('agent_key').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('gateway_key_agents_key_agent_uq').on(t.apiKeyId, t.agentKey),
+    index('gateway_key_agents_tenant_key_idx').on(t.tenantId, t.apiKeyId),
+  ],
+);
+
+// ---- SSO for the dashboard (Enterprise). The sso_settings and
+// user_sessions tables are made by migration 0010, and their Drizzle
+// definitions are in ee/src/db/schema.ts. Community code never reads them
+// (docs/adr/0018).

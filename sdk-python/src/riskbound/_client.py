@@ -1,0 +1,458 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import inspect
+import json
+import threading
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any, Optional, TypeVar, Union, cast, overload
+
+from ._errors import (
+    RiskboundApprovalTimeoutError,
+    RiskboundBlockedError,
+    RiskboundRequestError,
+    RiskboundUnavailableError,
+)
+from ._transport import Transport, TransportError, urllib_transport
+from ._types import Decision, FailMode, GuardResult, ReportResultMode
+
+# The SDK never decides anything. It asks the backend, then carries out the
+# answer: run, wait for a person, dry run, or stop. It mirrors the
+# TypeScript SDK in ../sdk, and both speak the same wire contract.
+
+T = TypeVar("T")
+D = TypeVar("D")
+Params = Mapping[str, Any]
+OnError = Callable[[BaseException], None]
+
+DEFAULT_TIMEOUT = 3.0
+DEFAULT_POLL_INTERVAL = 2.0
+DEFAULT_APPROVAL_TIMEOUT = 15 * 60.0
+
+
+class _Core:
+    """Settings and the parts that do not care about sync or async."""
+
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        *,
+        timeout: float,
+        fail_mode: FailMode,
+        approval_poll_interval: float,
+        approval_timeout: float,
+        report_result: ReportResultMode,
+        on_error: Optional[OnError],
+        transport: Optional[Transport],
+        clock: Optional[Callable[[], float]],
+    ) -> None:
+        if not api_key:
+            raise ValueError("Riskbound: api_key is required")
+        if not base_url:
+            raise ValueError("Riskbound: base_url is required")
+        if fail_mode not in ("closed", "open"):
+            raise ValueError("Riskbound: fail_mode must be 'closed' or 'open'")
+        if report_result not in ("await", "background"):
+            raise ValueError("Riskbound: report_result must be 'await' or 'background'")
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self.fail_mode: FailMode = fail_mode
+        self.poll_interval = approval_poll_interval
+        self.approval_timeout = approval_timeout
+        self.report_result: ReportResultMode = report_result
+        self.transport: Transport = transport or urllib_transport
+        self.clock = clock or time.monotonic
+        self._on_error = on_error
+
+    def on_error(self, err: BaseException) -> None:
+        # A throwing on_error must not change what the caller sees.
+        if self._on_error is None:
+            return
+        with contextlib.suppress(Exception):
+            self._on_error(err)
+
+    # One request to the backend. Network failures, timeouts and 5xx answers
+    # mean "unavailable". A 4xx means the request is wrong.
+    def send(self, method: str, path: str, body: Optional[Any] = None) -> Any:
+        headers = {"authorization": f"Bearer {self.api_key}", "accept": "application/json"}
+        data: Optional[bytes] = None
+        if body is not None:
+            headers["content-type"] = "application/json"
+            data = json.dumps(body).encode("utf-8")
+        try:
+            status, raw = self.transport(
+                method, f"{self.base_url}{path}", headers, data, self.timeout
+            )
+        except TransportError as err:
+            raise RiskboundUnavailableError(f"the request did not complete: {err}") from err
+        if status >= 500:
+            raise RiskboundUnavailableError(f"the backend answered {status}")
+        try:
+            parsed: Any = json.loads(raw.decode("utf-8")) if raw else None
+        except (ValueError, UnicodeDecodeError):
+            parsed = None
+        if status < 200 or status >= 300:
+            raise RiskboundRequestError(status, parsed)
+        return parsed
+
+    def decision_body(
+        self,
+        agent: str,
+        tool: str,
+        params: Params,
+        dry_run_supported: bool,
+        idempotency_key: Optional[str],
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "agent": agent,
+            "tool": tool,
+            "params": dict(params),
+            "dry_run_supported": dry_run_supported,
+            "via": "sdk",
+        }
+        if idempotency_key is not None:
+            body["idempotency_key"] = idempotency_key
+        return body
+
+    def result_body(self, status: str, detail: Optional[str]) -> dict[str, Any]:
+        body: dict[str, Any] = {"status": status}
+        if detail is not None:
+            body["detail"] = detail
+        return body
+
+
+def _check_guard(agent: str, fail_mode: Optional[FailMode], core: _Core) -> FailMode:
+    if not agent:
+        raise ValueError("guard: agent is required")
+    mode = fail_mode or core.fail_mode
+    if mode not in ("closed", "open"):
+        raise ValueError("guard: fail_mode must be 'closed' or 'open'")
+    return mode
+
+
+def _describe(err: BaseException) -> str:
+    return str(err) or type(err).__name__
+
+
+class Riskbound:
+    """The synchronous client.
+
+    rb = Riskbound(api_key=..., base_url="https://...")
+    refund = rb.guard("refund", agent="support-bot")
+    result = refund({"amount_minor": 4800, "currency": "USD"}, lambda: pay(...))
+    """
+
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        *,
+        timeout: float = DEFAULT_TIMEOUT,
+        fail_mode: FailMode = "closed",
+        approval_poll_interval: float = DEFAULT_POLL_INTERVAL,
+        approval_timeout: float = DEFAULT_APPROVAL_TIMEOUT,
+        report_result: ReportResultMode = "await",
+        on_error: Optional[OnError] = None,
+        transport: Optional[Transport] = None,
+        sleep: Optional[Callable[[float], None]] = None,
+        clock: Optional[Callable[[], float]] = None,
+    ) -> None:
+        self._core = _Core(
+            api_key,
+            base_url,
+            timeout=timeout,
+            fail_mode=fail_mode,
+            approval_poll_interval=approval_poll_interval,
+            approval_timeout=approval_timeout,
+            report_result=report_result,
+            on_error=on_error,
+            transport=transport,
+            clock=clock,
+        )
+        self._sleep = sleep or time.sleep
+
+    def guard(self, tool: str, *, agent: str, fail_mode: Optional[FailMode] = None) -> Guard:
+        """Returns a function that asks Riskbound before running an action."""
+        return Guard(self, tool, agent, _check_guard(agent, fail_mode, self._core))
+
+    def _wait_for_approval(self, decision: Decision) -> Decision:
+        core = self._core
+        deadline = core.clock() + core.approval_timeout
+        current = decision
+        while current["status"] == "pending_approval":
+            if core.clock() >= deadline:
+                raise RiskboundApprovalTimeoutError(decision["id"])
+            self._sleep(core.poll_interval)
+            current = cast(Decision, core.send("GET", f"/v1/decisions/{decision['id']}"))
+        return current
+
+    # The action already ran or failed, so a reporting problem must not
+    # change what the caller sees. It goes to on_error instead.
+    def _report(self, decision_id: str, status: str, detail: Optional[str] = None) -> None:
+        core = self._core
+        body = core.result_body(status, detail)
+
+        def send() -> None:
+            try:
+                core.send("POST", f"/v1/decisions/{decision_id}/result", body)
+            except Exception as err:
+                core.on_error(err)
+
+        if core.report_result == "await":
+            send()
+        else:
+            threading.Thread(target=send, name="riskbound-report", daemon=True).start()
+
+    def _run(self, decision_id: str, action: Callable[[], T]) -> T:
+        try:
+            value = action()
+        except BaseException as err:
+            self._report(decision_id, "failed", _describe(err))
+            raise
+        self._report(decision_id, "executed")
+        return value
+
+
+class Guard:
+    """One guarded tool for one agent. Call it with the params and the action."""
+
+    def __init__(self, client: Riskbound, tool: str, agent: str, fail_mode: FailMode) -> None:
+        self._client = client
+        self.tool = tool
+        self.agent = agent
+        self.fail_mode: FailMode = fail_mode
+
+    def __call__(
+        self,
+        params: Params,
+        action: Callable[[], T],
+        *,
+        dry_run: Optional[Callable[[], D]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> GuardResult[Union[T, D]]:
+        client = self._client
+        core = client._core
+        try:
+            decision = cast(
+                Decision,
+                core.send(
+                    "POST",
+                    "/v1/decisions",
+                    core.decision_body(
+                        self.agent, self.tool, params, dry_run is not None, idempotency_key
+                    ),
+                ),
+            )
+        except RiskboundUnavailableError as err:
+            if self.fail_mode == "open":
+                core.on_error(err)
+                return GuardResult(True, "fail_open", None, action())
+            raise
+
+        outcome = decision["outcome"]
+        if outcome == "allow":
+            return GuardResult(True, "allow", decision["id"], client._run(decision["id"], action))
+        if outcome == "ask_human":
+            # Once a person has been asked, an unreachable backend never falls
+            # back to running the action, whatever the fail mode.
+            resolved = client._wait_for_approval(decision)
+            if resolved["status"] != "approved":
+                raise RiskboundBlockedError([f"approval_{resolved['status']}"], decision["id"])
+            return GuardResult(
+                True, "ask_human", decision["id"], client._run(decision["id"], action)
+            )
+        if outcome == "dry_run":
+            if dry_run is None:
+                raise RiskboundBlockedError(["dry_run_unsupported"], decision["id"])
+            return GuardResult(False, "dry_run", decision["id"], dry_run())
+        raise RiskboundBlockedError(list(decision.get("reasons") or []), decision["id"])
+
+
+# ---- The async client. Same behaviour; HTTP runs in a worker thread so the
+# event loop is never blocked, and actions may be sync or async.
+
+AsyncAction = Callable[[], Union[Awaitable[T], T]]
+
+
+async def _call(fn: Callable[[], Union[Awaitable[T], T]]) -> T:
+    result = fn()
+    if inspect.isawaitable(result):
+        return cast(T, await result)
+    return result
+
+
+class AsyncRiskbound:
+    """The asyncio client.
+
+    rb = AsyncRiskbound(api_key=..., base_url="https://...")
+    refund = rb.guard("refund", agent="support-bot")
+    result = await refund({"amount_minor": 4800}, lambda: pay_async(...))
+    """
+
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        *,
+        timeout: float = DEFAULT_TIMEOUT,
+        fail_mode: FailMode = "closed",
+        approval_poll_interval: float = DEFAULT_POLL_INTERVAL,
+        approval_timeout: float = DEFAULT_APPROVAL_TIMEOUT,
+        report_result: ReportResultMode = "await",
+        on_error: Optional[OnError] = None,
+        transport: Optional[Transport] = None,
+        sleep: Optional[Callable[[float], Awaitable[None]]] = None,
+        clock: Optional[Callable[[], float]] = None,
+    ) -> None:
+        self._core = _Core(
+            api_key,
+            base_url,
+            timeout=timeout,
+            fail_mode=fail_mode,
+            approval_poll_interval=approval_poll_interval,
+            approval_timeout=approval_timeout,
+            report_result=report_result,
+            on_error=on_error,
+            transport=transport,
+            clock=clock,
+        )
+        self._sleep = sleep or asyncio.sleep
+        # Background reports, kept so they are not collected before they finish.
+        self._pending: set[asyncio.Task[None]] = set()
+
+    def guard(self, tool: str, *, agent: str, fail_mode: Optional[FailMode] = None) -> AsyncGuard:
+        return AsyncGuard(self, tool, agent, _check_guard(agent, fail_mode, self._core))
+
+    async def _send(self, method: str, path: str, body: Optional[Any] = None) -> Any:
+        return await asyncio.to_thread(self._core.send, method, path, body)
+
+    async def _wait_for_approval(self, decision: Decision) -> Decision:
+        core = self._core
+        deadline = core.clock() + core.approval_timeout
+        current = decision
+        while current["status"] == "pending_approval":
+            if core.clock() >= deadline:
+                raise RiskboundApprovalTimeoutError(decision["id"])
+            await self._sleep(core.poll_interval)
+            current = cast(Decision, await self._send("GET", f"/v1/decisions/{decision['id']}"))
+        return current
+
+    async def _report(self, decision_id: str, status: str, detail: Optional[str] = None) -> None:
+        core = self._core
+        body = core.result_body(status, detail)
+
+        async def send() -> None:
+            try:
+                await self._send("POST", f"/v1/decisions/{decision_id}/result", body)
+            except Exception as err:
+                core.on_error(err)
+
+        if core.report_result == "await":
+            await send()
+        else:
+            task = asyncio.ensure_future(send())
+            self._pending.add(task)
+            task.add_done_callback(self._pending.discard)
+
+    async def drain(self) -> None:
+        """Waits for background result reports. Call before the program exits."""
+        if self._pending:
+            await asyncio.gather(*self._pending, return_exceptions=True)
+
+    async def _run(self, decision_id: str, action: AsyncAction[T]) -> T:
+        try:
+            value = await _call(action)
+        except BaseException as err:
+            await self._report(decision_id, "failed", _describe(err))
+            raise
+        await self._report(decision_id, "executed")
+        return value
+
+
+class AsyncGuard:
+    """One guarded tool for one agent, for asyncio code."""
+
+    def __init__(self, client: AsyncRiskbound, tool: str, agent: str, fail_mode: FailMode) -> None:
+        self._client = client
+        self.tool = tool
+        self.agent = agent
+        self.fail_mode: FailMode = fail_mode
+
+    # An action may be async or plain. The overloads let a type checker see
+    # what an awaited action returns.
+    @overload
+    async def __call__(
+        self,
+        params: Params,
+        action: Callable[[], Awaitable[T]],
+        *,
+        dry_run: None = None,
+        idempotency_key: Optional[str] = None,
+    ) -> GuardResult[T]: ...
+
+    @overload
+    async def __call__(
+        self,
+        params: Params,
+        action: Callable[[], T],
+        *,
+        dry_run: None = None,
+        idempotency_key: Optional[str] = None,
+    ) -> GuardResult[T]: ...
+
+    @overload
+    async def __call__(
+        self,
+        params: Params,
+        action: AsyncAction[Any],
+        *,
+        dry_run: AsyncAction[Any],
+        idempotency_key: Optional[str] = None,
+    ) -> GuardResult[Any]: ...
+
+    async def __call__(
+        self,
+        params: Params,
+        action: AsyncAction[Any],
+        *,
+        dry_run: Optional[AsyncAction[Any]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> GuardResult[Any]:
+        client = self._client
+        core = client._core
+        try:
+            decision = cast(
+                Decision,
+                await client._send(
+                    "POST",
+                    "/v1/decisions",
+                    core.decision_body(
+                        self.agent, self.tool, params, dry_run is not None, idempotency_key
+                    ),
+                ),
+            )
+        except RiskboundUnavailableError as err:
+            if self.fail_mode == "open":
+                core.on_error(err)
+                return GuardResult(True, "fail_open", None, await _call(action))
+            raise
+
+        outcome = decision["outcome"]
+        if outcome == "allow":
+            value = await client._run(decision["id"], action)
+            return GuardResult(True, "allow", decision["id"], value)
+        if outcome == "ask_human":
+            resolved = await client._wait_for_approval(decision)
+            if resolved["status"] != "approved":
+                raise RiskboundBlockedError([f"approval_{resolved['status']}"], decision["id"])
+            value = await client._run(decision["id"], action)
+            return GuardResult(True, "ask_human", decision["id"], value)
+        if outcome == "dry_run":
+            if dry_run is None:
+                raise RiskboundBlockedError(["dry_run_unsupported"], decision["id"])
+            return GuardResult(False, "dry_run", decision["id"], await _call(dry_run))
+        raise RiskboundBlockedError(list(decision.get("reasons") or []), decision["id"])

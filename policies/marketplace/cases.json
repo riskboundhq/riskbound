@@ -1,0 +1,253 @@
+[
+  {
+    "name": "a $35 refund for a damaged item goes through",
+    "tool": "issue_refund",
+    "params": {
+      "order_id": "112-4471",
+      "amount_minor": 3500,
+      "currency": "USD",
+      "item_returned": false,
+      "refunds_30d": 0
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "mkt-refund-small"
+      ]
+    }
+  },
+  {
+    "name": "a $180 refund for a returned item goes through",
+    "tool": "issue_refund",
+    "params": {
+      "order_id": "112-4472",
+      "amount_minor": 18000,
+      "currency": "USD",
+      "item_returned": true,
+      "refunds_30d": 1
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "mkt-refund-returned"
+      ]
+    }
+  },
+  {
+    "name": "a $180 refund before the item is back waits for a person",
+    "tool": "issue_refund",
+    "params": {
+      "amount_minor": 18000,
+      "currency": "USD",
+      "item_returned": false,
+      "refunds_30d": 0
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "mkt-refund-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "a small refund for a customer with 4 refunds this month waits for a person",
+    "tool": "issue_refund",
+    "params": {
+      "amount_minor": 2500,
+      "currency": "USD",
+      "item_returned": false,
+      "refunds_30d": 4
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "mkt-refund-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "a $1,400 refund never runs",
+    "tool": "issue_refund",
+    "params": {
+      "order_id": "112-4473",
+      "amount_minor": 140000,
+      "currency": "USD",
+      "item_returned": true,
+      "refunds_30d": 0
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "mkt-refund-hard-cap"
+      ]
+    }
+  },
+  {
+    "name": "a refund in euros is blocked",
+    "tool": "issue_refund",
+    "params": {
+      "amount_minor": 3000,
+      "currency": "EUR",
+      "item_returned": false,
+      "refunds_30d": 0
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "mkt-refund-currency"
+      ]
+    }
+  },
+  {
+    "name": "a refund past the $10,000 daily budget is blocked",
+    "tool": "issue_refund",
+    "params": {
+      "amount_minor": 4000,
+      "currency": "USD",
+      "item_returned": false,
+      "refunds_30d": 0
+    },
+    "spent_today_minor": 998000,
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "mkt-refund-daily-budget"
+      ]
+    }
+  },
+  {
+    "name": "a refund that does not say if the item came back is blocked",
+    "tool": "issue_refund",
+    "params": {
+      "amount_minor": 3000,
+      "currency": "USD",
+      "refunds_30d": 0
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "policy_error"
+      ]
+    }
+  },
+  {
+    "name": "a $60 replacement goes through",
+    "tool": "send_replacement",
+    "params": {
+      "order_value_minor": 6000
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "mkt-replacement-small"
+      ]
+    }
+  },
+  {
+    "name": "a $650 replacement laptop bag waits for a person",
+    "tool": "send_replacement",
+    "params": {
+      "order_value_minor": 65000
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "mkt-replacement-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "a $2,000 replacement phone is blocked",
+    "tool": "send_replacement",
+    "params": {
+      "order_value_minor": 200000
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "mkt-replacement-hard-cap"
+      ]
+    }
+  },
+  {
+    "name": "$15 of goodwill credit goes through",
+    "tool": "issue_goodwill_credit",
+    "params": {
+      "amount_minor": 1500,
+      "currency": "USD"
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "mkt-credit-small"
+      ]
+    }
+  },
+  {
+    "name": "$75 of goodwill credit waits for a person",
+    "tool": "issue_goodwill_credit",
+    "params": {
+      "amount_minor": 7500,
+      "currency": "USD"
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "mkt-credit-needs-approval"
+      ]
+    }
+  },
+  {
+    "name": "$250 of goodwill credit is blocked",
+    "tool": "issue_goodwill_credit",
+    "params": {
+      "amount_minor": 25000,
+      "currency": "USD"
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "mkt-credit-hard-cap"
+      ]
+    }
+  },
+  {
+    "name": "a new address before shipping goes through",
+    "tool": "change_delivery_address",
+    "params": {
+      "order_status": "pending"
+    },
+    "expect": {
+      "outcome": "allow",
+      "reasons": [
+        "mkt-address-pending"
+      ]
+    }
+  },
+  {
+    "name": "a new address after shipping waits for a person",
+    "tool": "change_delivery_address",
+    "params": {
+      "order_status": "shipped"
+    },
+    "expect": {
+      "outcome": "ask_human",
+      "reasons": [
+        "mkt-address-shipped"
+      ]
+    }
+  },
+  {
+    "name": "a new address after delivery is blocked",
+    "tool": "change_delivery_address",
+    "params": {
+      "order_status": "delivered"
+    },
+    "expect": {
+      "outcome": "block",
+      "reasons": [
+        "no_matching_policy"
+      ]
+    }
+  }
+]
