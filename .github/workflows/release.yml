@@ -13,8 +13,8 @@ name: Release
 # GHCR makes a new package private. After the first release, set each of the
 # three packages to public once, in the package settings on GitHub.
 #
-# The SDK and CLI jobs publish to npm and PyPI once PUBLISH_SDKS is on (see
-# the jobs at the end).
+# The SDK jobs publish to npm and PyPI once PUBLISH_SDKS is on, and the CLI
+# job publishes to npm once PUBLISH_CLI is on (see the jobs at the end).
 on:
   push:
     tags: ['v*.*.*']
@@ -196,12 +196,13 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   # The CLI on npm (riskbound), so `npx riskbound init` works without the
-  # installer. Same rules as the SDK: publish the first version by hand, then
-  # on npmjs.com add a trusted publisher for riskbound: this repository,
-  # workflow release.yml. The CLI's default image tag is its own version, so
-  # it is published only with a release that also pushed those images.
+  # installer. Off until the repository variable PUBLISH_CLI is "true". To
+  # turn it on: publish the first version by hand, then on npmjs.com add a
+  # trusted publisher for riskbound (this repository, workflow release.yml),
+  # then set the variable. The CLI's default image tag is its own version,
+  # so it is published only with a release that also pushed those images.
   cli-npm:
-    if: vars.PUBLISH_SDKS == 'true'
+    if: vars.PUBLISH_CLI == 'true'
     needs: [images]
     runs-on: ubuntu-latest
     permissions:
