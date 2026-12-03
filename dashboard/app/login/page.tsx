@@ -11,8 +11,14 @@ export const metadata: Metadata = { title: "Sign in" };
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="w-full max-w-sm">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10">
+      {/* The scene behind the form, with a dark overlay so the form reads. */}
+      <Image src="/signin-scene.webp" alt="" fill priority sizes="100vw" className="object-cover" />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,0,0,0.5)_0%,rgba(0,0,0,0.3)_45%,rgba(0,0,0,0.7)_100%)]"
+      />
+      <div className="relative w-full max-w-sm rounded-2xl border border-white/10 bg-black/70 p-8 shadow-2xl backdrop-blur-md">
         <Image src="/riskbound-logo.png" alt="Riskbound" width={152} height={16} priority />
         <h1 className="mt-8 text-2xl font-normal">Sign in</h1>
         <Suspense fallback={null}>
