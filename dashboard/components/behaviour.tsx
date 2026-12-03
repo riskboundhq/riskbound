@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import Link from "next/link";
-import { badgeBase } from "@/components/badges";
+import { badgeBase, TONE } from "@/components/badges";
 import { Empty, SectionTitle } from "@/components/page-header";
 import { dateTime } from "@/lib/format";
 import type { Band, BehaviourOverview } from "@/lib/types";
@@ -12,9 +12,9 @@ import type { Band, BehaviourOverview } from "@/lib/types";
 const MIN_DECISIONS = 20;
 
 const BAND: Record<Band, string> = {
-  low: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-  medium: "border-amber-400/30 bg-amber-400/10 text-amber-200",
-  high: "border-primary/40 bg-primary/15 text-destructive",
+  low: TONE.normal,
+  medium: TONE.caution,
+  high: TONE.stop,
 };
 
 const pct = (share: number) => `${Math.round(share * 100)}%`;
@@ -154,7 +154,7 @@ function Hours({ hours, busyHour }: { hours: number[]; busyHour: number }) {
         {hours.map((n, h) => (
           <div
             key={h}
-            className={cn("flex-1 rounded-sm", n === 0 ? "bg-muted" : "bg-primary/70")}
+            className={cn("flex-1", n === 0 ? "bg-white/[0.04]" : "bg-foreground/40")}
             style={{ height: `${Math.max(4, (n / top) * 100)}%` }}
           />
         ))}

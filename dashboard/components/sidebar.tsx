@@ -72,7 +72,7 @@ export function NavLinks({ pathname }: { pathname?: string }) {
     >
       {GROUPS.map((group) => (
         <div key={group.title} className="flex gap-1 md:flex-col md:gap-0.5">
-          <p className="hidden px-3 pb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground/70 md:block">
+          <p className="hidden px-3 pb-2 text-[11px] text-muted-foreground/60 md:block">
             {group.title}
           </p>
           {group.links.map(({ href, label, icon: Icon }) => {
@@ -85,20 +85,13 @@ export function NavLinks({ pathname }: { pathname?: string }) {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "relative flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition-colors",
-                  active
-                    ? "bg-white/[0.06] text-foreground"
-                    : "text-muted-foreground hover:bg-white/[0.03] hover:text-foreground",
+                  "flex shrink-0 items-center gap-3 px-3 py-1.5 text-sm transition-colors outline-none focus-visible:underline focus-visible:underline-offset-4",
+                  active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {active && (
-                  <span
-                    aria-hidden
-                    className="absolute top-1.5 bottom-1.5 left-0 hidden w-0.5 rounded-full bg-primary md:block"
-                  />
-                )}
                 <Icon
-                  className={cn("size-4", active ? "text-primary" : "opacity-70")}
+                  className={cn("size-4", active ? "opacity-100" : "opacity-60")}
+                  strokeWidth={1.5}
                   aria-hidden
                 />
                 {label}

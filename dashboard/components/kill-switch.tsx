@@ -30,7 +30,11 @@ export function KillSwitchControl({ on }: { on: boolean }) {
   return (
     <div className="flex flex-col items-start gap-2">
       <ConfirmDialog
-        trigger={<Button variant="destructive">Stop all agents</Button>}
+        trigger={
+          <Button variant="outline" className="text-[#ef8597] hover:text-[#ef8597]">
+            Stop all agents
+          </Button>
+        }
         title="Stop every agent?"
         description="Every action from every agent will be blocked until someone releases the switch. This is recorded with your name."
         confirm="Stop all agents"

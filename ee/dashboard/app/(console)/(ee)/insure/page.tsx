@@ -67,7 +67,7 @@ async function Detail({ searchParams }: { searchParams: PageProps<"/insure">["se
 
       <Disclaimer text={summary.disclaimer} />
 
-      <nav aria-label="Window" className="flex flex-wrap gap-2">
+      <nav aria-label="Window" className="flex flex-wrap gap-x-5 gap-y-2">
         {WINDOWS.map((d) => (
           <FilterLink key={d} href={`/insure?window=${d}`} current={d === days}>
             {d} days

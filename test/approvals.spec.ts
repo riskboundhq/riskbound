@@ -71,6 +71,14 @@ describe('approvals', () => {
     expect(pending.map((p) => p.params.amount_minor)).toEqual([20_000, 30_000]);
   });
 
+  it('shows a request whose time ran out as expired in the decision log', async () => {
+    const t = await setup();
+    const d = await t.refund(20_000);
+    t.advance(901);
+    const [row] = await t.decisions.listRecent(t.tenantId, { limit: 5 });
+    expect(row).toMatchObject({ id: d.id, status: 'expired' });
+  });
+
   it('leaves out a request whose time ran out: no one can answer it', async () => {
     const t = await setup();
     await t.refund(20_000);

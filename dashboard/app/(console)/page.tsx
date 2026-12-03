@@ -68,10 +68,10 @@ async function Stats() {
   const { counts, total: lastDay, capped } = day;
 
   const segments = [
-    { key: "allow", label: "allowed", n: counts.allow, className: "bg-emerald-400/80" },
-    { key: "ask", label: "asked", n: counts.ask_human, className: "bg-amber-300/80" },
-    { key: "dry", label: "dry run", n: counts.dry_run, className: "bg-sky-300/80" },
-    { key: "block", label: "blocked", n: counts.block, className: "bg-primary" },
+    { key: "allow", label: "allowed", n: counts.allow, className: "bg-foreground/50" },
+    { key: "ask", label: "asked", n: counts.ask_human, className: "bg-[#e2c27d]" },
+    { key: "dry", label: "dry run", n: counts.dry_run, className: "bg-[#a9c4d6]" },
+    { key: "block", label: "blocked", n: counts.block, className: "bg-[#ef8597]" },
   ];
   const sum = Math.max(
     1,
@@ -81,12 +81,9 @@ async function Stats() {
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <Tile label="Kill switch">
-        <p className="flex items-center gap-2 text-sm">
-          <span
-            className={`size-2 rounded-full ${tenant.killSwitch ? "bg-primary" : "bg-emerald-400"}`}
-            aria-hidden
-          />
-          {tenant.killSwitch ? "On. Every agent is stopped." : "Off. Agents act within policy."}
+        <p className="font-heading text-2xl font-light">{tenant.killSwitch ? "On" : "Off"}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {tenant.killSwitch ? "Every agent is stopped." : "Agents act within policy."}
         </p>
         <div className="mt-4">
           <KillSwitchControl on={tenant.killSwitch} />
@@ -103,7 +100,7 @@ async function Stats() {
           {lastDay}
           {capped && "+"}
         </p>
-        <div className="mt-3 flex h-1.5 overflow-hidden rounded-full bg-white/[0.04]" aria-hidden>
+        <div className="mt-3 flex h-px bg-border" aria-hidden>
           {segments.map((seg) => (
             <div
               key={seg.key}
@@ -120,12 +117,8 @@ async function Stats() {
         </p>
       </Tile>
       <Tile label="Evidence chain">
-        <p className="flex items-center gap-2 text-sm">
-          <span
-            className={`size-2 rounded-full ${chain.ok ? "bg-emerald-400" : "bg-primary"}`}
-            aria-hidden
-          />
-          {chain.ok ? "Intact" : `Broken at event ${chain.brokenAtSeq}`}
+        <p className={`font-heading text-2xl font-light ${chain.ok ? "" : "text-[#ef8597]"}`}>
+          {chain.ok ? "Intact" : `Broken at ${chain.brokenAtSeq}`}
         </p>
         <p className="tabular mt-1 text-xs text-muted-foreground">
           {chain.checked} events checked just now

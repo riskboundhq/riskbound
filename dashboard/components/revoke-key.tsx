@@ -13,7 +13,7 @@ export function RevokeKey({ keyView }: { keyView: KeyView }) {
     <div className="flex flex-col items-end gap-1">
       <ConfirmDialog
         trigger={
-          <Button size="sm" variant="destructive">
+          <Button size="sm" variant="outline" className="text-[#ef8597] hover:text-[#ef8597]">
             Revoke
           </Button>
         }

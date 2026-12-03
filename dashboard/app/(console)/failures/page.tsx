@@ -55,7 +55,7 @@ async function Groups({ searchParams }: { searchParams: PageProps<"/failures">["
         {agent && (
           <Link
             href={`/failures?window=${days}`}
-            className="rounded-full border border-border px-3 py-1 font-mono text-xs text-muted-foreground hover:text-foreground"
+            className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
           >
             agent: {agent} ✕
           </Link>

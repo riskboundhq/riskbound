@@ -81,7 +81,7 @@ async function Detail({
         </Link>
       </PageHeader>
 
-      <nav aria-label="Window" className="flex flex-wrap gap-2">
+      <nav aria-label="Window" className="flex flex-wrap gap-x-5 gap-y-2">
         {WINDOWS.map((d) => (
           <FilterLink
             key={d}

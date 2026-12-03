@@ -13,10 +13,5 @@ export function LiveRefresh({ seconds = 10 }: { seconds?: number }) {
     }, seconds * 1000);
     return () => clearInterval(id);
   }, [router, seconds]);
-  return (
-    <span className="inline-flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
-      <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" aria-hidden="true" />
-      live
-    </span>
-  );
+  return <span className="text-xs text-muted-foreground">Updates every {seconds} seconds</span>;
 }

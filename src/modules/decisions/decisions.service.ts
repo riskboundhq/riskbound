@@ -315,14 +315,24 @@ export class DecisionsService {
         currency: decisions.currency,
         createdAt: decisions.createdAt,
         updatedAt: decisions.updatedAt,
+        approvalExpiresAt: approvals.expiresAt,
       })
       .from(decisions)
+      .leftJoin(approvals, eq(approvals.decisionId, decisions.id))
       .where(and(...filters))
       .orderBy(desc(decisions.createdAt))
       .limit(options.limit);
 
-    return rows.map((r) => ({
+    // An approval whose time ran out is recorded as a refusal the next time
+    // the decision is read on its own (see get). The log says so already,
+    // rather than showing it as still waiting.
+    const now = this.deps.clock();
+    return rows.map(({ approvalExpiresAt, ...r }) => ({
       ...r,
+      status:
+        r.status === 'pending_approval' && approvalExpiresAt && approvalExpiresAt <= now
+          ? ('expired' as const)
+          : r.status,
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),
     }));

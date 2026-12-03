@@ -56,10 +56,10 @@ export function FilterLink({
       href={href}
       aria-current={current ? "page" : undefined}
       className={cn(
-        "rounded-full border px-3.5 py-1.5 text-xs transition-colors",
+        "border-b pb-1 text-sm transition-colors",
         current
-          ? "border-white/20 bg-white/[0.06] text-foreground"
-          : "border-border text-muted-foreground hover:border-white/15 hover:text-foreground",
+          ? "border-foreground text-foreground"
+          : "border-transparent text-muted-foreground hover:text-foreground",
       )}
     >
       {children}
