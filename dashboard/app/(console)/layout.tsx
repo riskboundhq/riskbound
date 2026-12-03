@@ -3,7 +3,6 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { signOut } from "@/app/actions";
 import { NavLinks, Sidebar } from "@/components/sidebar";
-import { Button } from "@/components/ui/button";
 import { api, requireSession } from "@/lib/api";
 
 // The shell renders at once. Anything that needs the session streams in.
