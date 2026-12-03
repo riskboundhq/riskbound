@@ -268,7 +268,7 @@ export async function setup(
   };
 }
 
-type Setup = Awaited<ReturnType<typeof setup>>;
+export type Setup = Awaited<ReturnType<typeof setup>>;
 
 // The tenant's events as stored, oldest first.
 export const rowsOf = (t: Pick<Setup, 'db' | 'tenantId'>) =>
