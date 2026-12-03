@@ -47,6 +47,11 @@ export interface Context {
   home: string;
   version: string;
   sleep(ms: number): Promise<void>;
+  // Everything on standard input, for `hook`, which Claude Code feeds JSON.
+  readStdin(): Promise<string>;
+  // The command that runs this CLI, written into Claude Code's settings by
+  // `hook install`: the binary itself, or node and the bundled script.
+  self: string;
 }
 
 export const realRunner: Runner = (cmd, args, opts = {}) =>

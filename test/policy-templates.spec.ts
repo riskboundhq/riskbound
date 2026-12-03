@@ -61,11 +61,12 @@ const sorted = (expected: PolicyResult): PolicyResult => ({
 });
 
 describe('policy templates', () => {
-  it('has the eleven templates, each with a policy, cases and a README', () => {
+  it('has the twelve templates, each with a policy, cases and a README', () => {
     expect(templates.map((t) => t.name).sort()).toEqual([
       'access',
       'cloud-spend',
       'code-execution',
+      'coding-agents',
       'data-export',
       'email',
       'food-delivery',

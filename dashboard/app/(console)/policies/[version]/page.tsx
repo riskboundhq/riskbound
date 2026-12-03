@@ -66,7 +66,7 @@ async function Detail({ params }: { params: PageProps<"/policies/[version]">["pa
 
       {/* The text goes in <code>: browsers drop a newline that directly follows
           <pre>, which would make the page differ from what the server sent. */}
-      <pre className="overflow-x-auto rounded-md border border-border bg-card p-4 font-mono text-[13px] leading-6">
+      <pre className="overflow-x-auto rounded-xl border border-border bg-card p-4 font-mono text-[13px] leading-6">
         <code>{policy.source}</code>
       </pre>
     </>
@@ -76,9 +76,7 @@ async function Detail({ params }: { params: PageProps<"/policies/[version]">["pa
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <dt className="font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
-        {label}
-      </dt>
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
       <dd className="mt-1">{children}</dd>
     </div>
   );

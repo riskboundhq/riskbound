@@ -14,7 +14,7 @@ import type { DecisionRow } from "@/lib/types";
 export function DecisionsTable({ rows }: { rows: DecisionRow[] }) {
   if (rows.length === 0) return <Empty>No decisions yet.</Empty>;
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
+    <div className="overflow-x-auto rounded-xl border border-border">
       <Table>
         <TableHeader>
           <TableRow>
@@ -30,17 +30,17 @@ export function DecisionsTable({ rows }: { rows: DecisionRow[] }) {
         <TableBody>
           {rows.map((d) => (
             <TableRow key={d.id}>
-              <TableCell className="font-mono text-xs whitespace-nowrap text-muted-foreground">
+              <TableCell className="tabular text-xs whitespace-nowrap text-muted-foreground">
                 {dateTime(d.createdAt)}
               </TableCell>
-              <TableCell className="font-mono text-xs">{d.agent}</TableCell>
+              <TableCell className="text-sm">{d.agent}</TableCell>
               <TableCell>
-                <div className="font-mono text-xs">{d.tool}</div>
+                <div className="font-mono text-[13px]">{d.tool}</div>
                 <div className="max-w-64 truncate text-xs text-muted-foreground">
                   {describeParams(d.params)}
                 </div>
               </TableCell>
-              <TableCell className="text-right font-mono text-xs whitespace-nowrap">
+              <TableCell className="tabular text-right text-xs whitespace-nowrap">
                 {money(d.amountMinor, d.currency)}
               </TableCell>
               <TableCell>

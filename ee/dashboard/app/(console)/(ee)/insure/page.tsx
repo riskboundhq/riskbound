@@ -67,7 +67,7 @@ async function Detail({ searchParams }: { searchParams: PageProps<"/insure">["se
 
       <Disclaimer text={summary.disclaimer} />
 
-      <nav aria-label="Window" className="flex flex-wrap gap-2">
+      <nav aria-label="Window" className="flex flex-wrap gap-x-5 gap-y-2">
         {WINDOWS.map((d) => (
           <FilterLink key={d} href={`/insure?window=${d}`} current={d === days}>
             {d} days
@@ -99,8 +99,8 @@ function Disclaimer({ text }: { text: string }) {
 function Price({ summary }: { summary: PriceSummary }) {
   const p = summary.price;
   return (
-    <section className="rounded-md border border-border bg-card p-5">
-      <p className="mb-2 font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
+    <section className="rounded-xl border border-border bg-card p-5">
+      <p className="mb-2 text-xs font-medium text-muted-foreground">
         Indicative yearly expected loss
       </p>
       <p className="text-3xl">{money(p.indicativeAnnualMinor, p.currency)}</p>
@@ -157,7 +157,7 @@ function Levers({ summary }: { summary: PriceSummary }) {
           {summary.levers.map((l) => (
             <li
               key={l.id}
-              className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-border bg-card p-3 text-sm"
+              className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-border bg-card p-3 text-sm"
             >
               <span>{l.action}</span>
               <span className="font-mono text-xs text-emerald-300">
@@ -190,7 +190,7 @@ function ExposureTable({ exposure }: { exposure: Exposure }) {
   return (
     <section>
       <SectionTitle>Exposure by agent</SectionTitle>
-      <div className="overflow-x-auto rounded-md border border-border">
+      <div className="overflow-x-auto rounded-xl border border-border">
         <Table>
           <TableHeader>
             <TableRow>
@@ -284,7 +284,7 @@ function Factors({ summary }: { summary: PriceSummary }) {
   return (
     <section>
       <SectionTitle>The price and its factors</SectionTitle>
-      <div className="overflow-x-auto rounded-md border border-border">
+      <div className="overflow-x-auto rounded-xl border border-border">
         <Table>
           <TableHeader>
             <TableRow>

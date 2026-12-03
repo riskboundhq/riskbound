@@ -16,6 +16,7 @@ import type {
 } from '../src/modules/approvals/notifier';
 import { ApiKeysService, type Principal } from '../src/modules/auth/api-keys.service';
 import { GatewayKeysService } from '../src/modules/auth/gateway-keys.service';
+import { BehaviourService } from '../src/modules/behaviour/behaviour.service';
 import { DecisionsService } from '../src/modules/decisions/decisions.service';
 import { EventLog } from '../src/modules/decisions/event-log';
 import { EvidenceService } from '../src/modules/evidence/evidence.service';
@@ -194,6 +195,7 @@ export async function setup(
   const apiKeys = new ApiKeysService(appDb, clock);
   const gatewayKeys = new GatewayKeysService(appDb, clock, eventLog);
   const notifier = new RecordingNotifier();
+  const behaviour = new BehaviourService({ db: appDb, clock });
   const decisions = new DecisionsService({
     db: appDb,
     policies,
@@ -202,6 +204,7 @@ export async function setup(
     clock,
     approvalTtlSeconds: 900,
     eventLog,
+    behaviour,
   });
 
   const watch = new WatchService(
@@ -261,10 +264,11 @@ export async function setup(
     evidence,
     signingKeys,
     watch,
+    behaviour,
   };
 }
 
-type Setup = Awaited<ReturnType<typeof setup>>;
+export type Setup = Awaited<ReturnType<typeof setup>>;
 
 // The tenant's events as stored, oldest first.
 export const rowsOf = (t: Pick<Setup, 'db' | 'tenantId'>) =>

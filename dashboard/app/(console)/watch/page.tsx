@@ -15,14 +15,14 @@ import {
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 
-export const metadata: Metadata = { title: "Watch" };
+export const metadata: Metadata = { title: "Risk" };
 
 export default function WatchPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Watch"
-        description="Every agent seen, the tools it used and how its requests ended. Open an agent for its risk score."
+        title="Risk"
+        description="Every agent seen, the tools it used and how its requests ended. Open an agent for its risk score and what its behaviour model has learned."
       >
         <SaveScores windowDays={30} />
       </PageHeader>
@@ -37,7 +37,7 @@ async function Inventory() {
   const agents = await api.inventory();
   if (agents.length === 0) return <Empty>No agents yet. Register one or send a decision.</Empty>;
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
+    <div className="overflow-x-auto rounded-xl border border-border">
       <Table>
         <TableHeader>
           <TableRow>
@@ -66,7 +66,7 @@ async function Inventory() {
               <TableCell>
                 <StatusBadge status={a.status} />
               </TableCell>
-              <TableCell className="max-w-56 font-mono text-xs">
+              <TableCell className="max-w-56 font-mono text-xs whitespace-normal break-words">
                 {a.tools.length === 0 ? "none yet" : a.tools.map((t) => t.tool).join(", ")}
               </TableCell>
               <TableCell className="text-right font-mono text-xs">{a.requests}</TableCell>

@@ -1,12 +1,23 @@
 import { ApprovalActions } from "@/components/approval-actions";
 import { Empty } from "@/components/page-header";
-import { describeParams, money, timeLeft } from "@/lib/format";
+import { money, timeLeft } from "@/lib/format";
 import type { PendingApproval } from "@/lib/types";
+
+// Params worth reading at a glance, as small chips. The amount is shown on
+// its own, large; everything else stays in the decision's full record.
+function details(params: Record<string, unknown>) {
+  return Object.entries(params)
+    .filter(([key]) => key !== "amount_minor" && key !== "currency")
+    .map(([key, value]) => ({
+      key,
+      value: typeof value === "object" ? JSON.stringify(value) : String(value),
+    }));
+}
 
 export function ApprovalsList({ items, now }: { items: PendingApproval[]; now: number }) {
   if (items.length === 0) return <Empty>Nothing is waiting for a decision.</Empty>;
   return (
-    <ul className="divide-y divide-border rounded-md border border-border">
+    <ul className="space-y-3">
       {items.map((a) => {
         const amount =
           typeof a.params.amount_minor === "number"
@@ -15,27 +26,36 @@ export function ApprovalsList({ items, now }: { items: PendingApproval[]; now: n
         return (
           <li
             key={a.id}
-            className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between"
+            className="rounded-xl border border-border bg-card p-5 transition-colors hover:border-white/10"
           >
-            <div className="min-w-0">
-              <p className="text-sm">
-                <span className="font-mono">{a.agent}</span> wants to run{" "}
-                <span className="font-mono">{a.tool}</span>
-                {amount && (
-                  <>
-                    {" "}
-                    for <span className="font-medium">{amount}</span>
-                  </>
-                )}
-              </p>
-              <p className="mt-1 truncate text-xs text-muted-foreground">
-                {describeParams(a.params)}
-              </p>
-              <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-                rule {a.reasons.join(", ")} · {timeLeft(a.expiresAt, now)}
-              </p>
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <p className="text-sm">
+                    <span className="font-medium">{a.agent}</span>
+                    <span className="text-muted-foreground"> wants to </span>
+                    <span className="font-mono text-[13px]">{a.tool}</span>
+                  </p>
+                  {amount && <p className="font-heading tabular text-2xl font-light">{amount}</p>}
+                </div>
+                <ul className="mt-3 flex flex-wrap gap-1.5">
+                  {details(a.params).map((d) => (
+                    <li
+                      key={d.key}
+                      className="max-w-72 truncate rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground"
+                    >
+                      <span className="text-muted-foreground/70">{d.key}</span> {d.value}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Asked by rule <span className="font-mono">{a.reasons.join(", ")}</span>
+                  <span className="mx-1.5 text-border">•</span>
+                  <span className="tabular">{timeLeft(a.expiresAt, now)}</span>
+                </p>
+              </div>
+              <ApprovalActions id={a.id} />
             </div>
-            <ApprovalActions id={a.id} />
           </li>
         );
       })}

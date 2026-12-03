@@ -343,3 +343,59 @@ export interface StandardsReport {
     seals: { enabled: boolean; count: number; sealedThroughSeq: number | null };
   };
 }
+
+// The behaviour model (ADR 0021).
+export interface AmountStats {
+  n: number;
+  median: number;
+  p95: number;
+  max: number;
+}
+
+export interface ToolProfile {
+  count: number;
+  share: number;
+  fields: string[];
+  categories: Record<string, string[]>;
+  amount: AmountStats | null;
+}
+
+export interface BehaviourProfile {
+  method: string;
+  learnedFrom: number;
+  window: { from: string | null; to: string | null };
+  tools: Record<string, ToolProfile>;
+  hours: number[];
+  busyHour: number;
+}
+
+export interface UnusualAction {
+  decisionId: string;
+  tool: string;
+  outcome: Outcome;
+  at: string;
+  firstAt: string;
+  count: number;
+  score: number;
+  band: Band;
+  signals: { code: string; detail: string }[];
+}
+
+export type SuggestionKind = "allow_without_asking" | "block_without_asking";
+
+export interface Suggestion {
+  kind: SuggestionKind;
+  agent: string;
+  tool: string;
+  amountMinor: number;
+  evidence: { approved: number; rejected: number };
+  summary: string;
+  cedar: string;
+}
+
+export interface BehaviourOverview {
+  agent: string;
+  profile: BehaviourProfile;
+  unusual: UnusualAction[];
+  suggestions: Suggestion[];
+}

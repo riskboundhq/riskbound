@@ -1,6 +1,7 @@
 import * as cedar from '@cedar-policy/cedar-wasm/nodejs';
 import { InvalidInputError } from '../../common/errors';
 import type { Outcome } from '../../db/schema';
+import { toPolicyContext, unavailable, type Assessment } from '../behaviour/profile';
 
 // Pure policy logic: no database, no clock, no network. See docs/adr/0002.
 
@@ -121,13 +122,21 @@ export function evaluatePolicy(
 // simulation sees exactly what a real decision would.
 export function buildPolicyContext(
   params: Record<string, unknown>,
-  reserved: { tool: string; agent: string; spentTodayMinor: number },
+  reserved: {
+    tool: string;
+    agent: string;
+    spentTodayMinor: number;
+    // What the behaviour model says about this action (docs/adr/0021).
+    // Without one, the context says the model was not available.
+    behaviour?: Assessment;
+  },
 ): Record<string, CedarValue> {
   return {
     ...toCedarContext(params),
     tool: reserved.tool,
     agent: reserved.agent,
     spent_today_minor: reserved.spentTodayMinor,
+    behaviour: toPolicyContext(reserved.behaviour ?? unavailable()),
   };
 }
 

@@ -1,17 +1,17 @@
 import { cn } from "cn";
-import { badgeBase } from "@/components/badges";
+import { badgeBase, TONE } from "@/components/badges";
 import type { Band } from "@/lib/types";
 
 const BAND: Record<Band, string> = {
-  low: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-  medium: "border-amber-400/30 bg-amber-400/10 text-amber-200",
-  high: "border-primary/40 bg-primary/15 text-destructive",
+  low: TONE.normal,
+  medium: TONE.caution,
+  high: TONE.stop,
 };
 
 const BAR: Record<Band, string> = {
-  low: "bg-emerald-400/70",
-  medium: "bg-amber-300/70",
-  high: "bg-primary",
+  low: "bg-foreground/50",
+  medium: "bg-[#e2c27d]/80",
+  high: "bg-[#ef8597]",
 };
 
 const bandOf = (score: number): Band => (score < 34 ? "low" : score < 67 ? "medium" : "high");
@@ -19,11 +19,7 @@ const bandOf = (score: number): Band => (score < 34 ? "low" : score < 67 ? "medi
 // A score from 0 to 100, higher is riskier, or a plain "not enough data".
 export function ScoreBadge({ score }: { score: number | null }) {
   if (score === null) {
-    return (
-      <span className={cn(badgeBase, "border-dashed border-border text-muted-foreground")}>
-        not enough data
-      </span>
-    );
+    return <span className={cn(badgeBase, TONE.quiet)}>not enough data</span>;
   }
   const band = bandOf(score);
   return (
@@ -35,10 +31,10 @@ export function ScoreBadge({ score }: { score: number | null }) {
 
 export function ScoreBar({ score }: { score: number | null }) {
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
+    <div className="h-px w-full bg-border" aria-hidden>
       {score !== null && (
         <div
-          className={cn("h-full rounded-full", BAR[bandOf(score)])}
+          className={cn("h-px", BAR[bandOf(score)])}
           style={{ width: `${Math.max(2, score)}%` }}
         />
       )}

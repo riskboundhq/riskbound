@@ -67,35 +67,62 @@ async function Stats() {
   ]);
   const { counts, total: lastDay, capped } = day;
 
+  const segments = [
+    { key: "allow", label: "allowed", n: counts.allow, className: "bg-foreground/50" },
+    { key: "ask", label: "asked", n: counts.ask_human, className: "bg-[#e2c27d]" },
+    { key: "dry", label: "dry run", n: counts.dry_run, className: "bg-[#a9c4d6]" },
+    { key: "block", label: "blocked", n: counts.block, className: "bg-[#ef8597]" },
+  ];
+  const sum = Math.max(
+    1,
+    segments.reduce((t, s) => t + s.n, 0),
+  );
+
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <Tile label="Kill switch">
-        <p className="text-sm">
-          {tenant.killSwitch ? "On. Every agent is stopped." : "Off. Agents act within policy."}
+        <p className="font-heading text-2xl font-light">{tenant.killSwitch ? "On" : "Off"}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {tenant.killSwitch ? "Every agent is stopped." : "Agents act within policy."}
         </p>
-        <div className="mt-3">
+        <div className="mt-4">
           <KillSwitchControl on={tenant.killSwitch} />
         </div>
       </Tile>
       <Tile label="Waiting for you">
-        <p className="font-heading text-3xl">{pending.length}</p>
-        <p className="text-xs text-muted-foreground">
+        <p className="font-heading tabular text-4xl font-light">{pending.length}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
           approval{pending.length === 1 ? "" : "s"} open
         </p>
       </Tile>
       <Tile label="Last 24 hours">
-        <p className="font-heading text-3xl">
+        <p className="font-heading tabular text-4xl font-light">
           {lastDay}
           {capped && "+"}
         </p>
-        <p className="font-mono text-xs text-muted-foreground">
-          {counts.allow} allowed · {counts.ask_human} asked · {counts.dry_run} dry · {counts.block}{" "}
-          blocked
+        <div className="mt-3 flex h-px bg-border" aria-hidden>
+          {segments.map((seg) => (
+            <div
+              key={seg.key}
+              className={seg.className}
+              style={{ width: `${(seg.n / sum) * 100}%` }}
+            />
+          ))}
+        </div>
+        <p className="tabular mt-2 text-xs text-muted-foreground">
+          {segments
+            .filter((seg) => seg.n > 0)
+            .map((seg) => `${seg.n} ${seg.label}`)
+            .join(" · ") || "No decisions yet"}
         </p>
       </Tile>
       <Tile label="Evidence chain">
-        <p className="text-sm">{chain.ok ? "Intact" : `Broken at event ${chain.brokenAtSeq}`}</p>
-        <p className="text-xs text-muted-foreground">{chain.checked} events checked just now</p>
+        <p className={`font-heading text-2xl font-light ${chain.ok ? "" : "text-[#ef8597]"}`}>
+          {chain.ok ? "Intact" : `Broken at ${chain.brokenAtSeq}`}
+        </p>
+        <p className="tabular mt-1 text-xs text-muted-foreground">
+          {chain.checked} events checked just now
+        </p>
       </Tile>
     </div>
   );

@@ -48,7 +48,7 @@ async function Log({ searchParams }: { searchParams: PageProps<"/decisions">["se
 
   return (
     <div className="space-y-4">
-      <nav aria-label="Filter by outcome" className="flex flex-wrap gap-2">
+      <nav aria-label="Filter by outcome" className="flex flex-wrap gap-x-5 gap-y-2">
         {FILTERS.map((f) => (
           <FilterLink key={f.label} href={href({ outcome: f.value })} current={f.value === outcome}>
             {f.label}

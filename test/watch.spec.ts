@@ -201,8 +201,10 @@ describe('watch: failure groups', () => {
   it('groups by rule, error class and tool', async () => {
     const t = await setup();
     await history(t);
-    // Two more failures of the same kind, with different numbers.
+    // Two more failures of the same kind, with different numbers, a minute
+    // apart so "newest" has a single answer.
     for (const n of [7, 8]) {
+      t.advance(60);
       const d = await t.refund(100);
       await t.decisions.reportResult(t.tenantId, d.id, {
         status: 'failed',

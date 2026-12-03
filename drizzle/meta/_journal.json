@@ -71,6 +71,13 @@
       "when": 1796177884096,
       "tag": "0011_keys_self_host",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796265763971,
+      "tag": "0012_behaviour",
+      "breakpoints": true
     }
   ]
 }

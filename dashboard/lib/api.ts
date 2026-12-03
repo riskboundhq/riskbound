@@ -6,6 +6,7 @@ import { readSession } from "./session";
 import type {
   Agent,
   AgentInventory,
+  BehaviourOverview,
   FailureReport,
   FrameworkList,
   KeyView,
@@ -224,6 +225,8 @@ export const api = {
     callApi<RiskScore>(
       `/v1/watch/agents/${encodeURIComponent(agent)}/score?window_days=${windowDays}`,
     ),
+  behaviour: (agent: string) =>
+    callApi<BehaviourOverview>(`/v1/watch/agents/${encodeURIComponent(agent)}/behaviour`),
   savedScores: (agent: string) =>
     callApi<SavedScore[]>(`/v1/watch/agents/${encodeURIComponent(agent)}/scores?limit=20`),
   saveScores: (windowDays: number) =>

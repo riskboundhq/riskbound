@@ -1,23 +1,65 @@
 "use client";
 
+import { cn } from "cn";
+import {
+  Activity,
+  BadgeCheck,
+  Bot,
+  FileCheck2,
+  Inbox,
+  KeyRound,
+  LayoutDashboard,
+  type LucideIcon,
+  ListChecks,
+  ScrollText,
+  ShieldAlert,
+  Umbrella,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { cn } from "cn";
 import { DASHBOARD_EE } from "@/lib/edition";
 
-const LINKS = [
-  { href: "/", label: "Overview" },
-  { href: "/approvals", label: "Approvals" },
-  { href: "/decisions", label: "Decisions" },
-  { href: "/agents", label: "Agents" },
-  { href: "/watch", label: "Watch" },
-  { href: "/failures", label: "Failures" },
-  { href: "/policies", label: "Policies" },
-  { href: "/keys", label: "Keys" },
-  { href: "/evidence", label: "Evidence" },
-  { href: "/standards", label: "Standards" },
-  // Enterprise: only when the Insure pages are in this build.
-  ...(DASHBOARD_EE ? [{ href: "/insure", label: "Insure" }] : []),
+interface NavLink {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+// The same three jobs as the product: operate the agents day to day, watch
+// how they behave, govern what they may do, and prove it to others.
+const GROUPS: { title: string; links: NavLink[] }[] = [
+  {
+    title: "Operate",
+    links: [
+      { href: "/", label: "Overview", icon: LayoutDashboard },
+      { href: "/approvals", label: "Approvals", icon: Inbox },
+      { href: "/decisions", label: "Decisions", icon: ListChecks },
+    ],
+  },
+  {
+    title: "Watch",
+    links: [
+      { href: "/agents", label: "Agents", icon: Bot },
+      { href: "/watch", label: "Risk", icon: Activity },
+      { href: "/failures", label: "Failures", icon: ShieldAlert },
+    ],
+  },
+  {
+    title: "Govern",
+    links: [
+      { href: "/policies", label: "Policies", icon: ScrollText },
+      { href: "/keys", label: "Keys", icon: KeyRound },
+    ],
+  },
+  {
+    title: "Prove",
+    links: [
+      { href: "/evidence", label: "Evidence", icon: FileCheck2 },
+      { href: "/standards", label: "Standards", icon: BadgeCheck },
+      // Enterprise: only when the Insure pages are in this build.
+      ...(DASHBOARD_EE ? [{ href: "/insure", label: "Insure", icon: Umbrella }] : []),
+    ],
+  },
 ];
 
 // The links with no active state. Rendered on its own while the current
@@ -26,28 +68,38 @@ export function NavLinks({ pathname }: { pathname?: string }) {
   return (
     <nav
       aria-label="Main"
-      className="-mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:flex-col md:px-0"
+      className="-mx-1 flex gap-1 overflow-x-auto px-1 md:mx-0 md:flex-col md:gap-6 md:px-0"
     >
-      {LINKS.map((link) => {
-        const active =
-          pathname !== undefined &&
-          (link.href === "/" ? pathname === "/" : pathname.startsWith(link.href));
-        return (
-          <Link
-            key={link.href}
-            href={link.href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "shrink-0 rounded-md px-3 py-2 text-sm transition-colors",
-              active
-                ? "bg-sidebar-accent text-foreground"
-                : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
-            )}
-          >
-            {link.label}
-          </Link>
-        );
-      })}
+      {GROUPS.map((group) => (
+        <div key={group.title} className="flex gap-1 md:flex-col md:gap-0.5">
+          <p className="hidden px-3 pb-2 text-[11px] text-muted-foreground/60 md:block">
+            {group.title}
+          </p>
+          {group.links.map(({ href, label, icon: Icon }) => {
+            const active =
+              pathname !== undefined &&
+              (href === "/" ? pathname === "/" : pathname.startsWith(href));
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex shrink-0 items-center gap-3 px-3 py-1.5 text-sm transition-colors outline-none focus-visible:underline focus-visible:underline-offset-4",
+                  active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Icon
+                  className={cn("size-4", active ? "opacity-100" : "opacity-60")}
+                  strokeWidth={1.5}
+                  aria-hidden
+                />
+                {label}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }

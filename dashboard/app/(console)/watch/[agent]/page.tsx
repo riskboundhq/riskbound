@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Empty, FilterLink, Loading, PageHeader, SectionTitle } from "@/components/page-header";
+import { Behaviour } from "@/components/behaviour";
 import { ScoreBadge, ScoreBar } from "@/components/score";
 import {
   Table,
@@ -62,7 +63,11 @@ async function Detail({
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;
   }
-  const [inventory, saved] = await Promise.all([api.inventory(), api.savedScores(agentKey)]);
+  const [inventory, saved, behaviour] = await Promise.all([
+    api.inventory(),
+    api.savedScores(agentKey),
+    api.behaviour(agentKey),
+  ]);
   const agent = inventory.find((a) => a.key === agentKey);
 
   return (
@@ -76,7 +81,7 @@ async function Detail({
         </Link>
       </PageHeader>
 
-      <nav aria-label="Window" className="flex flex-wrap gap-2">
+      <nav aria-label="Window" className="flex flex-wrap gap-x-5 gap-y-2">
         {WINDOWS.map((d) => (
           <FilterLink
             key={d}
@@ -88,10 +93,8 @@ async function Detail({
         ))}
       </nav>
 
-      <section className="rounded-md border border-border bg-card p-5">
-        <p className="mb-2 font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
-          Overall
-        </p>
+      <section className="rounded-xl border border-border bg-card p-5">
+        <p className="mb-2 text-xs font-medium text-muted-foreground">Overall</p>
         {score.overall === null ? (
           <>
             <p className="text-lg">Not enough data to score yet.</p>
@@ -114,7 +117,7 @@ async function Detail({
 
       <section className="grid gap-4 lg:grid-cols-2">
         {score.parts.map((p) => (
-          <article key={p.name} className="rounded-md border border-border bg-card p-4">
+          <article key={p.name} className="rounded-xl border border-border bg-card p-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base">{PART[p.name].title}</h2>
@@ -134,13 +137,15 @@ async function Detail({
             </ul>
             <details className="mt-3 text-xs">
               <summary className="cursor-pointer text-muted-foreground">Inputs</summary>
-              <pre className="mt-2 overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">
+              <pre className="mt-2 overflow-x-auto rounded-lg bg-white/[0.03] p-2 font-mono text-[11px]">
                 <code>{JSON.stringify(p.inputs, null, 2)}</code>
               </pre>
             </details>
           </article>
         ))}
       </section>
+
+      <Behaviour overview={behaviour} />
 
       <section>
         <SectionTitle
@@ -158,7 +163,7 @@ async function Detail({
         {!agent || agent.tools.length === 0 ? (
           <Empty>No tools used yet.</Empty>
         ) : (
-          <div className="overflow-x-auto rounded-md border border-border">
+          <div className="overflow-x-auto rounded-xl border border-border">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -199,7 +204,7 @@ async function Detail({
         {saved.length === 0 ? (
           <Empty>No saved scores. Use &ldquo;Save scores now&rdquo; on the Watch page.</Empty>
         ) : (
-          <ul className="divide-y divide-border rounded-md border border-border text-sm">
+          <ul className="divide-y divide-border rounded-xl border border-border text-sm">
             {saved.map((s) => (
               <li
                 key={s.id}

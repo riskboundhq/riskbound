@@ -39,7 +39,7 @@ async function List() {
   if (versions.length === 0)
     return <Empty>No policy yet. Every action is blocked until one is live.</Empty>;
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
+    <div className="overflow-x-auto rounded-xl border border-border">
       <Table>
         <TableHeader>
           <TableRow>
@@ -64,11 +64,9 @@ async function List() {
               </TableCell>
               <TableCell>
                 {p.active ? (
-                  <span className="inline-flex h-5 items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 font-mono text-[11px] text-emerald-300">
-                    live
-                  </span>
+                  <span className="text-[13px] text-foreground">Live</span>
                 ) : (
-                  <span className="font-mono text-[11px] text-muted-foreground">stored</span>
+                  <span className="text-[13px] text-muted-foreground">Stored</span>
                 )}
               </TableCell>
               <TableCell className="text-sm">{p.note ?? "—"}</TableCell>

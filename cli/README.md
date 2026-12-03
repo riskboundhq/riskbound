@@ -84,6 +84,9 @@ riskbound policy push refunds.cedar
 | `policy test <file> --cases <cases.json>` | Tries a list of cases. Exits 1 if one does not get its `expect` |
 | `policy push <file> [--note <text>] [--draft]` | Stores the file as a new version and makes it live, unless `--draft` |
 | `verify <export> [--public-key <pem>]... [--seal <file>]... [--require-signed]` | Checks an evidence export offline: the hash chain, signatures and seals |
+| `hook install claude-code [--scope user\|project] [--agent <name>] [--add-rules]` | Makes an agent key and adds the Riskbound hook to Claude Code's settings, so its commands, file reads and edits and web requests are checked before they run. See `docs/coding-agents.md` |
+| `hook uninstall claude-code [--scope user\|project]` | Takes the hook out of Claude Code's settings |
+| `hook claude-code` | What Claude Code runs. Reads the tool call on standard input |
 
 Every command takes `--dir <path>` to pick the install. Without it: the
 `RISKBOUND_HOME` variable, then `./riskbound/` if `init --here` made one, then
