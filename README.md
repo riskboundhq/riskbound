@@ -1,49 +1,88 @@
-# riskbound
+<p align="center">
+  <a href="https://riskbound.ai">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.png">
+      <img src="docs/assets/logo-light.png" alt="Riskbound" width="420">
+    </picture>
+  </a>
+</p>
 
-The Riskbound platform in one repo.
+<p align="center">
+  <strong>Governance for AI agents that act.</strong><br>
+  A policy check before each sensitive action, approvals, limits and a signed record of every decision.
+</p>
 
-| Folder | What it is |
+<p align="center">
+  <a href="LICENSE"><img alt="Licence: Apache 2.0" src="https://img.shields.io/badge/licence-Apache%202.0-blue"></a>
+  <a href="https://github.com/riskboundhq/riskbound/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/riskboundhq/riskbound/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/riskboundhq/riskbound/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/riskboundhq/riskbound"></a>
+  <a href="https://www.npmjs.com/package/@riskbound/sdk"><img alt="@riskbound/sdk on npm" src="https://img.shields.io/npm/v/%40riskbound%2Fsdk?label=%40riskbound%2Fsdk"></a>
+</p>
+
+<p align="center">
+  <a href="https://riskbound.ai">Website</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="policies/">Policy templates</a> ·
+  <a href="examples/">Examples</a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/banner.jpg" alt="A watchtower, a castle gate and a lighthouse in one block-built night landscape" width="100%">
+</p>
+
+## What Riskbound does
+
+AI agents no longer only suggest. They issue refunds, send payments, change
+records, run commands and call other agents. Riskbound sits in the path of
+those actions. An agent asks before it acts and gets one of four answers:
+
+| Answer | What happens |
 |---|---|
-| `src/`, `test/`, `drizzle/` | The control plane API: policy checks, approvals, limits, decision log |
-| `sdk/` | The TypeScript SDK: `guard()` around a sensitive action. Its own package |
-| `sdk-python/` | The Python SDK: the same `guard()`, sync and asyncio. Its own package |
-| `gateway/` | The MCP gateway: wraps a real MCP tool server and checks every tool call. Its own package |
-| `dashboard/` | The admin dashboard: approvals, decision log, agents, kill switch. Its own Next.js app |
-| `cli/` | The `riskbound` command: installs and runs Riskbound on your own machine. Its own package |
-| `e2e/` | End-to-end tests against the deploy compose stack: API, SDK, gateway and dashboard. `cd e2e && npm run e2e`. Its own package |
-| `docs/` | Architecture, first use case, threat model and decision records |
-| `docs-site/` | The public documentation site, built from the Markdown in this repo. Its own Next.js app, static export. See `docs-site/README.md` |
-| `policies/` | Ready-made Cedar policy templates for common sensitive actions, each with tests |
-| `examples/` | Small runnable agents with Riskbound around a refund: SDKs, MCP gateway, OpenAI Agents, LangGraph |
-| `ee/` | Enterprise features: SSO for the dashboard, KMS signing, sealing to S3 Object Lock, Insure. Commercial licence, not Apache. Off unless the server has a valid licence in `RISKBOUND_LICENSE` |
+| **Allow** | The action is routine and goes ahead |
+| **Ask a human** | The action waits until a person approves or rejects it |
+| **Dry run** | The action is simulated, so the result can be reviewed with no effect |
+| **Block** | The action is not permitted and does not run |
 
-## Editions
+Every answer is written to an append-only, hash-chained, signed log, so
+someone outside your team can check what happened.
 
-Everything outside `ee/` is the **Community** edition, Apache 2.0, and is
-a complete product: Cedar decisions, approvals, limits, the signed evidence
-log with a local key, Watch, standards packs, the gateway, the SDKs, the
-dashboard, the CLI and Postgres row-level security.
+```mermaid
+flowchart LR
+    A["AI agent"] -->|"asks before acting"| B{"Riskbound<br/>policy · approvals · limits"}
+    B -->|allow| C["Action runs"]
+    B -->|ask a human| D["A person approves<br/>or rejects"]
+    B -->|dry run| E["Simulated result"]
+    B -->|block| F["Action does not run"]
+    D -->|approved| C
+    B -.->|"every decision"| G[("Signed evidence log")]
+```
 
-`ee/` holds the **Enterprise** features, under the commercial licence in
-`ee/LICENSE`: single sign-on for the dashboard, signing evidence with AWS
-KMS, sealing evidence to S3 Object Lock, and Insure. They are in this repo
-but load only with a valid Enterprise licence in `RISKBOUND_LICENSE`
-(`docs/adr/0020`).
-Community builds and runs with `ee/` deleted. On a Community server their
-routes answer `402` and their settings stop the server at boot, so nothing
-runs half on. See `EDITIONS.md` and `docs/adr/0018`.
+An agent reaches Riskbound in one of three ways, with one policy behind all
+of them:
 
-An agent asks before it acts and gets one of four answers: allow, ask a human,
-dry run or block. Every answer is written to an append-only, hash-chained log.
+- **SDK**: `guard()` around a sensitive action, in TypeScript or Python.
+- **MCP gateway**: wraps a real MCP tool server and checks every tool call,
+  with no change to the agent's code.
+- **Coding-agent hook**: puts Claude Code's shell commands, file reads and
+  edits and web requests behind the same check
+  ([docs/coding-agents.md](docs/coding-agents.md)).
 
-NestJS, TypeScript, Drizzle on PostgreSQL, Cedar for policy, Redis for rate
-limits, Vitest. The marketing site lives in its own repo.
+## The dashboard
 
-New here? Read `docs/architecture.md`, then `docs/use-case-refunds.md`.
-Connecting a design partner's first agent? Start with the onboarding guide
-in `docs/guide/`.
+Approvals, the decision log, agents, risk scores, the kill switch and the
+evidence chain, in one place. The screenshots show demo data.
 
-## Self-host in five minutes
+<p align="center">
+  <img src="docs/assets/dashboard-overview.webp" alt="The dashboard overview: kill switch, approvals waiting, the last 24 hours and the evidence chain" width="100%">
+</p>
+
+| Approvals | Risk score per agent |
+|---|---|
+| <img src="docs/assets/dashboard-approvals.webp" alt="Two refunds waiting for a person, with the rule that held each one"> | <img src="docs/assets/dashboard-risk.webp" alt="An agent's risk score in parts: reach, autonomy, robustness and controls, each with its reasons"> |
+
+## Quickstart
 
 Needs Docker with Compose v2. Nothing else: the installer brings the
 `riskbound` command, and everything runs in containers bound to 127.0.0.1.
@@ -71,13 +110,101 @@ riskbound keys create --agent support-bot
 riskbound policy test refunds.cedar --tool refund --params '{"amount_minor": 4000}'
 ```
 
-`riskbound.ai` is a placeholder until the domain is bought; `sh install.sh`
-from a checkout does the same. The installer takes `--dry-run`. Without the
+`sh install.sh` from a checkout does the same. The installer takes `--dry-run`. Without the
 installer, `npx riskbound init` works once the package is on npm. More in
 `cli/README.md`. The stack is `deploy/local/docker-compose.yml`; releases are
 made by `.github/workflows/release.yml` on a version tag.
 
-## Run it
+### Guard an action
+
+```ts
+import { createRiskbound, RiskboundBlockedError } from "@riskbound/sdk";
+
+const riskbound = createRiskbound({
+  apiKey: process.env.RISKBOUND_API_KEY!,
+  baseUrl: "http://localhost:8200",
+});
+
+const refund = riskbound.guard("refund", { agent: "support-bot" });
+
+try {
+  const result = await refund(
+    { order_id: "ord_2291", amount_minor: 48000, currency: "USD" },
+    () => payments.refund("ord_2291", 48000),
+  );
+  // result.outcome is "allow" or "ask_human"; result.value is what the action returned.
+} catch (err) {
+  if (err instanceof RiskboundBlockedError) {
+    // err.reasons says why: a policy id, "spend_cap", "kill_switch", ...
+  }
+}
+```
+
+More in [`sdk/README.md`](sdk/README.md) and
+[`sdk-python/README.md`](sdk-python/README.md).
+
+## Policies and examples
+
+After the stack is running, two places get you to a guarded agent fast:
+
+- [`policies/`](policies/): Cedar templates for refunds, payments, customer
+  data export, deleting or bulk-changing records, external email, access
+  changes, cloud spend, running code and coding agents. Each has a README with the params it
+  expects and how to tune it, and a `cases.json` that CI runs through the
+  policy engine.
+- [`examples/`](examples/): small agents around a fake payments API, using
+  the TypeScript SDK, the Python SDK, the MCP gateway, the OpenAI Agents SDK
+  and LangGraph. The framework examples have a scripted mode that needs no
+  model key.
+- [`docs/coding-agents.md`](docs/coding-agents.md): put Claude Code behind
+  Riskbound with one command, `riskbound hook install claude-code`. Its shell
+  commands, file reads and edits and web requests are then checked before
+  they run.
+
+## What is in this repo
+
+| Folder | What it is |
+|---|---|
+| `src/`, `test/`, `drizzle/` | The control plane API: policy checks, approvals, limits, decision log |
+| `sdk/` | The TypeScript SDK: `guard()` around a sensitive action. Its own package |
+| `sdk-python/` | The Python SDK: the same `guard()`, sync and asyncio. Its own package |
+| `gateway/` | The MCP gateway: wraps a real MCP tool server and checks every tool call. Its own package |
+| `dashboard/` | The admin dashboard: approvals, decision log, agents, kill switch. Its own Next.js app |
+| `cli/` | The `riskbound` command: installs and runs Riskbound on your own machine. Its own package |
+| `e2e/` | End-to-end tests against the deploy compose stack: API, SDK, gateway and dashboard. `cd e2e && npm run e2e`. Its own package |
+| `docs/` | Architecture, first use case, threat model and decision records |
+| `docs-site/` | The public documentation site, built from the Markdown in this repo. Its own Next.js app, static export. See `docs-site/README.md` |
+| `policies/` | Ready-made Cedar policy templates for common sensitive actions, each with tests |
+| `examples/` | Small runnable agents with Riskbound around a refund: SDKs, MCP gateway, OpenAI Agents, LangGraph |
+| `ee/` | Enterprise features: SSO for the dashboard, KMS signing, sealing to S3 Object Lock, Insure. Commercial licence, not Apache. Off unless the server has a valid licence in `RISKBOUND_LICENSE` |
+
+NestJS, TypeScript, Drizzle on PostgreSQL, Cedar for policy, Redis for rate
+limits, Vitest. The marketing site lives in its own repo.
+
+New here? Read [`docs/architecture.md`](docs/architecture.md), then
+[`docs/use-case-refunds.md`](docs/use-case-refunds.md). Connecting a design
+partner's first agent? Start with the onboarding guide in
+[`docs/guide/`](docs/guide/).
+
+## Editions
+
+Everything outside `ee/` is the **Community** edition, Apache 2.0, and is
+a complete product: Cedar decisions, approvals, limits, the signed evidence
+log with a local key, Watch, standards packs, the gateway, the SDKs, the
+dashboard, the CLI and Postgres row-level security.
+
+`ee/` holds the **Enterprise** features, under the commercial licence in
+`ee/LICENSE`: single sign-on for the dashboard, signing evidence with AWS
+KMS, sealing evidence to S3 Object Lock, and Insure. They are in this repo
+but load only with a valid Enterprise licence in `RISKBOUND_LICENSE`
+(`docs/adr/0020`).
+Community builds and runs with `ee/` deleted. On a Community server their
+routes answer `402` and their settings stop the server at boot, so nothing
+runs half on. See `EDITIONS.md` and `docs/adr/0018`.
+
+## Develop
+
+### Run it from a checkout
 
 ```bash
 cp .env.example .env
@@ -115,25 +242,7 @@ production.
 Local ports are 5440 (Postgres), 6390 (Redis) and 8200 (API), chosen so this
 can run next to other local Postgres and Redis servers.
 
-## Policies and examples
-
-After the stack is running, two places get you to a guarded agent fast:
-
-- [`policies/`](policies/): Cedar templates for refunds, payments, customer
-  data export, deleting or bulk-changing records, external email, access
-  changes, cloud spend, running code and coding agents. Each has a README with the params it
-  expects and how to tune it, and a `cases.json` that CI runs through the
-  policy engine.
-- [`examples/`](examples/): small agents around a fake payments API, using
-  the TypeScript SDK, the Python SDK, the MCP gateway, the OpenAI Agents SDK
-  and LangGraph. The framework examples have a scripted mode that needs no
-  model key.
-- [`docs/coding-agents.md`](docs/coding-agents.md): put Claude Code behind
-  Riskbound with one command, `riskbound hook install claude-code`. Its shell
-  commands, file reads and edits and web requests are then checked before
-  they run.
-
-## Check it
+### Check it
 
 ```bash
 npm run lint
@@ -144,7 +253,7 @@ TEST_DATABASE_URL=postgres://riskbound:riskbound@localhost:5440/riskbound_test n
 npm run build
 ```
 
-## Tenants on a multi-tenant server
+### Tenants on a multi-tenant server
 
 Without `RISKBOUND_MODE=self_host`, the API makes no tenant. To create a
 tenant and its first admin key, production included, run the command built
@@ -160,7 +269,16 @@ nothing. `--name "Acme"` works too. From a checkout: `npx ts-node scripts/create
 With the admin key, make agent keys with `POST /v1/keys` or on the
 dashboard's Keys page.
 
+### Changing the schema
+
+Edit `src/db/schema/index.ts`, then `npm run db:generate`. Commit the generated
+SQL. A migration must not break the code that is already running: add in one
+release, remove in a later one.
+
 ## API
+
+<details>
+<summary>Every route, the key it needs and what it does</summary>
 
 Every route except the health checks and `GET /v1/edition` needs
 `Authorization: Bearer <key>`. With Enterprise SSO, a person signed in to
@@ -222,7 +340,12 @@ An `agent` key can ask for decisions. An `admin` key can do everything. A
 | `GET /v1/insure/exposure`, `/price`, `/pack` | admin | **(Enterprise)** Exposure, an indicative price and the signed insurer pack (ADR 0014) |
 | `GET /health`, `GET /ready` | none | Liveness and readiness |
 
+</details>
+
 ## Where things are
+
+<details>
+<summary>The source tree, and how to run each package</summary>
 
 ```
 src/config/      environment parsing; a bad value stops the boot
@@ -278,8 +401,15 @@ The Python SDK has its own README in `sdk-python/`:
 cd sdk-python && uv venv .venv && uv pip install -e '.[dev]' && .venv/bin/pytest
 ```
 
-## Changing the schema
+</details>
 
-Edit `src/db/schema/index.ts`, then `npm run db:generate`. Commit the generated
-SQL. A migration must not break the code that is already running: add in one
-release, remove in a later one.
+## Contributing and security
+
+Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md) and the
+[code of conduct](CODE_OF_CONDUCT.md). Report a vulnerability as
+[`SECURITY.md`](SECURITY.md) describes, not in a public issue.
+
+## Licence
+
+Everything outside `ee/` is under the [Apache 2.0 licence](LICENSE). `ee/`
+is under the commercial licence in `ee/LICENSE`.
