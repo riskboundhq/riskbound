@@ -108,6 +108,8 @@ jobs:
           APPROVAL_TTL_SECONDS: ${{ vars.APPROVAL_TTL_SECONDS || '900' }}
           # The website's early-access form (docs/adr/0022). On only where set.
           WAITLIST: ${{ vars.WAITLIST || 'off' }}
+          # Optional. A hosted service's monthly allowance per tenant (docs/adr/0024).
+          CLOUD_FREE_ACTIONS: ${{ vars.CLOUD_FREE_ACTIONS }}
           # Optional. The operator's key, for the waitlist and invites (docs/adr/0023).
           RISKBOUND_OPERATOR_KEY: ${{ secrets.RISKBOUND_OPERATOR_KEY }}
         run: |
@@ -158,6 +160,7 @@ jobs:
             echo "SLACK_SIGNING_SECRET=$SLACK_SIGNING_SECRET"
             echo "APPROVAL_TTL_SECONDS=$APPROVAL_TTL_SECONDS"
             echo "WAITLIST=$WAITLIST"
+            echo "CLOUD_FREE_ACTIONS=$CLOUD_FREE_ACTIONS"
             echo "RISKBOUND_OPERATOR_KEY=$RISKBOUND_OPERATOR_KEY"
             echo "SSO_CLIENT_SECRETS='$SSO_CLIENT_SECRETS'"
             echo "SSO_REDIRECT_URIS=$SSO_REDIRECT_URIS"
@@ -171,7 +174,7 @@ jobs:
             echo '{}' > out/gateway.json
           fi
           printf '%s\n' "$GATEWAY_ENV" > out/gateway.env
-          cp deploy/docker-compose.deploy.yml deploy/backup.sh out/
+          cp deploy/docker-compose.deploy.yml deploy/backup.sh deploy/restore-test.sh out/
 
       - uses: webfactory/ssh-agent@v0.9.0
         with:
@@ -191,8 +194,8 @@ jobs:
         run: |
           set -eu
           scp -q out/.env out/gateway.json out/gateway.env \
-            out/docker-compose.deploy.yml out/backup.sh "$SERVER:$APP_DIR/"
-          ssh "$SERVER" "chmod 600 $APP_DIR/.env $APP_DIR/gateway.env && chmod 644 $APP_DIR/gateway.json && chmod 755 $APP_DIR/backup.sh"
+            out/docker-compose.deploy.yml out/backup.sh out/restore-test.sh "$SERVER:$APP_DIR/"
+          ssh "$SERVER" "chmod 600 $APP_DIR/.env $APP_DIR/gateway.env && chmod 644 $APP_DIR/gateway.json && chmod 755 $APP_DIR/backup.sh $APP_DIR/restore-test.sh"
           rm -rf out
 
       # The server logs in to GHCR with this job's own token, which expires

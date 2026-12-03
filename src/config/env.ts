@@ -25,6 +25,15 @@ const schema = z
     // The key of the person who runs a hosted Riskbound: it reads the
     // waitlist and makes invites (docs/adr/0023). Without it, and without
     // WAITLIST=on, those routes are not there.
+    // A hosted service's monthly allowance of checked actions for each
+    // tenant (docs/adr/0024). Unset means no limit, which is right for a
+    // self-hosted install.
+    CLOUD_FREE_ACTIONS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
     RISKBOUND_OPERATOR_KEY: z
       .string()
       .min(32)

@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
 import type { Principal } from '../auth/api-keys.service';
+import { USAGE, type UsageService } from '../usage/usage.service';
 import { DECISIONS, DecisionsService } from './decisions.service';
 
 const decideSchema = z.object({
@@ -41,15 +42,21 @@ const resultSchema = z.object({
 @Controller('v1/decisions')
 @UseGuards(ApiKeyGuard)
 export class DecisionsController {
-  constructor(@Inject(DECISIONS) private readonly decisions: DecisionsService) {}
+  constructor(
+    @Inject(DECISIONS) private readonly decisions: DecisionsService,
+    @Inject(USAGE) private readonly usage: UsageService,
+  ) {}
 
   // Ask before acting. The answer is one of four outcomes.
   @Post()
   @HttpCode(200)
-  decide(
+  async decide(
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(decideSchema)) body: z.infer<typeof decideSchema>,
   ) {
+    // On a hosted service with a monthly allowance, a request past it is
+    // refused before anything is decided (docs/adr/0024).
+    await this.usage.admit(principal.tenantId);
     return this.decisions.decide(
       principal.tenantId,
       {

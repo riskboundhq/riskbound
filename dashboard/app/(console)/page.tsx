@@ -25,6 +25,10 @@ export default function OverviewPage() {
         <Stats />
       </Suspense>
 
+      <Suspense fallback={null}>
+        <UsageNote />
+      </Suspense>
+
       <section>
         <SectionTitle
           aside={
@@ -150,5 +154,49 @@ async function SetupNote() {
       </Link>
       .
     </p>
+  );
+}
+
+// Checked actions this month, and how much of the allowance is used when
+// the server sets one (a hosted service). Nothing on an older backend.
+async function UsageNote() {
+  const usage = await api.usage();
+  if (!usage) return null;
+  const n = (v: number) => v.toLocaleString("en-GB");
+  const resets = new Date(usage.period_end).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
+  const share =
+    usage.included === null ? null : Math.min(1, usage.checked_actions / usage.included);
+  const over = usage.remaining === 0;
+  return (
+    <div className="rounded-xl border border-border bg-card p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <p className="text-xs font-medium text-muted-foreground">Checked actions this month</p>
+        <p className="tabular text-sm">
+          {n(usage.checked_actions)}
+          {usage.included !== null && (
+            <span className="text-muted-foreground"> of {n(usage.included)}</span>
+          )}
+        </p>
+      </div>
+      {share !== null && (
+        <div className="mt-3 h-px bg-border" aria-hidden>
+          <div
+            className={over ? "h-px bg-[#ef8597]" : "h-px bg-foreground/60"}
+            style={{ width: `${share * 100}%` }}
+          />
+        </div>
+      )}
+      <p className={`mt-2 text-xs ${over ? "text-[#ef8597]" : "text-muted-foreground"}`}>
+        {usage.included === null
+          ? "No monthly limit on this server."
+          : over
+            ? `The allowance is used up, so requests are refused until ${resets}.`
+            : `${n(usage.remaining ?? 0)} left. The count starts again on ${resets}.`}
+      </p>
+    </div>
   );
 }

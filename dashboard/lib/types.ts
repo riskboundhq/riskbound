@@ -399,3 +399,13 @@ export interface BehaviourOverview {
   unusual: UnusualAction[];
   suggestions: Suggestion[];
 }
+
+// GET /v1/usage: checked actions in the current calendar month (UTC).
+export interface Usage {
+  period_start: string;
+  period_end: string;
+  checked_actions: number;
+  // The month's allowance, or null when there is no limit.
+  included: number | null;
+  remaining: number | null;
+}
