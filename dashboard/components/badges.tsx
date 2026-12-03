@@ -1,23 +1,42 @@
 import { cn } from "cn";
 import type { Outcome } from "@/lib/types";
 
-// The shape every small status pill shares. Each badge adds its colours.
+// The shape every small status pill shares: a dot and a word. Each badge
+// adds its colours.
 export const badgeBase =
-  "inline-flex h-5 items-center rounded-full border px-2 font-mono text-[11px] whitespace-nowrap";
+  "inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-xs whitespace-nowrap";
 
-const OUTCOME: Record<Outcome, { label: string; className: string }> = {
-  allow: { label: "allow", className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" },
-  ask_human: {
-    label: "ask a human",
-    className: "border-amber-400/30 bg-amber-400/10 text-amber-200",
+const OUTCOME: Record<Outcome, { label: string; className: string; dot: string }> = {
+  allow: {
+    label: "Allowed",
+    className: "border-emerald-500/20 bg-emerald-500/[0.07] text-emerald-300",
+    dot: "bg-emerald-400",
   },
-  dry_run: { label: "dry run", className: "border-sky-400/30 bg-sky-400/10 text-sky-200" },
-  block: { label: "block", className: "border-primary/40 bg-primary/15 text-destructive" },
+  ask_human: {
+    label: "Ask a person",
+    className: "border-amber-400/20 bg-amber-400/[0.07] text-amber-200",
+    dot: "bg-amber-300",
+  },
+  dry_run: {
+    label: "Dry run",
+    className: "border-sky-400/20 bg-sky-400/[0.07] text-sky-200",
+    dot: "bg-sky-300",
+  },
+  block: {
+    label: "Blocked",
+    className: "border-primary/30 bg-primary/[0.1] text-[#ff8098]",
+    dot: "bg-primary",
+  },
 };
 
 export function OutcomeBadge({ outcome }: { outcome: Outcome }) {
   const o = OUTCOME[outcome];
-  return <span className={cn(badgeBase, o.className)}>{o.label}</span>;
+  return (
+    <span className={cn(badgeBase, o.className)}>
+      <span className={cn("size-1.5 rounded-full", o.dot)} aria-hidden />
+      {o.label}
+    </span>
+  );
 }
 
 const STOPPED = new Set(["blocked", "rejected", "expired", "failed", "killed"]);
@@ -25,9 +44,14 @@ const WAITING = new Set(["pending_approval", "pending", "paused"]);
 
 export function StatusBadge({ status }: { status: string }) {
   const className = STOPPED.has(status)
-    ? "border-primary/40 text-destructive"
+    ? "border-primary/25 text-[#ff8098]"
     : WAITING.has(status)
-      ? "border-amber-400/30 text-amber-200"
+      ? "border-amber-400/25 text-amber-200"
       : "border-border text-muted-foreground";
-  return <span className={cn(badgeBase, className)}>{status.replace(/_/g, " ")}</span>;
+  const label = status.replace(/_/g, " ");
+  return (
+    <span className={cn(badgeBase, className)}>
+      {label.charAt(0).toUpperCase() + label.slice(1)}
+    </span>
+  );
 }

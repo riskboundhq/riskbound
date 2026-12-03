@@ -39,7 +39,7 @@ async function List() {
   if (versions.length === 0)
     return <Empty>No policy yet. Every action is blocked until one is live.</Empty>;
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
+    <div className="overflow-x-auto rounded-xl border border-border">
       <Table>
         <TableHeader>
           <TableRow>

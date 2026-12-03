@@ -34,7 +34,7 @@ async function List() {
   const agents = await api.agents();
   if (agents.length === 0) return <Empty>No agents registered yet.</Empty>;
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
+    <div className="overflow-x-auto rounded-xl border border-border">
       <Table>
         <TableHeader>
           <TableRow>

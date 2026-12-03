@@ -39,7 +39,7 @@ export function Behaviour({ overview }: { overview: BehaviourOverview }) {
         <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
           <div className="space-y-3">
             {tools.map(([name, t]) => (
-              <article key={name} className="rounded-md border border-border bg-card p-4">
+              <article key={name} className="rounded-xl border border-border bg-card p-4">
                 <div className="flex items-baseline justify-between gap-3">
                   <h3 className="font-mono text-sm">{name}</h3>
                   <span className="text-xs text-muted-foreground">
@@ -78,7 +78,7 @@ export function Behaviour({ overview }: { overview: BehaviourOverview }) {
         {unusual.length === 0 ? (
           <Empty>Nothing unusual in the last 30 days.</Empty>
         ) : (
-          <ul className="divide-y divide-border rounded-md border border-border">
+          <ul className="divide-y divide-border rounded-xl border border-border">
             {unusual.map((u) => (
               <li
                 key={u.decisionId}
@@ -123,10 +123,10 @@ export function Behaviour({ overview }: { overview: BehaviourOverview }) {
             {suggestions.map((s) => (
               <article
                 key={`${s.kind}:${s.tool}`}
-                className="rounded-md border border-border bg-card p-4"
+                className="rounded-xl border border-border bg-card p-4"
               >
                 <p className="text-sm">{s.summary}</p>
-                <pre className="mt-3 overflow-x-auto rounded bg-muted p-3 font-mono text-[11px]">
+                <pre className="mt-3 overflow-x-auto rounded-lg bg-white/[0.03] p-3 font-mono text-[11px]">
                   <code>{s.cedar}</code>
                 </pre>
                 <Link
@@ -148,7 +148,7 @@ export function Behaviour({ overview }: { overview: BehaviourOverview }) {
 function Hours({ hours, busyHour }: { hours: number[]; busyHour: number }) {
   const top = Math.max(1, ...hours);
   return (
-    <article className="rounded-md border border-border bg-card p-4">
+    <article className="rounded-xl border border-border bg-card p-4">
       <h3 className="text-sm">When it acts (UTC)</h3>
       <div className="mt-4 flex h-24 items-end gap-0.5" aria-hidden>
         {hours.map((n, h) => (

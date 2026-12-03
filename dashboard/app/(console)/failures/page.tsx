@@ -70,7 +70,7 @@ async function Groups({ searchParams }: { searchParams: PageProps<"/failures">["
       {report.groups.length === 0 ? (
         <Empty>No failures in this window.</Empty>
       ) : (
-        <div className="overflow-x-auto rounded-md border border-border">
+        <div className="overflow-x-auto rounded-xl border border-border">
           <Table>
             <TableHeader>
               <TableRow>

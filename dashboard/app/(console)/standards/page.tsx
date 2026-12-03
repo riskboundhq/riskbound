@@ -31,7 +31,7 @@ async function Frameworks() {
           <Link
             key={f.id}
             href={`/standards/${f.id}`}
-            className="rounded-md border border-border bg-card p-4 transition-colors hover:border-foreground/30"
+            className="rounded-xl border border-border bg-card p-4 transition-colors hover:border-foreground/30"
           >
             <p className="text-base">{f.name}</p>
             <p className="mt-1 text-xs text-muted-foreground">

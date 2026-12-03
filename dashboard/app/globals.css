@@ -54,35 +54,35 @@
 :root {
   --background: #000000;
   --foreground: #f4f1f2;
-  --card: #0b0809;
+  --card: #0a0708;
   --card-foreground: #f4f1f2;
-  --popover: #120d0f;
+  --popover: #0e0a0b;
   --popover-foreground: #f4f1f2;
   --primary: #ee1140;
   --primary-foreground: #ffffff;
   --secondary: #1e1619;
   --secondary-foreground: #f4f1f2;
   --muted: #120d0f;
-  --muted-foreground: #b8b0b3;
+  --muted-foreground: #9a9093;
   --accent: #1e1619;
   --accent-foreground: #f4f1f2;
   --destructive: #ff4d6d;
-  --border: #3b2f33;
-  --input: #3b2f33;
+  --border: #261e21;
+  --input: #2f2528;
   --ring: #ff4d6d;
   --chart-1: #ee1140;
   --chart-2: #ff4d6d;
   --chart-3: #b8b0b3;
   --chart-4: #6b5a5f;
   --chart-5: #3b2f33;
-  --radius: 0.5rem;
+  --radius: 0.75rem;
   --sidebar: #000000;
   --sidebar-foreground: #f4f1f2;
   --sidebar-primary: #ee1140;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #120d0f;
   --sidebar-accent-foreground: #f4f1f2;
-  --sidebar-border: #3b2f33;
+  --sidebar-border: #1c1518;
   --sidebar-ring: #ff4d6d;
 }
 
@@ -109,5 +109,12 @@
   h2,
   h3 {
     @apply font-heading font-light tracking-tight;
+  }
+  /* Figures line up in columns and counts. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: rgb(238 17 64 / 0.35);
   }
 }

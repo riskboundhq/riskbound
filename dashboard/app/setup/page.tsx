@@ -81,7 +81,7 @@ async function Steps() {
         {signedIn ? <PolicyStep done={state.policy} /> : <Waiting>Sign in first.</Waiting>}
       </Step>
       {state.done && signedIn && (
-        <li className="grid gap-3 rounded-md border border-border p-4">
+        <li className="grid gap-3 rounded-xl border border-border p-4">
           <p className="text-sm">
             Setup is done. Agents with the key can ask Riskbound before they act, and refunds follow
             the starter policy.
@@ -107,7 +107,7 @@ function Step({
   children: ReactNode;
 }) {
   return (
-    <li className="grid gap-3 rounded-md border border-border p-4" data-testid={`setup-step-${n}`}>
+    <li className="grid gap-3 rounded-xl border border-border p-4" data-testid={`setup-step-${n}`}>
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-base font-normal">
           <span className="mr-2 font-mono text-xs text-muted-foreground">{n}</span>
@@ -121,7 +121,7 @@ function Step({
 }
 
 function Note({ children }: { children: ReactNode }) {
-  return <p className="mt-8 rounded-md border border-border px-3 py-2 text-sm">{children}</p>;
+  return <p className="mt-8 rounded-xl border border-border px-3 py-2 text-sm">{children}</p>;
 }
 
 function Waiting({ children }: { children: ReactNode }) {

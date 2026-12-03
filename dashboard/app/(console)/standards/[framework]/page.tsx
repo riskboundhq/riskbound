@@ -98,7 +98,7 @@ async function Report({ params, searchParams }: PageProps<"/standards/[framework
       {groups.map((group) => (
         <section key={group}>
           <SectionTitle>{group}</SectionTitle>
-          <div className="divide-y divide-border rounded-md border border-border">
+          <div className="divide-y divide-border rounded-xl border border-border">
             {report.items
               .filter((i) => i.group === group)
               .map((item) => (
@@ -163,7 +163,7 @@ function Item({ item, controls }: { item: StandardsItem; controls: Map<string, C
 
 function Control({ control }: { control: ControlEvidence }) {
   return (
-    <div className="rounded-md border border-border p-3">
+    <div className="rounded-xl border border-border p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{control.name}</span>
         <ControlBadge status={control.status} />

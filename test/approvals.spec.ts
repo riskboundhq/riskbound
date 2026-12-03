@@ -70,4 +70,13 @@ describe('approvals', () => {
     const pending = await t.approvals.listPending(t.tenantId);
     expect(pending.map((p) => p.params.amount_minor)).toEqual([20_000, 30_000]);
   });
+
+  it('leaves out a request whose time ran out: no one can answer it', async () => {
+    const t = await setup();
+    await t.refund(20_000);
+    t.advance(901); // past the 900 s approval window
+    await t.refund(30_000);
+    const pending = await t.approvals.listPending(t.tenantId);
+    expect(pending.map((p) => p.params.amount_minor)).toEqual([30_000]);
+  });
 });

@@ -82,7 +82,7 @@ export function PolicyEditor({
         </p>
       </section>
 
-      <section className="space-y-4 rounded-md border border-border bg-card p-4">
+      <section className="space-y-4 rounded-xl border border-border bg-card p-4">
         <div>
           <h2 className="text-lg font-normal">Try it</h2>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -201,7 +201,7 @@ function ResultRow({
   empty?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2">
       <span className="text-sm">{label}</span>
       {result ? (
         <span className="flex items-center gap-2">

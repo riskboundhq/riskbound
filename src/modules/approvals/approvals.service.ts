@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, gt } from 'drizzle-orm';
 import type { Clock } from '../../common/clock';
 import { ConflictError, NotFoundError } from '../../common/errors';
 import { approvals, decisions } from '../../db/schema';
@@ -44,7 +44,17 @@ export class ApprovalsService {
       })
       .from(approvals)
       .innerJoin(decisions, eq(decisions.id, approvals.decisionId))
-      .where(and(eq(approvals.tenantId, tenantId), eq(approvals.status, 'pending')))
+      .where(
+        and(
+          eq(approvals.tenantId, tenantId),
+          eq(approvals.status, 'pending'),
+          // Only requests a person can still answer. One whose time ran out
+          // stays pending in the table until it is next read or resolved,
+          // when it becomes a refusal (see resolve); it is not waiting for
+          // anyone.
+          gt(approvals.expiresAt, this.clock()),
+        ),
+      )
       .orderBy(asc(approvals.createdAt));
   }
 

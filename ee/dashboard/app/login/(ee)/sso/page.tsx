@@ -49,7 +49,7 @@ async function ErrorNote({
   const { error } = await searchParams;
   if (typeof error !== "string") return null;
   return (
-    <p role="status" className="mt-4 rounded-md border border-border px-3 py-2 text-sm">
+    <p role="status" className="mt-4 rounded-xl border border-border px-3 py-2 text-sm">
       {SSO_ERRORS[error] ?? SSO_ERRORS.failed}
     </p>
   );

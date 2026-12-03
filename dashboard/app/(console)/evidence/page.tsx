@@ -139,7 +139,7 @@ async function Report() {
           Download the export, save each public key above as a <code>.pem</code> file, and run the
           standalone checker from the platform repository. It needs only Node.
         </p>
-        <pre className="mt-3 overflow-x-auto rounded-md border border-border bg-card p-3 font-mono text-[12px]">
+        <pre className="mt-3 overflow-x-auto rounded-xl border border-border bg-card p-3 font-mono text-[12px]">
           <code>node scripts/verify-evidence.ts --public-key key.pem riskbound-evidence.jsonl</code>
         </pre>
       </section>
@@ -260,13 +260,13 @@ function Seals({ report }: { report: VerifyReport }) {
 function Keys({ keys }: { keys: SigningKeyUse[] }) {
   if (keys.length === 0) {
     return (
-      <p className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+      <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
         No signed events yet. This server may be running with signing off.
       </p>
     );
   }
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
+    <div className="overflow-x-auto rounded-xl border border-border">
       <Table>
         <TableHeader>
           <TableRow>
@@ -307,7 +307,7 @@ function Keys({ keys }: { keys: SigningKeyUse[] }) {
                 {k.publicKeyPem ? (
                   <details className="text-xs">
                     <summary className="cursor-pointer text-muted-foreground">Show</summary>
-                    <pre className="mt-2 rounded bg-muted p-2 font-mono text-[11px]">
+                    <pre className="mt-2 rounded-lg bg-white/[0.03] p-2 font-mono text-[11px]">
                       <code>{k.publicKeyPem}</code>
                     </pre>
                   </details>
