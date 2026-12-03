@@ -106,6 +106,8 @@ jobs:
           GATEWAY_ENV: ${{ secrets.GATEWAY_ENV }}
           GATEWAY_CONFIG_JSON: ${{ vars.GATEWAY_CONFIG_JSON }}
           APPROVAL_TTL_SECONDS: ${{ vars.APPROVAL_TTL_SECONDS || '900' }}
+          # The website's early-access form (docs/adr/0022). On only where set.
+          WAITLIST: ${{ vars.WAITLIST || 'off' }}
         run: |
           set -eu
           for name in POSTGRES_PASSWORD POSTGRES_APP_PASSWORD REDIS_PASSWORD EVIDENCE_SIGNING_KEY; do
@@ -153,6 +155,7 @@ jobs:
             echo "SLACK_BOT_TOKEN=$SLACK_BOT_TOKEN"
             echo "SLACK_SIGNING_SECRET=$SLACK_SIGNING_SECRET"
             echo "APPROVAL_TTL_SECONDS=$APPROVAL_TTL_SECONDS"
+            echo "WAITLIST=$WAITLIST"
             echo "SSO_CLIENT_SECRETS='$SSO_CLIENT_SECRETS'"
             echo "SSO_REDIRECT_URIS=$SSO_REDIRECT_URIS"
             echo "RISKBOUND_LICENSE=$RISKBOUND_LICENSE"

@@ -16,6 +16,12 @@ const schema = z
     // tenant, the API makes one tenant and one admin key and prints the key
     // once. multi_tenant (the default) makes nothing. See docs/adr/0017.
     RISKBOUND_MODE: z.enum(['multi_tenant', 'self_host']).default('multi_tenant'),
+    // The early-access waitlist endpoint for a hosted Riskbound's website
+    // (docs/adr/0022). Off by default: it takes signups without a key.
+    WAITLIST: z
+      .enum(['on', 'off'])
+      .default('off')
+      .transform((v) => v === 'on'),
     // The name of the tenant self-host mode makes. Only read on first run.
     RISKBOUND_TENANT_NAME: z.string().trim().min(1).max(200).default('Self-hosted'),
     // Who signs evidence events. See docs/adr/0007.

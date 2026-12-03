@@ -236,6 +236,15 @@ describe('setup state over HTTP', () => {
   });
 });
 
+describe('the waitlist over HTTP', () => {
+  it('is not there unless it is turned on', async () => {
+    const res = await http('POST', '/v1/waitlist', {
+      body: { email: 'a@example.com', company: 'Acme' },
+    });
+    expect(res.status).toBe(404);
+  });
+});
+
 describe('key check', () => {
   it('confirms a live key with its tenant and role, and nothing else', async () => {
     const agent = await http('GET', '/v1/auth/key', { key: agentKey });
