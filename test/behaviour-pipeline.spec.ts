@@ -137,11 +137,14 @@ describe('behaviour overview', () => {
 
     const o = await t.behaviour.overview(t.tenantId, 'support-bot', t.clock());
     expect(o.profile.tools.refund!.count).toBeGreaterThanOrEqual(25);
-    // Newest first: each approved refund set a new high for this agent.
-    expect(o.unusual[0]).toMatchObject({
-      band: 'medium',
-      signals: [expect.objectContaining({ code: 'amount_above_max' })],
-    });
+    // Unusual, newest first: the first two large refunds were 3.7x the
+    // usual high when they came. Once a person approved them they became
+    // normal, so the eighteen after them were not unusual. Then the odd one.
+    expect(o.unusual.map((u) => u.signals.map((x) => x.code).sort())).toEqual([
+      ['amount_far_above_usual'],
+      ['amount_far_above_usual'],
+      ['amount_far_above_usual', 'new_field'],
+    ]);
     expect(o.suggestions).toEqual([
       expect.objectContaining({
         kind: 'allow_without_asking',

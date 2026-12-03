@@ -6,7 +6,7 @@
 // A change to a weight, a threshold or a minimum is a new METHOD, so saved
 // assessments stay comparable.
 
-export const METHOD = 'b1';
+export const METHOD = 'b2';
 
 // Below these counts the model says nothing about that part.
 export const MIN_DECISIONS = 20;
@@ -20,20 +20,42 @@ const MIN_FOR_RARE = 50;
 const MAX_CATEGORY_VALUES = 20;
 const MAX_CATEGORY_LENGTH = 40;
 
+// The weight of each signal. A score of 60 or more is meant to be worth a
+// person's attention on its own, so a signal that is a strong sign by
+// itself (a tool never used) carries 60, and one that is suspicious (a new
+// field or a new value, an odd hour) carries 30 to 40, reaching 60 with
+// any second signal. Amounts and bursts are graded by how far they are
+// from normal: see gradedWeight. Tuned against scripts/evaluate-behaviour.ts.
 export const WEIGHTS = {
   novel_tool: 60,
   rare_tool: 15,
-  amount_above_max: 35,
-  amount_far_above_usual: 45,
-  amount_above_usual: 20,
-  new_field: 20,
-  new_value: 20,
-  unusual_hour: 10,
-  burst: 25,
+  new_field: 40,
+  new_value: 40,
+  unusual_hour: 30,
+  unusual_day: 30,
 } as const;
 
-export type SignalCode = keyof typeof WEIGHTS;
-export const SIGNAL_CODES = Object.keys(WEIGHTS) as SignalCode[];
+export const SIGNAL_CODES = [
+  'novel_tool',
+  'rare_tool',
+  'amount_above_usual',
+  'amount_above_max',
+  'amount_far_above_usual',
+  'new_field',
+  'new_value',
+  'unusual_hour',
+  'unusual_day',
+  'burst',
+] as const;
+export type SignalCode = (typeof SIGNAL_CODES)[number];
+
+// A weight that grows with the log of how far a value is past its normal
+// limit: `from` at the limit, `per` more for each doubling, at most 90.
+// For amounts the limit is the usual high, so 1.5x is 35 (worth a look),
+// 3x is 60 (worth a person) and 10x or more is 90.
+export function gradedWeight(ratio: number, from: number, per: number): number {
+  return Math.min(90, Math.max(from, Math.round(from + per * Math.log2(ratio))));
+}
 
 export type Band = 'low' | 'medium' | 'high';
 
@@ -68,6 +90,8 @@ export interface Profile {
   tools: Record<string, ToolProfile>;
   // Actions per UTC hour of the day, 24 entries.
   hours: number[];
+  // Actions per UTC day of the week, Sunday first, 7 entries.
+  days: number[];
   // Actions in a busy hour: the 95th percentile of hourly counts, over the
   // hours in which the agent acted at all.
   busyHour: number;
@@ -100,6 +124,7 @@ export function buildProfile(actions: readonly PastAction[]): Profile {
   const notCategory = new Map<string, Set<string>>();
   const amounts = new Map<string, number[]>();
   const hours = new Array<number>(24).fill(0);
+  const days = new Array<number>(7).fill(0);
   const perHour = new Map<number, number>();
   let from: Date | null = null;
   let to: Date | null = null;
@@ -139,6 +164,7 @@ export function buildProfile(actions: readonly PastAction[]): Profile {
     }
 
     hours[a.at.getUTCHours()]! += 1;
+    days[a.at.getUTCDay()]! += 1;
     const bucket = Math.floor(a.at.getTime() / 3_600_000);
     perHour.set(bucket, (perHour.get(bucket) ?? 0) + 1);
     if (!from || a.at < from) from = a.at;
@@ -167,6 +193,7 @@ export function buildProfile(actions: readonly PastAction[]): Profile {
     window: { from: from?.toISOString() ?? null, to: to?.toISOString() ?? null },
     tools,
     hours,
+    days,
     busyHour: percentile([...perHour.values()], 0.95),
   };
 }
@@ -220,34 +247,48 @@ export function assess(profile: Profile, action: NewAction): Assessment {
   }
 
   const signals: Signal[] = [];
-  const add = (code: SignalCode, detail: string) =>
-    signals.push({ code, weight: WEIGHTS[code], detail });
+  const add = (code: SignalCode, detail: string, weight: number) =>
+    signals.push({ code, weight, detail });
 
   const tool = profile.tools[action.tool];
   if (!tool) {
-    add('novel_tool', `First use of ${action.tool} by this agent.`);
+    add('novel_tool', `First use of ${action.tool} by this agent.`, WEIGHTS.novel_tool);
   } else {
     if (profile.learnedFrom >= MIN_FOR_RARE && tool.share < 0.02) {
-      add('rare_tool', `${action.tool} is ${pct(tool.share)} of this agent's actions.`);
+      add(
+        'rare_tool',
+        `${action.tool} is ${pct(tool.share)} of this agent's actions.`,
+        WEIGHTS.rare_tool,
+      );
     }
 
     const amount = tool.amount;
-    if (action.amountMinor !== null && amount && amount.n >= MIN_AMOUNTS) {
-      // Only the strongest amount signal counts.
-      if (action.amountMinor > amount.p95 * 3) {
+    if (
+      action.amountMinor !== null &&
+      amount &&
+      amount.n >= MIN_AMOUNTS &&
+      action.amountMinor > amount.p95
+    ) {
+      // One amount signal, weighted by how far past the usual high it is.
+      const times = action.amountMinor / Math.max(1, amount.p95);
+      const weight = gradedWeight(times, 20, 25);
+      if (times > 3) {
         add(
           'amount_far_above_usual',
           `Amount ${action.amountMinor} is ${ratio(action.amountMinor, amount.p95)} its usual high (${amount.p95}).`,
+          weight,
         );
       } else if (action.amountMinor > amount.max) {
         add(
           'amount_above_max',
           `Amount ${action.amountMinor} is above its largest so far (${amount.max}).`,
+          weight,
         );
-      } else if (action.amountMinor > amount.p95) {
+      } else {
         add(
           'amount_above_usual',
           `Amount ${action.amountMinor} is above its usual high (${amount.p95}).`,
+          weight,
         );
       }
     }
@@ -258,6 +299,7 @@ export function assess(profile: Profile, action: NewAction): Assessment {
       add(
         'new_field',
         `New field${newFields.length > 1 ? 's' : ''} for ${action.tool}: ${newFields.join(', ')}.`,
+        WEIGHTS.new_field,
       );
     }
 
@@ -267,7 +309,9 @@ export function assess(profile: Profile, action: NewAction): Assessment {
         return typeof value === 'string' && !seen.includes(value);
       })
       .map(([field]) => `${field} "${String(action.params[field])}"`);
-    if (newValues.length > 0) add('new_value', `New value: ${newValues.join(', ')}.`);
+    if (newValues.length > 0) {
+      add('new_value', `New value: ${newValues.join(', ')}.`, WEIGHTS.new_value);
+    }
   }
 
   if (profile.learnedFrom >= MIN_FOR_HOURS) {
@@ -276,15 +320,27 @@ export function assess(profile: Profile, action: NewAction): Assessment {
       add(
         'unusual_hour',
         `This agent rarely acts at ${String(hour).padStart(2, '0')}:00 UTC.`,
+        WEIGHTS.unusual_hour,
+      );
+    }
+    const weekday = action.at.getUTCDay();
+    if (profile.days[weekday]! / profile.learnedFrom < 0.01) {
+      add(
+        'unusual_day',
+        `This agent rarely acts on ${DAY_NAMES[weekday]}s.`,
+        WEIGHTS.unusual_day,
       );
     }
   }
 
+  // A burst is over three times a busy hour (and over 10), weighted by how
+  // far over: 40 at the line, 90 at eight times past it.
   const burstAt = Math.max(10, profile.busyHour * 3);
   if (action.lastHourCount > burstAt) {
     add(
       'burst',
       `${action.lastHourCount} actions in the last hour; a busy hour is about ${profile.busyHour}.`,
+      gradedWeight(action.lastHourCount / burstAt, 40, 17),
     );
   }
 
@@ -339,6 +395,16 @@ export function toPolicyContext(
     ...flags,
   };
 }
+
+const DAY_NAMES = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
 
 const pct = (share: number) => `${Math.round(share * 1000) / 10}%`;
 const ratio = (a: number, b: number) =>

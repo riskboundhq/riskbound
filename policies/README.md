@@ -61,13 +61,20 @@ a policy can. It is always present, so reading it never errors:
 | `band` | `"low"`, `"medium"`, `"high"` | Below 30, below 60, from 60 |
 | `learned` | boolean | False until the agent has 20 accepted actions |
 | `available` | boolean | False if the model could not read the history |
-| `novel_tool`, `rare_tool`, `amount_above_usual`, `amount_far_above_usual`, `amount_above_max`, `new_field`, `new_value`, `unusual_hour`, `burst` | boolean | Which differences it found |
+| `novel_tool`, `rare_tool`, `amount_above_usual`, `amount_far_above_usual`, `amount_above_max`, `new_field`, `new_value`, `unusual_hour`, `unusual_day`, `burst` | boolean | Which differences it found |
 
 ```cedar
 // An action far from this agent's normal waits for a person.
 @id("unusual-needs-a-person")
 forbid (principal, action == Action::"act", resource)
 when { context.behaviour.score >= 60 };
+
+// Money going somewhere new (a new vendor, a new bank account field) asks a
+// person, whatever the score. The model cannot rank a new value by meaning;
+// a policy can.
+@id("new-payee-needs-a-person")
+forbid (principal, action == Action::"act", resource == Tool::"pay_invoice")
+when { context.behaviour.new_value || context.behaviour.new_field };
 
 // Optional: if the model is down, ask a person rather than allow.
 @id("behaviour-unavailable-needs-a-person")

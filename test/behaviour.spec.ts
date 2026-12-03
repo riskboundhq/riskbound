@@ -135,7 +135,7 @@ describe('assessing an action', () => {
       at: day(26, 3),
       lastHourCount: 400,
     });
-    expect(a.score).toBe(95);
+    expect(a.score).toBe(100);
     const b = assess(p, {
       ...refund(9_000_000, { currency: 'JPY', iban: 'X' }),
       at: day(26, 3),
@@ -154,7 +154,7 @@ describe('the policy context', () => {
     expect(learned).toMatchObject({
       learned: true,
       available: true,
-      band: 'medium',
+      band: 'high',
       amount_far_above_usual: true,
       novel_tool: false,
     });
@@ -226,5 +226,41 @@ describe('suggestions from people', () => {
         })),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('method b2: graded signals and days', () => {
+  const p = buildProfile(history());
+  const score = (a: Parameters<typeof assess>[1]) => assess(p, a).score;
+
+  it('grades amounts by how far past the usual high they are', () => {
+    // The usual high is 20,000.
+    expect(score(refund(30_000))).toBe(35); // 1.5x: worth a look
+    expect(score(refund(60_000))).toBe(60); // 3x: worth a person
+    expect(score(refund(2_000_000))).toBe(90); // 100x: capped at 90
+  });
+
+  it('grades a burst by how far past a busy hour it is', () => {
+    const at = (n: number) => assess(p, { ...refund(8_000), lastHourCount: n });
+    expect(at(10).signals).toEqual([]);
+    expect(at(11).signals[0]).toMatchObject({ code: 'burst', weight: 42 });
+    expect(at(400).signals[0]).toMatchObject({ code: 'burst', weight: 90 });
+  });
+
+  it('flags a day of the week the agent never works', () => {
+    // A weekday-only history: 2026-11-02 is a Monday.
+    const weekdays: PastAction[] = Array.from({ length: 120 }, (_, i) => ({
+      ...history(1)[0]!,
+      at: new Date(Date.UTC(2026, 10, 2 + (i % 5) + 7 * Math.floor(i / 25), 10)),
+    }));
+    const wp = buildProfile(weekdays);
+    const sunday = assess(wp, {
+      ...refund(0),
+      tool: 'send_email',
+      params: weekdays[0]!.params,
+      amountMinor: null,
+      at: new Date(Date.UTC(2026, 10, 29, 10)),
+    });
+    expect(sunday.signals.map((s) => s.code)).toEqual(['unusual_day']);
   });
 });
