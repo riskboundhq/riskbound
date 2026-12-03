@@ -22,6 +22,7 @@ without paying anything.
 | **The SDKs** (TypeScript and Python) | Yes | Yes |
 | **The dashboard** | Yes | Yes |
 | **The CLI** | Yes | Yes |
+| **The coding-agent hook** for Claude Code (`riskbound hook`) | Yes | Yes |
 | **Standards.** Mappings to AI frameworks and signed standards packs | Yes | Yes |
 | **Row-level security** in Postgres, to keep many tenants apart in one database | Yes | Yes |
 | **Hosted, multi-tenant service** | No | Yes |

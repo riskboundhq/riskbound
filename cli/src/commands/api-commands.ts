@@ -10,7 +10,7 @@ import { loadInstall, readCredentials } from '../install.ts';
 // The API and key to use. RISKBOUND_API_URL and RISKBOUND_ADMIN_KEY win, so
 // these commands also work against a server elsewhere. Otherwise the local
 // install's port and saved credentials are used.
-function apiFor(ctx: Context, dir: string): Api {
+export function apiFor(ctx: Context, dir: string): Api {
   const envUrl = ctx.env.RISKBOUND_API_URL;
   const envKey = ctx.env.RISKBOUND_ADMIN_KEY;
   if (envUrl && envKey) return new Api(ctx.fetch, envUrl.replace(/\/+$/, ''), envKey);
@@ -60,7 +60,7 @@ export interface CreatedKey {
 // (docs/adr/0017).
 export async function keysCreate(
   ctx: Context,
-  opts: { dir: string; agent: string; name?: string },
+  opts: { dir: string; agent: string; name?: string; quiet?: boolean },
 ): Promise<CreatedKey> {
   if (!AGENT_KEY.test(opts.agent) || opts.agent.length > 120) {
     throw new CliError('The agent name must use lowercase letters, digits, - and _, for example support-bot.', 2);
@@ -68,7 +68,7 @@ export async function keysCreate(
   const api = apiFor(ctx, opts.dir);
   try {
     await api.request('POST', '/v1/agents', { key: opts.agent, name: opts.name ?? opts.agent });
-    ctx.io.out(`Registered agent ${opts.agent}.`);
+    if (!opts.quiet) ctx.io.out(`Registered agent ${opts.agent}.`);
   } catch (err) {
     // 409: the agent is already registered, which is fine.
     if (!(err instanceof ApiError && err.status === 409)) throw err;
@@ -87,6 +87,8 @@ export async function keysCreate(
   if (!created || typeof created.key !== 'string') {
     throw new CliError('The API made a key but did not return it. Check `riskbound keys list`.');
   }
+  // `hook install` stores the key itself and never prints it.
+  if (opts.quiet) return created;
   ctx.io.out(`Agent key for ${opts.agent}:`);
   ctx.io.out('');
   ctx.io.out(`  ${created.key}`);

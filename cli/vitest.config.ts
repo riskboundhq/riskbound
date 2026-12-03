@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  // The build loads .yml files as text (build.mjs). Do the same in tests.
+  // The build loads .yml and .cedar files as text (build.mjs). Do the same in tests.
   plugins: [
     {
       name: 'yml-as-text',
       enforce: 'pre',
       load(id) {
-        if (!id.endsWith('.yml')) return null;
+        if (!id.endsWith('.yml') && !id.endsWith('.cedar')) return null;
         return `export default ${JSON.stringify(readFileSync(id, 'utf8'))};`;
       },
     },

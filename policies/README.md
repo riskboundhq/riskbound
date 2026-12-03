@@ -13,6 +13,7 @@ one, change the limits, and load it into Riskbound.
 | [access](access/) | `grant_access`, `revoke_access` | Admin grants, agents granting to themselves, long grants |
 | [cloud-spend](cloud-spend/) | `provision_resource` | Costly resources, GPUs, unknown regions |
 | [code-execution](code-execution/) | `run_code` | Code outside a sandbox, known dangerous commands |
+| [coding-agents](coding-agents/) | `shell`, `read_file`, `edit_file`, `web_fetch`, `web_search` | Claude Code and other coding agents: deletes, force pushes, publishing, secrets, credentials |
 
 Three templates model whole support desks, for the industries where agents
 already handle money with customers:

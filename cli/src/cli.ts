@@ -1,5 +1,13 @@
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import { keysCreate, keysList, policyPush, policyTest } from './commands/api-commands.ts';
+import { apiFor, keysCreate, keysList, policyPush, policyTest } from './commands/api-commands.ts';
+import {
+  ensureCodingPolicy,
+  HOOK_AGENT,
+  type HookScope,
+  installHook,
+  runHook,
+  uninstallHook,
+} from './commands/hook.ts';
 import { down, init, logs, status, uninstall, up, upgrade } from './commands/stack.ts';
 import { verify } from './commands/verify.ts';
 import { CliError, type Context } from './context.ts';
@@ -39,6 +47,17 @@ Use it
                         Store a policy as a new version and make it live
   verify <export> [--public-key <pem>]... [--seal <file>]... [--require-signed] [--json]
                         Check an evidence export offline
+
+Coding agents
+  hook install claude-code [--scope user|project] [--agent <name>] [--add-rules]
+                        Make an agent key and add the Riskbound hook to Claude
+                        Code's settings, so its commands, file reads and edits
+                        and web requests are checked before they run
+                        --add-rules adds the coding-agent rules to the live
+                        policy without asking
+  hook uninstall claude-code [--scope user|project]
+                        Take the hook out of Claude Code's settings
+  hook claude-code      What Claude Code runs. Reads the tool call on stdin
 
 Options for every command
   --dir <path>          The install folder. Default: $RISKBOUND_HOME, then
@@ -174,6 +193,47 @@ export async function runCli(argv: string[], ctx: Context): Promise<number> {
       if (values.help) return help(ctx);
       noExtra(positionals, 0, 'riskbound uninstall [--yes]');
       await uninstall(ctx, { dir: dirOf(values), yes: values.yes === true });
+      return 0;
+    }
+    case 'hook': {
+      const [sub, target, ...args] = rest;
+      if (sub === 'claude-code' && target === undefined) {
+        return runHook(ctx, await ctx.readStdin());
+      }
+      const usage =
+        'Usage: riskbound hook install claude-code [--scope user|project] [--agent <name>] [--add-rules], or riskbound hook uninstall claude-code';
+      if ((sub !== 'install' && sub !== 'uninstall') || target !== 'claude-code') {
+        throw new CliError(usage, 2);
+      }
+      const { values, positionals } = parse(args, {
+        scope: { type: 'string' },
+        agent: { type: 'string' },
+        'add-rules': { type: 'boolean' },
+      });
+      if (values.help) return help(ctx);
+      noExtra(positionals, 0, usage);
+      const scope = (str(values.scope) ?? 'user') as HookScope;
+      if (scope !== 'user' && scope !== 'project') throw new CliError('--scope is user or project.', 2);
+      if (sub === 'uninstall') {
+        const file = uninstallHook(ctx, scope);
+        ctx.io.out(file ? `Removed the Riskbound hook from ${file}.` : 'No Claude Code settings file to change.');
+        return 0;
+      }
+      const agent = str(values.agent) ?? HOOK_AGENT;
+      const dir = dirOf(values);
+      const api = apiFor(ctx, dir);
+      const created = await keysCreate(ctx, { dir, agent, name: `${agent} (Claude Code hook)`, quiet: true });
+      const file = installHook(ctx, {
+        scope,
+        config: { apiUrl: api.baseUrl, agent, agentKey: created.key },
+      });
+      ctx.io.out(`Claude Code now asks Riskbound before each command, file read or edit, and web request.`);
+      ctx.io.out(`  Agent      ${agent}`);
+      ctx.io.out(`  Settings   ${file}`);
+      ctx.io.out(`  Key        saved to ~/.riskbound/hooks/claude-code.json (only you can read it)`);
+      ctx.io.out('');
+      await ensureCodingPolicy(ctx, api, 'riskbound hook install', { addRules: values['add-rules'] === true });
+      ctx.io.out('Restart Claude Code to load the hook. Approvals wait in the dashboard.');
       return 0;
     }
     case 'keys': {

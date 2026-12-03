@@ -187,6 +187,21 @@ and 5.4 ms over HTTP. Before the result report moved to the background it
 added about 8 ms. What is left is the decision round trip. These are local
 numbers, not production numbers.
 
+## Coding agents
+
+Claude Code's built-in tools (shell, file reads and edits, web requests) do
+not go through MCP, so the gateway does not see them. `riskbound hook`
+(`docs/coding-agents.md`) covers them: Claude Code runs it before each of
+those tool calls, it asks `POST /v1/decisions` with an agent key, and answers
+allow or deny. After the call it reports the result. It fails closed. MCP
+tools stay with the gateway.
+
+```
+ Claude Code  --before each call-->  riskbound hook  -->  POST /v1/decisions
+      |                                    |
+      +<------ carry on, or deny ----------+
+```
+
 ## Evidence (Phase 3)
 
 ### Signing

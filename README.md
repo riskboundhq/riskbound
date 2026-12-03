@@ -121,13 +121,17 @@ After the stack is running, two places get you to a guarded agent fast:
 
 - [`policies/`](policies/): Cedar templates for refunds, payments, customer
   data export, deleting or bulk-changing records, external email, access
-  changes, cloud spend and running code. Each has a README with the params it
+  changes, cloud spend, running code and coding agents. Each has a README with the params it
   expects and how to tune it, and a `cases.json` that CI runs through the
   policy engine.
 - [`examples/`](examples/): small agents around a fake payments API, using
   the TypeScript SDK, the Python SDK, the MCP gateway, the OpenAI Agents SDK
   and LangGraph. The framework examples have a scripted mode that needs no
   model key.
+- [`docs/coding-agents.md`](docs/coding-agents.md): put Claude Code behind
+  Riskbound with one command, `riskbound hook install claude-code`. Its shell
+  commands, file reads and edits and web requests are then checked before
+  they run.
 
 ## Check it
 

@@ -31,7 +31,9 @@ export interface Fake {
   answers: (string | null)[];
 }
 
-export function fake(opts: { docker?: DockerScript; routes?: FakeRoute[]; env?: Record<string, string> } = {}): Fake {
+export function fake(
+  opts: { docker?: DockerScript; routes?: FakeRoute[]; env?: Record<string, string>; stdin?: string } = {},
+): Fake {
   const home = mkdtempSync(join(tmpdir(), 'riskbound-cli-test-'));
   const out: string[] = [];
   const err: string[] = [];
@@ -69,6 +71,8 @@ export function fake(opts: { docker?: DockerScript; routes?: FakeRoute[]; env?: 
     home,
     version: '0.0.0-test',
     sleep: async () => {},
+    readStdin: async () => opts.stdin ?? '',
+    self: '/usr/local/bin/riskbound',
   };
   return { ctx, home, out, err, calls, requests, answers };
 }
