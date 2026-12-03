@@ -193,12 +193,49 @@ also set the secret `RISKBOUND_OPERATOR_KEY` to a random value of at least
 As root on the server, add to the crontab (`sudo crontab -e`):
 
 ```
-15 3 * * * /opt/riskbound-production/backup.sh /opt/riskbound-production
-30 3 * * * /opt/riskbound-staging/backup.sh /opt/riskbound-staging
+15 3 * * * /opt/riskbound-production/backup.sh /opt/riskbound-production >> /var/log/riskbound-backup.log 2>&1
+30 3 * * * /opt/riskbound-staging/backup.sh /opt/riskbound-staging >> /var/log/riskbound-backup.log 2>&1
 ```
 
-Dumps go to `/var/backups/riskbound`, 14 kept per environment. Copy them off
-the box as well: a dump on the same disk does not survive losing the disk.
+Dumps go to `/var/backups/riskbound`, 14 kept per environment. A dump that
+did not finish is thrown away, so it never replaces a good one.
+
+A dump on the same disk does not survive losing the disk, so copy each one
+to S3 as well. Make a private bucket with versioning and an expiry rule,
+and an IAM user that can only put objects in it. Then, as root on the
+server, write `/etc/riskbound-backup.env` with mode 600:
+
+```
+BACKUP_S3_BUCKET=<bucket>
+BACKUP_S3_REGION=<region>
+AWS_ACCESS_KEY_ID=<key id>
+AWS_SECRET_ACCESS_KEY=<secret>
+```
+
+When that file exists, `backup.sh` uploads each dump to
+`s3://<bucket>/<environment>/`. The key cannot read or delete, so someone
+who takes the server cannot destroy the copies.
+
+Check that a backup restores. This loads the newest dump into a throwaway
+Postgres container with no network, compares its row counts with the live
+database, and removes the container. It does not write to the live database:
+
+```bash
+sudo /opt/riskbound-production/restore-test.sh /opt/riskbound-production
+```
+
+Run it after setting backups up and after any change to the schema that
+worries you.
+
+### 7. Alerts
+
+A single server has no standby, so know quickly when it is down:
+
+- A health check from outside on `https://api.<domain>/ready` and on the
+  dashboard's `/login`, with an alarm that emails you. On AWS, a Route 53
+  health check and a CloudWatch alarm on its `HealthCheckStatus` do this.
+- Alarms on the server itself. On Lightsail, `StatusCheckFailed` and
+  sustained high `CPUUtilization`.
 
 ## The gateway
 

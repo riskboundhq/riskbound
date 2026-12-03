@@ -171,7 +171,7 @@ jobs:
             echo '{}' > out/gateway.json
           fi
           printf '%s\n' "$GATEWAY_ENV" > out/gateway.env
-          cp deploy/docker-compose.deploy.yml deploy/backup.sh out/
+          cp deploy/docker-compose.deploy.yml deploy/backup.sh deploy/restore-test.sh out/
 
       - uses: webfactory/ssh-agent@v0.9.0
         with:
@@ -191,8 +191,8 @@ jobs:
         run: |
           set -eu
           scp -q out/.env out/gateway.json out/gateway.env \
-            out/docker-compose.deploy.yml out/backup.sh "$SERVER:$APP_DIR/"
-          ssh "$SERVER" "chmod 600 $APP_DIR/.env $APP_DIR/gateway.env && chmod 644 $APP_DIR/gateway.json && chmod 755 $APP_DIR/backup.sh"
+            out/docker-compose.deploy.yml out/backup.sh out/restore-test.sh "$SERVER:$APP_DIR/"
+          ssh "$SERVER" "chmod 600 $APP_DIR/.env $APP_DIR/gateway.env && chmod 644 $APP_DIR/gateway.json && chmod 755 $APP_DIR/backup.sh $APP_DIR/restore-test.sh"
           rm -rf out
 
       # The server logs in to GHCR with this job's own token, which expires
