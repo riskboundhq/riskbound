@@ -34,6 +34,14 @@ const schema = z
       .min(1)
       .optional()
       .or(z.literal('').transform(() => undefined)),
+    // Where to send a usage alert when a tenant nears or reaches its
+    // allowance (docs/adr/0025). Called with the operator key as a bearer
+    // token. Unset means no alerts.
+    USAGE_ALERT_WEBHOOK_URL: z
+      .string()
+      .url()
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
     RISKBOUND_OPERATOR_KEY: z
       .string()
       .min(32)

@@ -1,6 +1,8 @@
 import { and, eq, gte, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import type { Clock } from '../../common/clock';
-import { DomainError } from '../../common/errors';
+import { DomainError, NotFoundError } from '../../common/errors';
+import { rowsOf } from '../../db/rows';
 import { decisions, tenants } from '../../db/schema';
 import type { Db } from '../../db/types';
 
@@ -33,6 +35,38 @@ export interface UsageView {
 // the other instances took in this time.
 const COUNT_TTL_MS = 30_000;
 
+// The share of the allowance at which a tenant is warned, before the stop.
+export const WARN_AT = 0.8;
+
+export const setLimitSchema = z.object({
+  // Null: the server's default. 0: no limit.
+  action_limit: z.number().int().min(0).max(1_000_000_000).nullable(),
+});
+export type SetLimit = z.infer<typeof setLimitSchema>;
+
+// A tenant, as the operator of a hosted service sees it.
+export interface OperatorTenant {
+  id: string;
+  name: string;
+  created_at: string;
+  // The limit set on this tenant alone, or null for the default.
+  action_limit: number | null;
+  // What applies this month: the tenant's limit, else the default. Null
+  // means no limit.
+  included: number | null;
+  checked_actions: number;
+  // The address the tenant's invite went to, when it came from one.
+  contact_email: string | null;
+}
+
+// Where usage alerts are sent, on a hosted service that wants them.
+export interface UsageAlerts {
+  url: string;
+  // Sent as a bearer token, so the receiver knows the call is ours.
+  secret: string;
+  fetch: typeof fetch;
+}
+
 export function monthOf(at: Date): { start: Date; end: Date } {
   const start = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1));
   const end = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1));
@@ -56,7 +90,11 @@ export class UsageService {
     private readonly clock: Clock,
     // The default monthly allowance. Undefined means no limit.
     private readonly defaultAllowance: number | undefined,
+    private readonly alerts: UsageAlerts | null = null,
   ) {}
+
+  // Alerts already raised by this process, so the database is asked once.
+  private readonly raised = new Set<string>();
 
   private async limitFor(tenantId: string): Promise<number | null> {
     const [tenant] = await this.db
@@ -95,9 +133,106 @@ export class UsageService {
     const limit = await this.limitFor(tenantId);
     if (limit === null) return;
     const used = await this.count(tenantId);
-    if (used >= limit) throw new QuotaExceededError(limit);
+    if (used >= limit) {
+      await this.raise(tenantId, 100, used, limit);
+      throw new QuotaExceededError(limit);
+    }
     const cached = this.counts.get(tenantId);
     if (cached) cached.count += 1;
+    if (used + 1 >= limit * WARN_AT) await this.raise(tenantId, 80, used + 1, limit);
+  }
+
+  // Tells the alert receiver, once a month for each level, that a tenant is
+  // near or at its allowance (docs/adr/0025). Never fails the request: a
+  // warning that cannot be sent must not stop a check.
+  private async raise(tenantId: string, level: 80 | 100, used: number, limit: number) {
+    if (!this.alerts) return;
+    const { start, end } = monthOf(this.clock());
+    const key = `${tenantId}:${start.getTime()}:${level}`;
+    if (this.raised.has(key)) return;
+    this.raised.add(key);
+    try {
+      const [row] = rowsOf<{
+        claimed: boolean;
+        name: string | null;
+        contact_email: string | null;
+      }>(
+        await this.db.execute(
+          sql`select * from riskbound_claim_usage_alert(${tenantId}::uuid, ${start.toISOString().slice(0, 10)}::date, ${level})`,
+        ),
+      );
+      if (!row?.claimed) return;
+      const alerts = this.alerts;
+      // Not awaited: the agent's request does not wait for the receiver.
+      void alerts
+        .fetch(alerts.url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${alerts.secret}`,
+          },
+          body: JSON.stringify({
+            type: 'usage.alert',
+            level,
+            tenant_id: tenantId,
+            name: row.name,
+            contact_email: row.contact_email,
+            checked_actions: used,
+            included: limit,
+            period_end: end.toISOString(),
+          }),
+          signal: AbortSignal.timeout(8000),
+        })
+        .catch((err: unknown) => {
+          console.warn(
+            'usage alert not delivered',
+            err instanceof Error ? err.message : err,
+          );
+        });
+    } catch (err) {
+      this.raised.delete(key);
+      console.warn('usage alert not raised', err instanceof Error ? err.message : err);
+    }
+  }
+
+  // Every tenant with this month's usage, for the operator.
+  async tenants(): Promise<OperatorTenant[]> {
+    const { start } = monthOf(this.clock());
+    const rows = rowsOf<{
+      id: string;
+      name: string;
+      created_at: string | Date;
+      action_limit: number | null;
+      checked_actions: number;
+      contact_email: string | null;
+    }>(
+      await this.db.execute(
+        sql`select * from riskbound_operator_tenants(${start.toISOString()}::timestamptz)`,
+      ),
+    );
+    return rows.map((r) => {
+      const limit = r.action_limit ?? this.defaultAllowance ?? null;
+      return {
+        id: r.id,
+        name: r.name,
+        created_at: new Date(r.created_at).toISOString(),
+        action_limit: r.action_limit,
+        included: limit === null || limit === 0 ? null : limit,
+        checked_actions: r.checked_actions,
+        contact_email: r.contact_email,
+      };
+    });
+  }
+
+  // Sets one tenant's limit, for the operator. Takes effect on the next
+  // request: the limit is read each time, only the count is cached.
+  async setLimit(tenantId: string, input: SetLimit): Promise<void> {
+    const [row] = rowsOf<{ ok: boolean }>(
+      await this.db.execute(
+        sql`select riskbound_set_action_limit(${tenantId}::uuid, ${input.action_limit}) as ok`,
+      ),
+    );
+    if (!row?.ok) throw new NotFoundError('The organisation');
   }
 
   async usage(tenantId: string): Promise<UsageView> {

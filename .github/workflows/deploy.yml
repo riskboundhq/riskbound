@@ -110,6 +110,8 @@ jobs:
           WAITLIST: ${{ vars.WAITLIST || 'off' }}
           # Optional. A hosted service's monthly allowance per tenant (docs/adr/0024).
           CLOUD_FREE_ACTIONS: ${{ vars.CLOUD_FREE_ACTIONS }}
+          # Optional. Where usage alerts are sent (docs/adr/0025).
+          USAGE_ALERT_WEBHOOK_URL: ${{ vars.USAGE_ALERT_WEBHOOK_URL }}
           # Optional. The operator's key, for the waitlist and invites (docs/adr/0023).
           RISKBOUND_OPERATOR_KEY: ${{ secrets.RISKBOUND_OPERATOR_KEY }}
         run: |
@@ -161,6 +163,7 @@ jobs:
             echo "APPROVAL_TTL_SECONDS=$APPROVAL_TTL_SECONDS"
             echo "WAITLIST=$WAITLIST"
             echo "CLOUD_FREE_ACTIONS=$CLOUD_FREE_ACTIONS"
+            echo "USAGE_ALERT_WEBHOOK_URL=$USAGE_ALERT_WEBHOOK_URL"
             echo "RISKBOUND_OPERATOR_KEY=$RISKBOUND_OPERATOR_KEY"
             echo "SSO_CLIENT_SECRETS='$SSO_CLIENT_SECRETS'"
             echo "SSO_REDIRECT_URIS=$SSO_REDIRECT_URIS"
