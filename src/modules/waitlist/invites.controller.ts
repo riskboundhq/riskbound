@@ -6,6 +6,7 @@ import {
   HttpCode,
   Inject,
   Param,
+  ParseUUIDPipe,
   Post,
 } from '@nestjs/common';
 import { ZodPipe } from '../../common/zod.pipe';
@@ -17,12 +18,40 @@ import {
   type CreateInvite,
   type InvitesService,
 } from './invites.service';
+import {
+  setLimitSchema,
+  USAGE,
+  type SetLimit,
+  type UsageService,
+} from '../usage/usage.service';
 
 // For the person who runs a hosted Riskbound. Needs the operator key, not a
 // tenant's key: the waitlist belongs to no tenant.
 @Controller('v1/operator')
 export class OperatorController {
-  constructor(@Inject(INVITES) private readonly invites: InvitesService) {}
+  constructor(
+    @Inject(INVITES) private readonly invites: InvitesService,
+    @Inject(USAGE) private readonly usage: UsageService,
+  ) {}
+
+  // Every tenant with this month's usage and its limit (docs/adr/0025).
+  @Get('tenants')
+  async tenants(@Headers('authorization') authorization?: string) {
+    this.invites.requireOperator(authorization);
+    return { tenants: await this.usage.tenants() };
+  }
+
+  @Post('tenants/:id/limit')
+  @HttpCode(200)
+  async setLimit(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(setLimitSchema)) body: SetLimit,
+  ) {
+    this.invites.requireOperator(authorization);
+    await this.usage.setLimit(id, body);
+    return { ok: true };
+  }
 
   @Get('waitlist')
   async waitlist(@Headers('authorization') authorization?: string) {

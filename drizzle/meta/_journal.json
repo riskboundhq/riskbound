@@ -99,6 +99,13 @@
       "when": 1796310000000,
       "tag": "0015_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796320000000,
+      "tag": "0016_operator_tenants",
+      "breakpoints": true
     }
   ]
 }

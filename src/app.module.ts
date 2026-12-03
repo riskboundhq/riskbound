@@ -256,7 +256,18 @@ const PROVIDERS: Provider[] = [
     provide: USAGE,
     inject: [DB, CLOCK, ENV],
     useFactory: (db: Db, clock: Clock, env: Env) =>
-      new UsageService(db, clock, env.CLOUD_FREE_ACTIONS),
+      new UsageService(
+        db,
+        clock,
+        env.CLOUD_FREE_ACTIONS,
+        env.USAGE_ALERT_WEBHOOK_URL && env.RISKBOUND_OPERATOR_KEY
+          ? {
+              url: env.USAGE_ALERT_WEBHOOK_URL,
+              secret: env.RISKBOUND_OPERATOR_KEY,
+              fetch,
+            }
+          : null,
+      ),
   },
   {
     provide: INVITES,

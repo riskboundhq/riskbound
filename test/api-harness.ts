@@ -39,6 +39,7 @@ export const BASE_TEST_ENV: Env = {
   WAITLIST: false,
   RISKBOUND_OPERATOR_KEY: undefined,
   CLOUD_FREE_ACTIONS: undefined,
+  USAGE_ALERT_WEBHOOK_URL: undefined,
   RISKBOUND_TENANT_NAME: 'Self-hosted',
   EVIDENCE_SIGNER: 'local',
   EVIDENCE_SIGNING_KEY: newSigningKey(),
