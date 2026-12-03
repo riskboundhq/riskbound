@@ -55,12 +55,18 @@ async function insertTenant(tx: Db, tenantId: string, name: string, keyName: str
   };
 }
 
-export async function createTenant(db: Db, rawName: string): Promise<CreatedTenant> {
+export async function createTenant(
+  db: Db,
+  rawName: string,
+  // An invite chooses the id first, to claim the invite for it, and names
+  // the key after how the tenant came to be (docs/adr/0023).
+  options: { tenantId?: string; keyName?: string } = {},
+): Promise<CreatedTenant> {
   const name = checkedName(rawName);
 
   // The id is chosen here so the work can run scoped to the new tenant,
   // which is all row-level security lets it write (docs/adr/0015).
-  const tenantId = randomUUID();
+  const tenantId = options.tenantId ?? randomUUID();
   return runWithTenant(tenantId, () =>
     db.transaction(async (tx) => {
       // tenants.name has no unique index, and this command adds no migration.
@@ -76,7 +82,7 @@ export async function createTenant(db: Db, rawName: string): Promise<CreatedTena
         tx as unknown as Db,
         tenantId,
         name,
-        'first admin key (create-tenant)',
+        options.keyName ?? 'first admin key (create-tenant)',
       );
     }),
   );

@@ -243,6 +243,13 @@ describe('the waitlist over HTTP', () => {
     });
     expect(res.status).toBe(404);
   });
+
+  it('has no operator or invite routes unless they are turned on', async () => {
+    expect((await http('GET', '/v1/operator/waitlist', { key: adminKey })).status).toBe(
+      404,
+    );
+    expect((await http('GET', '/v1/invites/rbi_anything')).status).toBe(404);
+  });
 });
 
 describe('key check', () => {

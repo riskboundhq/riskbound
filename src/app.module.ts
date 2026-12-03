@@ -86,6 +86,11 @@ import { StandardsController } from './modules/standards/standards.controller';
 import { STANDARDS, StandardsService } from './modules/standards/standards.service';
 import { SetupController } from './modules/setup/setup.controller';
 import { SETUP, SetupService } from './modules/setup/setup.service';
+import {
+  InvitesController,
+  OperatorController,
+} from './modules/waitlist/invites.controller';
+import { INVITES, InvitesService } from './modules/waitlist/invites.service';
 import { WaitlistController } from './modules/waitlist/waitlist.controller';
 import { WAITLIST, WaitlistService } from './modules/waitlist/waitlist.service';
 import { startTelemetry, TELEMETRY, type Telemetry } from './modules/telemetry/telemetry';
@@ -115,6 +120,8 @@ const CONTROLLERS = [
   KeysController,
   SetupController,
   WaitlistController,
+  OperatorController,
+  InvitesController,
   WatchController,
   SlackController,
   SlackInteractionsController,
@@ -241,6 +248,12 @@ const PROVIDERS: Provider[] = [
     provide: SETUP,
     inject: [DB, ENV],
     useFactory: (db: Db, env: Env) => new SetupService(db, env.RISKBOUND_MODE),
+  },
+  {
+    provide: INVITES,
+    inject: [DB, CLOCK, ENV],
+    useFactory: (db: Db, clock: Clock, env: Env) =>
+      new InvitesService(db, clock, env.WAITLIST, env.RISKBOUND_OPERATOR_KEY),
   },
   {
     provide: WAITLIST,

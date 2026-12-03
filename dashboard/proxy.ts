@@ -8,7 +8,7 @@ import { SESSION_COOKIE, unseal, type Session } from "@/lib/session";
 // This is only the first gate. Every page and action still checks the
 // session itself (requireSession), and the backend checks the key.
 
-const PUBLIC_PATHS = ["/login", "/setup"];
+const PUBLIC_PATHS = ["/login", "/setup", "/invite"];
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
