@@ -1,0 +1,230 @@
+import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { NotFoundError } from '../../common/errors';
+import type { Db } from '../../db/types';
+import { agents, decisions, type DecisionStatus } from '../../db/schema';
+import {
+  assess,
+  buildProfile,
+  MIN_DECISIONS,
+  unavailable,
+  type Assessment,
+  type Profile,
+} from './profile';
+import { suggest, type Suggestion } from './suggestions';
+
+export const BEHAVIOUR = Symbol('BEHAVIOUR');
+
+// What the model learns from: actions that were let through, by policy or
+// by a person. Blocked attempts never become an agent's normal, or a
+// compromised agent could teach the model that its attacks are routine.
+const ACCEPTED: DecisionStatus[] = ['allowed', 'approved', 'executed', 'failed'];
+
+const WINDOW_DAYS = 30;
+const MAX_ROWS = 5_000;
+const CACHE_MS = 5 * 60 * 1000;
+
+export interface BehaviourDeps {
+  db: Db;
+  clock: () => Date;
+}
+
+export interface UnusualAction {
+  decisionId: string;
+  tool: string;
+  outcome: string;
+  at: string;
+  score: number;
+  band: string;
+  signals: { code: string; detail: string }[];
+}
+
+// What the dashboard shows for one agent: what the model has learned, the
+// recent actions it found unusual, and the policy changes people's answers
+// suggest.
+export interface BehaviourOverview {
+  agent: string;
+  profile: Profile;
+  unusual: UnusualAction[];
+  suggestions: Suggestion[];
+}
+
+export interface ActionToAssess {
+  tool: string;
+  params: Record<string, unknown>;
+  amountMinor: number | null;
+}
+
+// Learns each agent's normal from its own decisions and assesses new
+// actions against it (docs/adr/0021). It never decides: the decision
+// pipeline passes the assessment to the policy.
+export class BehaviourService {
+  // Profiles per tenant and agent, rebuilt after CACHE_MS. Per process:
+  // each assessment records how much history its profile came from.
+  private readonly profiles = new Map<string, { profile: Profile; builtAt: number }>();
+
+  constructor(private readonly deps: BehaviourDeps) {}
+
+  // Never throws. A failure to read the history gives an assessment that
+  // says so and adds nothing; the policy decides as if the model were not
+  // there.
+  async assess(
+    tenantId: string,
+    agentId: string,
+    action: ActionToAssess,
+    now: Date,
+  ): Promise<Assessment> {
+    try {
+      const [profile, lastHourCount] = await Promise.all([
+        this.profile(tenantId, agentId, now),
+        this.countSince(tenantId, agentId, new Date(now.getTime() - 3_600_000)),
+      ]);
+      return assess(profile, { ...action, at: now, lastHourCount });
+    } catch (err) {
+      console.error('behaviour assessment failed', err);
+      return unavailable();
+    }
+  }
+
+  // `fresh` skips the cache, for a person reading the profile. A profile
+  // that is still learning is never cached: a new agent's history grows
+  // with every action, and an empty profile kept for five minutes would
+  // ignore all of it.
+  async profile(
+    tenantId: string,
+    agentId: string,
+    now: Date = this.deps.clock(),
+    { fresh = false }: { fresh?: boolean } = {},
+  ): Promise<Profile> {
+    const key = `${tenantId}:${agentId}`;
+    const cached = this.profiles.get(key);
+    if (!fresh && cached && now.getTime() - cached.builtAt < CACHE_MS)
+      return cached.profile;
+
+    const since = new Date(now.getTime() - WINDOW_DAYS * 86_400_000);
+    const rows = await this.deps.db
+      .select({
+        tool: decisions.tool,
+        params: decisions.params,
+        amountMinor: decisions.amountMinor,
+        at: decisions.createdAt,
+      })
+      .from(decisions)
+      .where(
+        and(
+          eq(decisions.tenantId, tenantId),
+          eq(decisions.agentId, agentId),
+          gte(decisions.createdAt, since),
+          inArray(decisions.status, ACCEPTED),
+        ),
+      )
+      .orderBy(desc(decisions.createdAt))
+      .limit(MAX_ROWS);
+
+    const profile = buildProfile(rows);
+    if (profile.learnedFrom >= MIN_DECISIONS) {
+      this.profiles.set(key, { profile, builtAt: now.getTime() });
+    } else {
+      this.profiles.delete(key);
+    }
+    return profile;
+  }
+
+  async overview(
+    tenantId: string,
+    agentKey: string,
+    now: Date = this.deps.clock(),
+  ): Promise<BehaviourOverview> {
+    const { db } = this.deps;
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.tenantId, tenantId), eq(agents.key, agentKey)));
+    if (!agent) throw new NotFoundError(`agent ${agentKey}`);
+
+    const since = new Date(now.getTime() - WINDOW_DAYS * 86_400_000);
+    const band = sql<string>`${decisions.behaviour}->>'band'`;
+    const [profile, unusualRows, answered] = await Promise.all([
+      this.profile(tenantId, agent.id, now, { fresh: true }),
+      db
+        .select({
+          id: decisions.id,
+          tool: decisions.tool,
+          outcome: decisions.outcome,
+          at: decisions.createdAt,
+          behaviour: decisions.behaviour,
+        })
+        .from(decisions)
+        .where(
+          and(
+            eq(decisions.tenantId, tenantId),
+            eq(decisions.agentId, agent.id),
+            gte(decisions.createdAt, since),
+            inArray(band, ['medium', 'high']),
+          ),
+        )
+        .orderBy(desc(decisions.createdAt))
+        .limit(20),
+      db
+        .select({
+          tool: decisions.tool,
+          amountMinor: decisions.amountMinor,
+          status: decisions.status,
+        })
+        .from(decisions)
+        .where(
+          and(
+            eq(decisions.tenantId, tenantId),
+            eq(decisions.agentId, agent.id),
+            eq(decisions.outcome, 'ask_human'),
+            gte(decisions.createdAt, since),
+            inArray(decisions.status, ['approved', 'rejected', 'executed', 'failed']),
+          ),
+        ),
+    ]);
+
+    return {
+      agent: agentKey,
+      profile,
+      unusual: unusualRows.map((r) => {
+        const b = (r.behaviour ?? {}) as Record<string, unknown>;
+        return {
+          decisionId: r.id,
+          tool: r.tool,
+          outcome: r.outcome,
+          at: r.at.toISOString(),
+          score: Number(b.score ?? 0),
+          band: String(b.band ?? 'low'),
+          signals: (b.signals as UnusualAction['signals'] | undefined) ?? [],
+        };
+      }),
+      // A request that ran or failed after asking was approved first.
+      suggestions: suggest(
+        answered.map((r) => ({
+          agent: agentKey,
+          tool: r.tool,
+          amountMinor: r.amountMinor,
+          answer: r.status === 'rejected' ? 'rejected' : 'approved',
+        })),
+      ),
+    };
+  }
+
+  // Every attempt counts toward a burst, accepted or not.
+  private async countSince(
+    tenantId: string,
+    agentId: string,
+    since: Date,
+  ): Promise<number> {
+    const [row] = await this.deps.db
+      .select({ n: count() })
+      .from(decisions)
+      .where(
+        and(
+          eq(decisions.tenantId, tenantId),
+          eq(decisions.agentId, agentId),
+          gte(decisions.createdAt, since),
+        ),
+      );
+    return Number(row?.n ?? 0);
+  }
+}

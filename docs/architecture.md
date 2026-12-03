@@ -52,11 +52,14 @@ Order matters. Cheap, absolute checks run first, and every step fails closed.
    killed agent: `block`.
 3. **Kill switch.** A tenant-wide switch blocks every agent at once.
 4. **Limits.** Per-agent rate limit and daily spending cap. Over either: `block`.
-5. **Policy.** The tenant's active Cedar policy set is evaluated. No active
-   policy: `block`.
-6. **Record.** The decision is appended to a hash-chained event log in the
-   same transaction that stores it.
-7. **Approval.** For `ask_human`, an approval is opened and a notifier is told.
+5. **Behaviour.** The behaviour model compares the action with the agent's
+   learned normal and adds `context.behaviour` (ADR 0021). It never decides
+   and never blocks; if it cannot read the history it says so.
+6. **Policy.** The tenant's active Cedar policy set is evaluated, with
+   `context.behaviour`. No active policy: `block`.
+7. **Record.** The decision, with what the behaviour model said, is appended
+   to a hash-chained event log in the same transaction that stores it.
+8. **Approval.** For `ask_human`, an approval is opened and a notifier is told.
 
 ## How four outcomes come out of Cedar
 
@@ -259,9 +262,10 @@ Watch reads the decision log and never changes it. Code:
 | Risk score | `GET /v1/watch/agents/:key/score?window_days=30` | Five parts, each with its inputs and reasons. No overall score until every part has enough data. See ADR 0010 |
 | Saved scores | `POST /v1/watch/scores`, `GET /v1/watch/agents/:key/scores` | Saved with inputs in `risk_scores`, a read model, not evidence |
 | Failure groups | `GET /v1/watch/failures?window_days=30&agent=` | Grouped by kind, cause and tool behind the `FailureGrouper` port. Deterministic for now |
+| Behaviour | `GET /v1/watch/agents/:key/behaviour` | What the behaviour model has learned about the agent, its recent unusual actions, and policy changes suggested by people's approvals. Code: `src/modules/behaviour/`. See ADR 0021 |
 
 The dashboard shows them on Watch (inventory), Watch / agent (score with its
-breakdown) and Failures.
+breakdown, and the behaviour model) and Failures.
 
 ## Standards packs (Phase 5)
 

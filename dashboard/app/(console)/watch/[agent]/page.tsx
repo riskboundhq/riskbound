@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Empty, FilterLink, Loading, PageHeader, SectionTitle } from "@/components/page-header";
+import { Behaviour } from "@/components/behaviour";
 import { ScoreBadge, ScoreBar } from "@/components/score";
 import {
   Table,
@@ -62,7 +63,11 @@ async function Detail({
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;
   }
-  const [inventory, saved] = await Promise.all([api.inventory(), api.savedScores(agentKey)]);
+  const [inventory, saved, behaviour] = await Promise.all([
+    api.inventory(),
+    api.savedScores(agentKey),
+    api.behaviour(agentKey),
+  ]);
   const agent = inventory.find((a) => a.key === agentKey);
 
   return (
@@ -141,6 +146,8 @@ async function Detail({
           </article>
         ))}
       </section>
+
+      <Behaviour overview={behaviour} />
 
       <section>
         <SectionTitle

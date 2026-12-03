@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
 import type { Principal } from '../auth/api-keys.service';
+import { BEHAVIOUR, BehaviourService } from '../behaviour/behaviour.service';
 import { WATCH, WatchService } from './watch.service';
 
 const windowDays = z.coerce.number().int().min(1).max(365);
@@ -32,7 +33,10 @@ const failuresSchema = z.object({
 @UseGuards(ApiKeyGuard)
 @Roles('admin')
 export class WatchController {
-  constructor(@Inject(WATCH) private readonly watch: WatchService) {}
+  constructor(
+    @Inject(WATCH) private readonly watch: WatchService,
+    @Inject(BEHAVIOUR) private readonly behaviour: BehaviourService,
+  ) {}
 
   // Every agent, its tools, the actions it asked for and how they ended.
   @Get('inventory')
@@ -51,6 +55,14 @@ export class WatchController {
     @Query(new ZodPipe(scoreSchema)) query: z.infer<typeof scoreSchema>,
   ) {
     return this.watch.score(principal.tenantId, key, query.window_days);
+  }
+
+  // What the behaviour model has learned about one agent, the recent
+  // actions it found unusual, and the policy changes people's answers
+  // suggest (ADR 0021).
+  @Get('agents/:key/behaviour')
+  behaviourOf(@CurrentPrincipal() principal: Principal, @Param('key') key: string) {
+    return this.behaviour.overview(principal.tenantId, key);
   }
 
   // Saved scores for one agent, newest first.

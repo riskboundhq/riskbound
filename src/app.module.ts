@@ -52,6 +52,7 @@ import {
 import { GATEWAY_KEYS, GatewayKeysService } from './modules/auth/gateway-keys.service';
 import { KEYS, KeysService } from './modules/auth/keys.service';
 import { DecisionsController } from './modules/decisions/decisions.controller';
+import { BEHAVIOUR, BehaviourService } from './modules/behaviour/behaviour.service';
 import { DECISIONS, DecisionsService } from './modules/decisions/decisions.service';
 import { EVENT_LOG, EventLog } from './modules/decisions/event-log';
 import { EvidenceController } from './modules/evidence/evidence.controller';
@@ -263,8 +264,23 @@ const PROVIDERS: Provider[] = [
       new ApprovalsService(db, clock, eventLog),
   },
   {
+    // The behaviour model: learns each agent's normal (ADR 0021).
+    provide: BEHAVIOUR,
+    inject: [DB, CLOCK],
+    useFactory: (db: Db, clock: Clock) => new BehaviourService({ db, clock }),
+  },
+  {
     provide: DECISIONS,
-    inject: [DB, POLICY_STORE, RATE_LIMITER, APPROVAL_NOTIFIER, CLOCK, ENV, EVENT_LOG],
+    inject: [
+      DB,
+      POLICY_STORE,
+      RATE_LIMITER,
+      APPROVAL_NOTIFIER,
+      CLOCK,
+      ENV,
+      EVENT_LOG,
+      BEHAVIOUR,
+    ],
     useFactory: (
       db: Db,
       policies: PolicyStore,
@@ -273,6 +289,7 @@ const PROVIDERS: Provider[] = [
       clock: Clock,
       env: Env,
       eventLog: EventLog,
+      behaviour: BehaviourService,
     ) =>
       new DecisionsService({
         db,
@@ -282,6 +299,7 @@ const PROVIDERS: Provider[] = [
         clock,
         approvalTtlSeconds: env.APPROVAL_TTL_SECONDS,
         eventLog,
+        behaviour,
       }),
   },
   // The deterministic grouper. A model-based grouper would be another

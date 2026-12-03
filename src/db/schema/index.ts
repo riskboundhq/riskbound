@@ -118,6 +118,10 @@ export const decisions = pgTable(
     // The gateway key that made the request, set from the key, never from
     // the body. This is the field Watch trusts (ADR 0012).
     gatewayKeyId: uuid('gateway_key_id').references(() => apiKeys.id),
+    // What the behaviour model said about the action when it was decided:
+    // method, score, band and signals (docs/adr/0021). Null for decisions
+    // made before the model existed.
+    behaviour: jsonb('behaviour').$type<Record<string, unknown>>(),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
       .notNull()

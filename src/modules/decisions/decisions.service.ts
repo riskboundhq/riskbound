@@ -18,6 +18,8 @@ import {
 } from '../../db/schema';
 import type { Db } from '../../db/types';
 import type { ApprovalNotifier } from '../approvals/notifier';
+import type { BehaviourService } from '../behaviour/behaviour.service';
+import { unavailable, type Assessment } from '../behaviour/profile';
 import type { RateLimiter } from '../limits/rate-limiter';
 import { spentTodayMinor } from '../limits/spend';
 import {
@@ -79,6 +81,10 @@ export interface DecisionsDeps {
   clock: Clock;
   approvalTtlSeconds: number;
   eventLog: EventLog;
+  // Learns each agent's normal and describes each new action against it,
+  // for the policy to read (docs/adr/0021). Optional: without it, every
+  // decision says the model was not available.
+  behaviour?: BehaviourService;
 }
 
 const block = (reason: string, policyVersion: number | null = null): Verdict => ({
@@ -168,6 +174,19 @@ export class DecisionsService {
       .from(agents)
       .where(and(eq(agents.tenantId, tenantId), eq(agents.key, input.agent)));
 
+    // The behaviour model describes the action before the policy reads it.
+    // It never decides, and it never throws: when it cannot read the
+    // history it says so and adds nothing.
+    const behaviour =
+      agent && this.deps.behaviour
+        ? await this.deps.behaviour.assess(
+            tenantId,
+            agent.id,
+            { tool: input.tool, params: input.params, amountMinor },
+            now,
+          )
+        : unavailable();
+
     const verdict = untrustedGatewayClaim
       ? block('via_not_trusted')
       : await this.evaluate({
@@ -177,8 +196,10 @@ export class DecisionsService {
           input,
           amountMinor,
           context,
+          behaviour,
           now,
         });
+    const behaviourRecord = recordOf(behaviour);
 
     let created: {
       decisionId: string;
@@ -204,6 +225,7 @@ export class DecisionsService {
             idempotencyKey: input.idempotencyKey ?? null,
             via,
             gatewayKeyId,
+            behaviour: behaviourRecord,
             createdAt: now,
             updatedAt: now,
           })
@@ -236,6 +258,7 @@ export class DecisionsService {
             via,
             gateway_key_id: gatewayKeyId,
             claimed_via: input.via ?? null,
+            behaviour: behaviourRecord,
           },
         });
         return { decisionId: decision!.id, approvalId, expiresAt };
@@ -373,9 +396,10 @@ export class DecisionsService {
     input: DecideInput;
     amountMinor: number | null;
     context: ReturnType<typeof toCedarContext>;
+    behaviour: Assessment;
     now: Date;
   }): Promise<Verdict> {
-    const { tenantId, agent, input, amountMinor, now } = args;
+    const { tenantId, agent, input, amountMinor, behaviour, now } = args;
     const { db, limiter, policies } = this.deps;
 
     if (!agent) return block('unknown_agent');
@@ -422,6 +446,7 @@ export class DecisionsService {
           tool: input.tool,
           agent: agent.key,
           spentTodayMinor: spentToday,
+          behaviour,
         }),
         dryRunSupported: input.dryRunSupported ?? false,
       });
@@ -517,4 +542,18 @@ function readAmount(params: Record<string, unknown>): number | null {
     );
   }
   return raw;
+}
+
+// What is stored on the decision and signed into its event: what the model
+// said at the moment of the decision, not what it would say today.
+function recordOf(a: Assessment): Record<string, unknown> {
+  return {
+    method: a.method,
+    learned: a.learned,
+    available: a.available,
+    score: a.score,
+    band: a.band,
+    learned_from: a.learnedFrom,
+    signals: a.signals.map((s) => ({ code: s.code, detail: s.detail })),
+  };
 }

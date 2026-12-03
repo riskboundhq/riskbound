@@ -31,19 +31,31 @@ async function Editor({
 }: {
   searchParams: PageProps<"/policies/new">["searchParams"];
 }) {
-  const { from } = await searchParams;
+  const { from, learned, tool, kind } = await searchParams;
   const fromVersion = typeof from === "string" ? Number(from) : NaN;
 
-  const [start, agents] = await Promise.all([
+  const [start, agents, suggestion] = await Promise.all([
     Number.isSafeInteger(fromVersion) ? api.policy(fromVersion) : api.livePolicy(),
     api.agents(),
+    typeof learned === "string" ? findSuggestion(learned, tool, kind) : null,
   ]);
+  const base = start?.source ?? STARTER_POLICY;
 
   return (
     <PolicyEditor
-      initialSource={start?.source ?? STARTER_POLICY}
-      startedFrom={start ? `based on v${start.version}` : "starter example"}
+      initialSource={suggestion ? `${base.trimEnd()}\n\n${suggestion.cedar}\n` : base}
+      startedFrom={
+        (start ? `based on v${start.version}` : "starter example") +
+        (suggestion ? ", with a suggestion from the behaviour model" : "")
+      }
       agents={agents.filter((a) => a.status !== "killed").map((a) => a.key)}
     />
   );
+}
+
+// A suggestion is looked up by agent, tool and kind and its text comes from
+// the API, so a link can never put arbitrary text into a draft.
+async function findSuggestion(agent: string, tool: unknown, kind: unknown) {
+  const overview = await api.behaviour(agent);
+  return overview.suggestions.find((s) => s.tool === tool && s.kind === kind) ?? null;
 }
