@@ -243,7 +243,7 @@ describe('method b2: graded signals and days', () => {
   it('grades a burst by how far past a busy hour it is', () => {
     const at = (n: number) => assess(p, { ...refund(8_000), lastHourCount: n });
     expect(at(10).signals).toEqual([]);
-    expect(at(11).signals[0]).toMatchObject({ code: 'burst', weight: 42 });
+    expect(at(11).signals[0]).toMatchObject({ code: 'burst', weight: 52 });
     expect(at(400).signals[0]).toMatchObject({ code: 'burst', weight: 90 });
   });
 

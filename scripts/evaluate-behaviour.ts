@@ -245,6 +245,12 @@ for (const spec of agents) {
       }),
     );
     measure(
+      'Runaway loop (60 actions in an hour)',
+      spec.key,
+      profile,
+      trials(() => ({ ...pick(refunds), lastHourCount: 60 })),
+    );
+    measure(
       'Runaway loop (300 actions in an hour)',
       spec.key,
       profile,

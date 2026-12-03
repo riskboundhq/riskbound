@@ -333,14 +333,14 @@ export function assess(profile: Profile, action: NewAction): Assessment {
     }
   }
 
-  // A burst is over three times a busy hour (and over 10), weighted by how
-  // far over: 40 at the line, 90 at eight times past it.
-  const burstAt = Math.max(10, profile.busyHour * 3);
+  // A burst is over twice a busy hour (and over 10), weighted by how far
+  // over: 50 at the line, 60 at about 1.6 times it, 90 at about 6 times.
+  const burstAt = Math.max(10, profile.busyHour * 2);
   if (action.lastHourCount > burstAt) {
     add(
       'burst',
       `${action.lastHourCount} actions in the last hour; a busy hour is about ${profile.busyHour}.`,
-      gradedWeight(action.lastHourCount / burstAt, 40, 17),
+      gradedWeight(action.lastHourCount / burstAt, 50, 15),
     );
   }
 
