@@ -183,6 +183,11 @@ server, through the `migrate` service, which connects as the owner:
 sudo docker compose -f docker-compose.deploy.yml run --rm -T migrate node cli/scripts/list-waitlist.js
 ```
 
+To invite signups from an operator page instead of the server (ADR 0023),
+also set the secret `RISKBOUND_OPERATOR_KEY` to a random value of at least
+32 characters and deploy. The invite link opens the dashboard at
+`/invite/<token>`.
+
 ### 6. Backups
 
 As root on the server, add to the crontab (`sudo crontab -e`):

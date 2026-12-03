@@ -22,6 +22,14 @@ const schema = z
       .enum(['on', 'off'])
       .default('off')
       .transform((v) => v === 'on'),
+    // The key of the person who runs a hosted Riskbound: it reads the
+    // waitlist and makes invites (docs/adr/0023). Without it, and without
+    // WAITLIST=on, those routes are not there.
+    RISKBOUND_OPERATOR_KEY: z
+      .string()
+      .min(32)
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
     // The name of the tenant self-host mode makes. Only read on first run.
     RISKBOUND_TENANT_NAME: z.string().trim().min(1).max(200).default('Self-hosted'),
     // Who signs evidence events. See docs/adr/0007.
