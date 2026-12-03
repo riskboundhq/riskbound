@@ -374,6 +374,8 @@ export interface UnusualAction {
   tool: string;
   outcome: Outcome;
   at: string;
+  firstAt: string;
+  count: number;
   score: number;
   band: Band;
   signals: { code: string; detail: string }[];

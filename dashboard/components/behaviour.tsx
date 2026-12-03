@@ -96,7 +96,16 @@ export function Behaviour({ overview }: { overview: BehaviourOverview }) {
                     <li key={s.code}>{s.detail}</li>
                   ))}
                 </ul>
-                <span className="shrink-0 text-xs text-muted-foreground">{dateTime(u.at)}</span>
+                <span className="shrink-0 text-xs text-muted-foreground sm:text-right">
+                  {u.count > 1 ? (
+                    <>
+                      <span className="text-foreground">×{u.count}</span> · {dateTime(u.firstAt)} to{" "}
+                      {dateTime(u.at)}
+                    </>
+                  ) : (
+                    dateTime(u.at)
+                  )}
+                </span>
               </li>
             ))}
           </ul>

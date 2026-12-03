@@ -28,15 +28,27 @@ export interface BehaviourDeps {
   clock: () => Date;
 }
 
+// One unusual action, or a run of them: consecutive actions on the same
+// tool with the same signals (a loop, a repeated new value) are one entry,
+// so a single incident cannot push the others off the list.
 export interface UnusualAction {
+  // The newest decision in the run.
   decisionId: string;
   tool: string;
   outcome: string;
+  // The newest and oldest decision times in the run.
   at: string;
+  firstAt: string;
+  count: number;
+  // The highest score in the run, and its band.
   score: number;
   band: string;
+  // The newest decision's signals.
   signals: { code: string; detail: string }[];
 }
+
+const UNUSUAL_ROWS = 500;
+const UNUSUAL_ENTRIES = 20;
 
 // What the dashboard shows for one agent: what the model has learned, the
 // recent actions it found unusual, and the policy changes people's answers
@@ -163,7 +175,7 @@ export class BehaviourService {
           ),
         )
         .orderBy(desc(decisions.createdAt))
-        .limit(20),
+        .limit(UNUSUAL_ROWS),
       db
         .select({
           tool: decisions.tool,
@@ -185,18 +197,7 @@ export class BehaviourService {
     return {
       agent: agentKey,
       profile,
-      unusual: unusualRows.map((r) => {
-        const b = (r.behaviour ?? {}) as Record<string, unknown>;
-        return {
-          decisionId: r.id,
-          tool: r.tool,
-          outcome: r.outcome,
-          at: r.at.toISOString(),
-          score: Number(b.score ?? 0),
-          band: String(b.band ?? 'low'),
-          signals: (b.signals as UnusualAction['signals'] | undefined) ?? [],
-        };
-      }),
+      unusual: groupRuns(unusualRows).slice(0, UNUSUAL_ENTRIES),
       // A request that ran or failed after asking was approved first.
       suggestions: suggest(
         answered.map((r) => ({
@@ -227,4 +228,51 @@ export class BehaviourService {
       );
     return Number(row?.n ?? 0);
   }
+}
+
+// Newest first in, newest first out. Consecutive rows on the same tool with
+// the same signal codes become one entry.
+function groupRuns(
+  rows: {
+    id: string;
+    tool: string;
+    outcome: string;
+    at: Date;
+    behaviour: Record<string, unknown> | null;
+  }[],
+): UnusualAction[] {
+  const out: UnusualAction[] = [];
+  let runKey = '';
+  for (const r of rows) {
+    const b = r.behaviour ?? {};
+    const signals = (b.signals as UnusualAction['signals'] | undefined) ?? [];
+    const score = Number(b.score ?? 0);
+    const key = `${r.tool}|${signals
+      .map((s) => s.code)
+      .sort()
+      .join(',')}`;
+    const last = out[out.length - 1];
+    if (last && key === runKey) {
+      last.count += 1;
+      last.firstAt = r.at.toISOString();
+      if (score > last.score) {
+        last.score = score;
+        last.band = String(b.band ?? last.band);
+      }
+      continue;
+    }
+    runKey = key;
+    out.push({
+      decisionId: r.id,
+      tool: r.tool,
+      outcome: r.outcome,
+      at: r.at.toISOString(),
+      firstAt: r.at.toISOString(),
+      count: 1,
+      score,
+      band: String(b.band ?? 'low'),
+      signals,
+    });
+  }
+  return out;
 }

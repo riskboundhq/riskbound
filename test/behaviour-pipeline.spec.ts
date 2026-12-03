@@ -138,12 +138,12 @@ describe('behaviour overview', () => {
     const o = await t.behaviour.overview(t.tenantId, 'support-bot', t.clock());
     expect(o.profile.tools.refund!.count).toBeGreaterThanOrEqual(25);
     // Unusual, newest first: the first two large refunds were 3.7x the
-    // usual high when they came. Once a person approved them they became
-    // normal, so the eighteen after them were not unusual. Then the odd one.
-    expect(o.unusual.map((u) => u.signals.map((x) => x.code).sort())).toEqual([
-      ['amount_far_above_usual'],
-      ['amount_far_above_usual'],
-      ['amount_far_above_usual', 'new_field'],
+    // usual high when they came, one run of two. Once a person approved them
+    // they became normal, so the eighteen after them were not unusual. Then
+    // the odd one.
+    expect(o.unusual.map((u) => [u.count, u.signals.map((x) => x.code).sort()])).toEqual([
+      [2, ['amount_far_above_usual']],
+      [1, ['amount_far_above_usual', 'new_field']],
     ]);
     expect(o.suggestions).toEqual([
       expect.objectContaining({
@@ -152,6 +152,22 @@ describe('behaviour overview', () => {
         amountMinor: 11_950,
       }),
     ]);
+  });
+
+  it('keeps a loop to one entry, so it cannot hide another incident', async () => {
+    const t = await withBehaviourPolicy();
+    await teach(t, 5);
+    await t.refund(9_500, { order_id: 'ord_odd', iban: 'GB00' });
+    // 40 refunds in a minute: a burst, recorded on every one past the line.
+    for (let i = 0; i < 40; i++) await t.refund(2_000, { order_id: `loop_${i}` });
+    const o = await t.behaviour.overview(t.tenantId, 'support-bot', t.clock());
+    expect(o.unusual[0]).toMatchObject({
+      signals: [expect.objectContaining({ code: 'burst' })],
+    });
+    expect(o.unusual[0]!.count).toBeGreaterThan(1);
+    expect(o.unusual.some((u) => u.signals.some((x) => x.code === 'new_field'))).toBe(
+      true,
+    );
   });
 
   it('says so for an agent it does not know', async () => {
