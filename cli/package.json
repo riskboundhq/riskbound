@@ -3,6 +3,25 @@
   "version": "0.1.0",
   "description": "Run Riskbound on your own machine: install, start, and manage keys and policies.",
   "license": "Apache-2.0",
+  "homepage": "https://riskbound.ai",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/riskboundhq/riskbound.git",
+    "directory": "cli"
+  },
+  "bugs": {
+    "url": "https://github.com/riskboundhq/riskbound/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "ai-governance",
+    "guardrails",
+    "mcp",
+    "policy",
+    "cedar",
+    "human-in-the-loop",
+    "self-hosted"
+  ],
   "type": "module",
   "bin": {
     "riskbound": "dist/riskbound.mjs"
