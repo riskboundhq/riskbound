@@ -13,6 +13,7 @@
 !drizzle
 !scripts/create-tenant.ts
 !scripts/seed-showcase.ts
+!scripts/list-waitlist.ts
 # The policy templates, for seed-showcase in the image.
 !policies/*/*.cedar
 **/*.spec.ts

@@ -86,6 +86,8 @@ import { StandardsController } from './modules/standards/standards.controller';
 import { STANDARDS, StandardsService } from './modules/standards/standards.service';
 import { SetupController } from './modules/setup/setup.controller';
 import { SETUP, SetupService } from './modules/setup/setup.service';
+import { WaitlistController } from './modules/waitlist/waitlist.controller';
+import { WAITLIST, WaitlistService } from './modules/waitlist/waitlist.service';
 import { startTelemetry, TELEMETRY, type Telemetry } from './modules/telemetry/telemetry';
 import {
   DeterministicFailureGrouper,
@@ -112,6 +114,7 @@ const CONTROLLERS = [
   GatewayKeysController,
   KeysController,
   SetupController,
+  WaitlistController,
   WatchController,
   SlackController,
   SlackInteractionsController,
@@ -238,6 +241,12 @@ const PROVIDERS: Provider[] = [
     provide: SETUP,
     inject: [DB, ENV],
     useFactory: (db: Db, env: Env) => new SetupService(db, env.RISKBOUND_MODE),
+  },
+  {
+    provide: WAITLIST,
+    inject: [DB, CLOCK, ENV],
+    useFactory: (db: Db, clock: Clock, env: Env) =>
+      new WaitlistService(db, clock, env.WAITLIST),
   },
   {
     provide: GATEWAY_KEYS,

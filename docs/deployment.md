@@ -175,6 +175,14 @@ sudo docker compose -f docker-compose.deploy.yml run --rm -T api node cli/script
 
 When staging works, run the workflow for **production**.
 
+To take early-access signups from a website (ADR 0022), set the repository
+or environment variable `WAITLIST` to `on` and deploy. Read the list on the
+server, through the `migrate` service, which connects as the owner:
+
+```bash
+sudo docker compose -f docker-compose.deploy.yml run --rm -T migrate node cli/scripts/list-waitlist.js
+```
+
 ### 6. Backups
 
 As root on the server, add to the crontab (`sudo crontab -e`):

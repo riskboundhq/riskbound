@@ -36,6 +36,7 @@ export const BASE_TEST_ENV: Env = {
   SLACK_WEBHOOK_URL: undefined,
   APPROVAL_TTL_SECONDS: 900,
   RISKBOUND_MODE: 'multi_tenant',
+  WAITLIST: false,
   RISKBOUND_TENANT_NAME: 'Self-hosted',
   EVIDENCE_SIGNER: 'local',
   EVIDENCE_SIGNING_KEY: newSigningKey(),
