@@ -38,7 +38,10 @@ async function TopBar() {
   return (
     <>
       {tenant.killSwitch && (
-        <div role="alert" className="mt-4 border-l-2 border-primary py-1 pl-4 text-sm text-[#ef8597]">
+        <div
+          role="alert"
+          className="mt-4 border-l-2 border-primary py-1 pl-4 text-sm text-[#ef8597]"
+        >
           Kill switch is on. Every agent action is blocked
           {tenant.killSwitchReason ? `: ${tenant.killSwitchReason}` : "."}
         </div>
