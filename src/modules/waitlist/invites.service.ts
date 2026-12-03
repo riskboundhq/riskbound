@@ -189,8 +189,8 @@ export class InvitesService {
   async accept(
     token: string,
     input: AcceptInvite,
-  ): Promise<{ tenant_id: string; admin_key: string }> {
-    await this.state(token);
+  ): Promise<{ tenant_id: string; admin_key: string; email: string }> {
+    const invite = await this.state(token);
     const hash = sha256(token).toString('hex');
     const tenantId = randomUUID();
     // Claim first, so two accepts at once cannot both make a tenant.
@@ -205,7 +205,7 @@ export class InvitesService {
         tenantId,
         keyName: 'first admin key (invite)',
       });
-      return { tenant_id: made.tenantId, admin_key: made.adminKey };
+      return { tenant_id: made.tenantId, admin_key: made.adminKey, email: invite.email };
     } catch (err) {
       await this.db.execute(
         sql`select riskbound_release_invite(${hash}, ${tenantId}::uuid)`,

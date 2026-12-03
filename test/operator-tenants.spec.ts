@@ -16,6 +16,7 @@ interface Alert {
     level: number;
     tenant_id: string;
     name: string;
+    contact_email?: string;
     checked_actions: number;
     included: number;
   };
@@ -149,7 +150,8 @@ describe('the operator and tenants', () => {
     expect(bad.status).toBe(400);
   });
 
-  it('names the address an invited tenant signed up with', async () => {
+  it('names the address an invited tenant signed up with, and tells the receiver it was made', async () => {
+    const before = alerts.length;
     const invite = await asOperator('POST', '/v1/operator/invites', {
       email: 'owner@example.com',
       company: 'Invited Co',
@@ -167,6 +169,46 @@ describe('the operator and tenants', () => {
       name: 'Invited Co',
       contact_email: 'owner@example.com',
       checked_actions: 0,
+      last_active_at: null,
+      recent_actions: 0,
+      agents: 0,
     });
+
+    await settle();
+    const event = alerts.slice(before).find((a) => a.body.type === 'tenant.created');
+    expect(event).toMatchObject({
+      authorization: `Bearer ${OPERATOR_KEY}`,
+      body: {
+        tenant_id: made.body.tenant_id,
+        name: 'Invited Co',
+        contact_email: 'owner@example.com',
+      },
+    });
+    // The new organisation's key is never sent to the receiver.
+    expect(JSON.stringify(event)).not.toContain(made.body.admin_key);
+  });
+
+  it('shows what a tenant has done lately', async () => {
+    expect(await mine()).toMatchObject({ agents: 1 });
+    const t = await mine();
+    expect(t.recent_actions).toBeGreaterThanOrEqual(5);
+    expect(new Date(t.last_active_at).getTime()).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it('gives day-by-day totals, oldest first, with today last', async () => {
+    expect((await httpCall(h.baseUrl, 'GET', '/v1/operator/activity')).status).toBe(401);
+    const res = await asOperator('GET', '/v1/operator/activity');
+    expect(res.status).toBe(200);
+    const daily = res.body.daily as {
+      day: string;
+      tenants: number;
+      checked_actions: number;
+    }[];
+    expect(daily).toHaveLength(14);
+    const today = daily[daily.length - 1]!;
+    expect(today.day).toBe(new Date().toISOString().slice(0, 10));
+    expect(today.checked_actions).toBeGreaterThanOrEqual(5);
+    expect(today.tenants).toBeGreaterThanOrEqual(2);
+    expect(daily[0]!.checked_actions).toBe(0);
   });
 });

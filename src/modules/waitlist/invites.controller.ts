@@ -41,6 +41,13 @@ export class OperatorController {
     return { tenants: await this.usage.tenants() };
   }
 
+  // Day-by-day sign-ups, tenants made and checked actions (docs/adr/0026).
+  @Get('activity')
+  async activity(@Headers('authorization') authorization?: string) {
+    this.invites.requireOperator(authorization);
+    return { daily: await this.usage.daily() };
+  }
+
   @Post('tenants/:id/limit')
   @HttpCode(200)
   async setLimit(
@@ -73,7 +80,10 @@ export class OperatorController {
 // For the invited person. No key: the token in the link is the proof.
 @Controller('v1/invites')
 export class InvitesController {
-  constructor(@Inject(INVITES) private readonly invites: InvitesService) {}
+  constructor(
+    @Inject(INVITES) private readonly invites: InvitesService,
+    @Inject(USAGE) private readonly usage: UsageService,
+  ) {}
 
   @Get(':token')
   look(@Param('token') token: string) {
@@ -82,10 +92,19 @@ export class InvitesController {
 
   @Post(':token/accept')
   @HttpCode(201)
-  accept(
+  async accept(
     @Param('token') token: string,
     @Body(new ZodPipe(acceptInviteSchema)) body: AcceptInvite,
   ) {
-    return this.invites.accept(token, body);
+    const made = await this.invites.accept(token, body);
+    // Tell the operator's receiver, which can welcome the person. The admin
+    // key is never part of it.
+    this.usage.notify({
+      type: 'tenant.created',
+      tenant_id: made.tenant_id,
+      name: body.organisation,
+      contact_email: made.email,
+    });
+    return { tenant_id: made.tenant_id, admin_key: made.admin_key };
   }
 }

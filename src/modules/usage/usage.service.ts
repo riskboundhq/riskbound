@@ -57,6 +57,24 @@ export interface OperatorTenant {
   checked_actions: number;
   // The address the tenant's invite went to, when it came from one.
   contact_email: string | null;
+  // The last seven days (docs/adr/0026).
+  last_active_at: string | null;
+  recent_actions: number;
+  recent_held: number;
+  recent_blocked: number;
+  agents: number;
+}
+
+// How far back "recent" looks, and how many days the daily totals cover.
+export const RECENT_DAYS = 7;
+export const DAILY_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface DailyActivity {
+  day: string;
+  signups: number;
+  tenants: number;
+  checked_actions: number;
 }
 
 // Where usage alerts are sent, on a hosted service that wants them.
@@ -195,6 +213,30 @@ export class UsageService {
     }
   }
 
+  // Tells the same receiver that something happened which the operator
+  // wants to hear about, such as a tenant being made (docs/adr/0026). Like
+  // an alert, it is not awaited and never fails the request.
+  notify(event: Record<string, unknown> & { type: string }): void {
+    const alerts = this.alerts;
+    if (!alerts) return;
+    void alerts
+      .fetch(alerts.url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${alerts.secret}`,
+        },
+        body: JSON.stringify(event),
+        signal: AbortSignal.timeout(8000),
+      })
+      .catch((err: unknown) => {
+        console.warn(
+          `${event.type} not delivered`,
+          err instanceof Error ? err.message : err,
+        );
+      });
+  }
+
   // Every tenant with this month's usage, for the operator.
   async tenants(): Promise<OperatorTenant[]> {
     const { start } = monthOf(this.clock());
@@ -210,8 +252,24 @@ export class UsageService {
         sql`select * from riskbound_operator_tenants(${start.toISOString()}::timestamptz)`,
       ),
     );
+    const since = new Date(this.clock().getTime() - RECENT_DAYS * DAY_MS);
+    const activity = new Map(
+      rowsOf<{
+        id: string;
+        last_active_at: string | Date | null;
+        recent_actions: number;
+        recent_held: number;
+        recent_blocked: number;
+        agents: number;
+      }>(
+        await this.db.execute(
+          sql`select * from riskbound_operator_tenant_activity(${since.toISOString()}::timestamptz)`,
+        ),
+      ).map((a) => [a.id, a]),
+    );
     return rows.map((r) => {
       const limit = r.action_limit ?? this.defaultAllowance ?? null;
+      const a = activity.get(r.id);
       return {
         id: r.id,
         name: r.name,
@@ -220,8 +278,38 @@ export class UsageService {
         included: limit === null || limit === 0 ? null : limit,
         checked_actions: r.checked_actions,
         contact_email: r.contact_email,
+        last_active_at: a?.last_active_at
+          ? new Date(a.last_active_at).toISOString()
+          : null,
+        recent_actions: a?.recent_actions ?? 0,
+        recent_held: a?.recent_held ?? 0,
+        recent_blocked: a?.recent_blocked ?? 0,
+        agents: a?.agents ?? 0,
       };
     });
+  }
+
+  // Day-by-day totals across the whole service, oldest first, for the
+  // operator.
+  async daily(): Promise<DailyActivity[]> {
+    const since = new Date(this.clock().getTime() - (DAILY_DAYS - 1) * DAY_MS);
+    const rows = rowsOf<{
+      day: string | Date;
+      signups: number;
+      tenants: number;
+      checked_actions: number;
+    }>(
+      await this.db.execute(
+        sql`select * from riskbound_operator_daily(${since.toISOString().slice(0, 10)}::date)`,
+      ),
+    );
+    return rows.map((r) => ({
+      day:
+        typeof r.day === 'string' ? r.day.slice(0, 10) : r.day.toISOString().slice(0, 10),
+      signups: r.signups,
+      tenants: r.tenants,
+      checked_actions: r.checked_actions,
+    }));
   }
 
   // Sets one tenant's limit, for the operator. Takes effect on the next
