@@ -13,9 +13,8 @@ name: Release
 # GHCR makes a new package private. After the first release, set each of the
 # three packages to public once, in the package settings on GitHub.
 #
-# The SDK jobs publish to npm and PyPI once PUBLISH_SDKS is on (see the
-# jobs at the end). The CLI is still a manual npm step:
-#   cd cli && npm version <version> --no-git-tag-version && npm publish
+# The SDK and CLI jobs publish to npm and PyPI once PUBLISH_SDKS is on (see
+# the jobs at the end).
 on:
   push:
     tags: ['v*.*.*']
@@ -186,6 +185,44 @@ jobs:
       - run: npm test
       - run: npm run build
       # npm attaches provenance only for public repositories.
+      - name: Publish
+        run: |
+          if [ "${{ github.event.repository.private }}" = "true" ]; then
+            npm publish --access public --provenance=false
+          else
+            npm publish --access public --provenance
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  # The CLI on npm (riskbound), so `npx riskbound init` works without the
+  # installer. Same rules as the SDK: publish the first version by hand, then
+  # on npmjs.com add a trusted publisher for riskbound: this repository,
+  # workflow release.yml. The CLI's default image tag is its own version, so
+  # it is published only with a release that also pushed those images.
+  cli-npm:
+    if: vars.PUBLISH_SDKS == 'true'
+    needs: [images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@11
+      - run: npm ci
+      - name: Set the version from the tag
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+      - run: npm test
+      # prepack builds dist/riskbound.mjs.
       - name: Publish
         run: |
           if [ "${{ github.event.repository.private }}" = "true" ]; then
