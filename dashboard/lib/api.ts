@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { serverEnv } from "./env";
 import { readSession } from "./session";
 import type {
+  Usage,
   Agent,
   AgentInventory,
   BehaviourOverview,
@@ -163,6 +164,8 @@ export async function backendEdition(): Promise<Edition | null> {
 
 export const api = {
   tenant: () => callApi<Tenant>("/v1/tenant"),
+  // This month's checked actions. Null on a backend from before the route.
+  usage: () => callApi<Usage>("/v1/usage").catch(() => null),
   keys: () => callApi<KeyView[]>("/v1/keys"),
   createKey: (name: string, role: "agent" | "admin", actor: string) =>
     callApi<CreatedKey>("/v1/keys", { method: "POST", body: { name, role, actor } }),

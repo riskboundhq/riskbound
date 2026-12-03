@@ -79,6 +79,24 @@ describe('the operator', () => {
   });
 });
 
+describe('self-serve sign-up', () => {
+  it('does not send a second link to an address that just got one', async () => {
+    const body = { email: 'sam@example.com', company: 'Sable', cooldown_minutes: 10 };
+    expect((await asOperator('POST', '/v1/operator/invites', body)).status).toBe(201);
+    const again = await asOperator('POST', '/v1/operator/invites', body);
+    expect(again.status).toBe(429);
+    // The operator's own invite, with no cooldown, still goes through.
+    expect(
+      (
+        await asOperator('POST', '/v1/operator/invites', {
+          email: body.email,
+          company: 'Sable',
+        })
+      ).status,
+    ).toBe(201);
+  });
+});
+
 describe('an invited person', () => {
   it('sees who the invite is for, without a key', async () => {
     const token = await invite('cy@example.com', 'Cyan');

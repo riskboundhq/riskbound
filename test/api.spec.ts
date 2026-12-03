@@ -252,6 +252,15 @@ describe('the waitlist over HTTP', () => {
   });
 });
 
+describe('usage over HTTP', () => {
+  it('reports the count and no limit when the server sets no allowance', async () => {
+    const res = await http('GET', '/v1/usage', { key: adminKey });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ included: null, remaining: null });
+    expect(typeof res.body.checked_actions).toBe('number');
+  });
+});
+
 describe('key check', () => {
   it('confirms a live key with its tenant and role, and nothing else', async () => {
     const agent = await http('GET', '/v1/auth/key', { key: agentKey });

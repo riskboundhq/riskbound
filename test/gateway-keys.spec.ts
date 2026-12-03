@@ -8,6 +8,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { DomainError } from '../src/common/errors';
 import * as schema from '../src/db/schema';
 import { apiKeys, decisions, events, gatewayKeyAgents, tenants } from '../src/db/schema';
+import { rowsOf } from '../src/db/rows';
 import type { Db } from '../src/db/types';
 import { runWithTenant } from '../src/db/tenant-scope';
 import { setup } from './helpers';
@@ -445,7 +446,11 @@ describe('migration 0006', () => {
 
     const db = drizzle(new PGlite(), { schema }) as unknown as Db;
     await migrate(db as never, { migrationsFolder: partial });
-    const [tenant] = await db.insert(tenants).values({ name: 'Old' }).returning();
+    // Plain SQL: the tenants table at 0005 has none of the later columns
+    // that the current schema would name in an insert.
+    const [tenant] = rowsOf<{ id: string }>(
+      await db.execute(sql`insert into tenants (name) values ('Old') returning id`),
+    );
     for (const via of ['gateway', 'sdk', null]) {
       await db.execute(
         sql`insert into decisions (tenant_id, agent_key, tool, params, outcome, status, reasons, via)

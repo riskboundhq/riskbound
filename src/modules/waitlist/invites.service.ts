@@ -17,6 +17,10 @@ export const INVITES = Symbol('INVITES');
 export const createInviteSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
   company: z.string().trim().min(1).max(200),
+  // For self-serve sign-up: refuse when an open invite for this address was
+  // made within this many minutes, so the form cannot be used to send mail
+  // to one address over and over. The operator's own invites leave it out.
+  cooldown_minutes: z.number().int().min(1).max(1440).optional(),
 });
 export type CreateInvite = z.infer<typeof createInviteSchema>;
 
@@ -29,6 +33,20 @@ export type AcceptInvite = z.infer<typeof acceptInviteSchema>;
 // An invite is good for this long.
 export const INVITE_TTL_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+export class InviteTooSoonError extends DomainError {
+  constructor() {
+    super(
+      'too_many_requests',
+      'A link was sent to this address a moment ago. Check your inbox, or try again later.',
+      429,
+    );
+  }
+}
+
+// At most this many self-serve invites an hour, for the whole server.
+export const SELF_SERVE_HOURLY_CAP = 200;
+const HOUR_MS = 60 * 60 * 1000;
 
 export class InviteGoneError extends DomainError {
   constructor(message: string) {
@@ -60,6 +78,7 @@ const iso = (v: string | Date | null) => (v === null ? null : new Date(v).toISOS
 // WAITLIST=on and RISKBOUND_OPERATOR_KEY is set.
 export class InvitesService {
   private readonly operatorKeyHash: Buffer | null;
+  private selfServe: number[] = [];
 
   constructor(
     private readonly db: Db,
@@ -117,6 +136,19 @@ export class InvitesService {
   // kept. Inviting the same address again makes a second, separate invite.
   async create(input: CreateInvite): Promise<{ token: string; expires_at: string }> {
     this.ensureOn();
+    if (input.cooldown_minutes !== undefined) {
+      const now = this.clock().getTime();
+      this.selfServe = this.selfServe.filter((t) => now - t < HOUR_MS);
+      if (this.selfServe.length >= SELF_SERVE_HOURLY_CAP) throw new InviteTooSoonError();
+      const since = new Date(now - input.cooldown_minutes * 60 * 1000);
+      const [recent] = rowsOf<{ recent: boolean }>(
+        await this.db.execute(
+          sql`select riskbound_recent_invite(${input.email}, ${since.toISOString()}::timestamptz) as recent`,
+        ),
+      );
+      if (recent?.recent) throw new InviteTooSoonError();
+      this.selfServe.push(now);
+    }
     const token = `rbi_${randomBytes(32).toString('base64url')}`;
     const expiresAt = new Date(this.clock().getTime() + INVITE_TTL_DAYS * DAY_MS);
     await this.db.execute(

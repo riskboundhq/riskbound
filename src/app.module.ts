@@ -91,6 +91,8 @@ import {
   OperatorController,
 } from './modules/waitlist/invites.controller';
 import { INVITES, InvitesService } from './modules/waitlist/invites.service';
+import { UsageController } from './modules/usage/usage.controller';
+import { USAGE, UsageService } from './modules/usage/usage.service';
 import { WaitlistController } from './modules/waitlist/waitlist.controller';
 import { WAITLIST, WaitlistService } from './modules/waitlist/waitlist.service';
 import { startTelemetry, TELEMETRY, type Telemetry } from './modules/telemetry/telemetry';
@@ -120,6 +122,7 @@ const CONTROLLERS = [
   KeysController,
   SetupController,
   WaitlistController,
+  UsageController,
   OperatorController,
   InvitesController,
   WatchController,
@@ -248,6 +251,12 @@ const PROVIDERS: Provider[] = [
     provide: SETUP,
     inject: [DB, ENV],
     useFactory: (db: Db, env: Env) => new SetupService(db, env.RISKBOUND_MODE),
+  },
+  {
+    provide: USAGE,
+    inject: [DB, CLOCK, ENV],
+    useFactory: (db: Db, clock: Clock, env: Env) =>
+      new UsageService(db, clock, env.CLOUD_FREE_ACTIONS),
   },
   {
     provide: INVITES,

@@ -24,6 +24,10 @@ export const tenants = pgTable('tenants', {
   // Blocks every agent of the tenant at once.
   killSwitch: boolean('kill_switch').notNull().default(false),
   killSwitchReason: text('kill_switch_reason'),
+  // A monthly limit on checked actions for this tenant alone, on a hosted
+  // service that meters usage (docs/adr/0024). Null means the server's
+  // default allowance; 0 means no limit.
+  actionLimit: integer('action_limit'),
   createdAt: createdAt(),
 });
 

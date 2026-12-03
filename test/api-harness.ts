@@ -38,6 +38,7 @@ export const BASE_TEST_ENV: Env = {
   RISKBOUND_MODE: 'multi_tenant',
   WAITLIST: false,
   RISKBOUND_OPERATOR_KEY: undefined,
+  CLOUD_FREE_ACTIONS: undefined,
   RISKBOUND_TENANT_NAME: 'Self-hosted',
   EVIDENCE_SIGNER: 'local',
   EVIDENCE_SIGNING_KEY: newSigningKey(),

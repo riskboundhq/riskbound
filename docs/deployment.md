@@ -188,6 +188,12 @@ also set the secret `RISKBOUND_OPERATOR_KEY` to a random value of at least
 32 characters and deploy. The invite link opens the dashboard at
 `/invite/<token>`.
 
+To meter a hosted service (ADR 0024), set the variable `CLOUD_FREE_ACTIONS`
+to each tenant's monthly allowance of checked actions and deploy. To give
+one tenant a different limit, as the owner of the tables:
+`update tenants set action_limit = <n> where id = '<tenant id>'`, with 0 for
+no limit.
+
 ### 6. Backups
 
 As root on the server, add to the crontab (`sudo crontab -e`):

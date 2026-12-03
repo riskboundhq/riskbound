@@ -108,6 +108,8 @@ jobs:
           APPROVAL_TTL_SECONDS: ${{ vars.APPROVAL_TTL_SECONDS || '900' }}
           # The website's early-access form (docs/adr/0022). On only where set.
           WAITLIST: ${{ vars.WAITLIST || 'off' }}
+          # Optional. A hosted service's monthly allowance per tenant (docs/adr/0024).
+          CLOUD_FREE_ACTIONS: ${{ vars.CLOUD_FREE_ACTIONS }}
           # Optional. The operator's key, for the waitlist and invites (docs/adr/0023).
           RISKBOUND_OPERATOR_KEY: ${{ secrets.RISKBOUND_OPERATOR_KEY }}
         run: |
@@ -158,6 +160,7 @@ jobs:
             echo "SLACK_SIGNING_SECRET=$SLACK_SIGNING_SECRET"
             echo "APPROVAL_TTL_SECONDS=$APPROVAL_TTL_SECONDS"
             echo "WAITLIST=$WAITLIST"
+            echo "CLOUD_FREE_ACTIONS=$CLOUD_FREE_ACTIONS"
             echo "RISKBOUND_OPERATOR_KEY=$RISKBOUND_OPERATOR_KEY"
             echo "SSO_CLIENT_SECRETS='$SSO_CLIENT_SECRETS'"
             echo "SSO_REDIRECT_URIS=$SSO_REDIRECT_URIS"
