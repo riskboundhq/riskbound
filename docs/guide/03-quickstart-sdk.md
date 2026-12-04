@@ -188,27 +188,17 @@ Riskbound first, then carries out the answer:
 The SDK never decides by itself. If it cannot reach Riskbound, the action
 does not run (see page 7).
 
-The SDKs are not on npm or PyPI yet. We share the code with you, and you
-install it from that folder.
+The SDKs are on npm (`@riskbound/sdk`) and PyPI (`riskbound`).
 
 ### TypeScript
 
-Build the SDK package once, from the shared code:
-
-```bash
-cd /path/to/riskbound/sdk
-npm install
-npm run build
-npm pack
-```
-
-This makes `riskbound-sdk-0.1.0.tgz`. To try it in a new folder:
+Install the SDK in a new folder:
 
 ```bash
 mkdir riskbound-try && cd riskbound-try
 npm init -y
 npm pkg set type=module
-npm install /path/to/riskbound/sdk/riskbound-sdk-0.1.0.tgz
+npm install @riskbound/sdk
 ```
 
 Save this as `refund.ts`:
@@ -278,11 +268,11 @@ reports the action as failed and throws the same error again.
 
 ### Python
 
-Install the SDK from the shared code, into your virtual environment:
+Install the SDK into your virtual environment:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install /path/to/riskbound/sdk-python
+.venv/bin/pip install riskbound
 ```
 
 Save this as `refund.py`:

@@ -111,7 +111,7 @@ riskbound policy test refunds.cedar --tool refund --params '{"amount_minor": 400
 ```
 
 `sh install.sh` from a checkout does the same. The installer takes `--dry-run`. Without the
-installer, `npx riskbound init` works once the package is on npm. More in
+installer, `npx riskbound init` does the same from npm. More in
 `cli/README.md`. The stack is `deploy/local/docker-compose.yml`; releases are
 made by `.github/workflows/release.yml` on a version tag.
 
