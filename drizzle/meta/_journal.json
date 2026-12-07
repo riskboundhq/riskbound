@@ -141,6 +141,13 @@
       "when": 1796370000000,
       "tag": "0021_sso_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796380000000,
+      "tag": "0022_sso_saml",
+      "breakpoints": true
     }
   ]
 }

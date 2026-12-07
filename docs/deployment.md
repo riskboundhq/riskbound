@@ -143,7 +143,7 @@ Per environment (different values in each; the script sets the first four):
 | `SLACK_BOT_TOKEN` | secret | Optional. Slack buttons; set with `SLACK_SIGNING_SECRET` (ADR 0011) |
 | `SLACK_SIGNING_SECRET` | secret | Optional. From the Slack app's Basic Information page |
 | `SSO_CLIENT_SECRETS` | secret | Optional. SSO client secrets for the dashboard, one line of JSON, name to secret, no single quotes. A tenant's SSO settings name the secret (ADR 0016) |
-| `SSO_REDIRECT_URIS` | variable | Optional. The dashboard's SSO callback, `https://<dashboard>/login/sso/callback`, comma-separated. Without it SSO sign-in is refused |
+| `SSO_REDIRECT_URIS` | variable | Optional. The dashboard's SSO addresses, comma-separated: `https://<dashboard>/login/sso/callback` for OpenID Connect and `https://<dashboard>/login/sso/saml` for SAML. Without it SSO sign-in is refused |
 | `GATEWAY_ENV` | secret | Optional. `NAME=value` lines for the tool server |
 | `GATEWAY_CONFIG_JSON` | variable | Optional. Set it and the gateway starts |
 | `APPROVAL_TTL_SECONDS` | variable | Optional, default 900 |

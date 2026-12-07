@@ -28,8 +28,17 @@ const settingsSchema = z.object({
     .min(2)
     .max(60)
     .regex(/^[a-z0-9][a-z0-9-]*$/i, 'Use letters, digits and -'),
-  issuer: z.string().url().max(500),
+  // For OpenID Connect, the issuer URL. For SAML, the identity provider's
+  // entity ID, which is often but not always a URL.
+  issuer: z.string().min(1).max(500),
+  // For OpenID Connect, the client id. For SAML, this service's own
+  // entity ID, which the provider names as the audience.
   client_id: z.string().min(1).max(500),
+  protocol: z.enum(['oidc', 'saml']).default('oidc'),
+  // SAML only: where the browser is sent to sign in, and the provider's
+  // signing certificate or public key as PEM. Never a private key.
+  saml_entry_point: z.string().url().max(1000).nullable().optional(),
+  saml_idp_cert: z.string().max(20_000).nullable().optional(),
   // The name of the secret in SSO_CLIENT_SECRETS, never the secret. Leave
   // it out for a public client.
   client_secret_name: z
@@ -91,6 +100,9 @@ export class SsoController {
         roleClaim: body.role_claim,
         roleMap: body.role_map,
         defaultRole: body.default_role,
+        protocol: body.protocol,
+        samlEntryPoint: body.saml_entry_point,
+        samlIdpCert: body.saml_idp_cert,
       },
       actorOf(principal, body.actor),
     );
@@ -117,6 +129,18 @@ const startSchema = z.object({
   state: opaque,
   nonce: opaque,
   code_challenge: opaque,
+  // Where a SAML provider posts its answer, for an organisation that
+  // signs in with SAML.
+  saml_redirect_uri: z.string().url().optional(),
+});
+
+const finishSamlSchema = z.object({
+  organisation: z.string().min(1).max(60),
+  // The SAMLResponse form field, base64, as the provider posted it.
+  saml_response: z.string().min(1).max(400_000),
+  // The id of the request this browser started, from `start`.
+  request_id: z.string().min(1).max(100),
+  redirect_uri: z.string().url(),
 });
 
 const finishSchema = z.object({
@@ -142,6 +166,7 @@ export class SsoSignInController {
       state: body.state,
       nonce: body.nonce,
       codeChallenge: body.code_challenge,
+      samlRedirectUri: body.saml_redirect_uri,
     });
   }
 
@@ -154,6 +179,19 @@ export class SsoSignInController {
       codeVerifier: body.code_verifier,
       redirectUri: body.redirect_uri,
       nonce: body.nonce,
+    });
+  }
+
+  @Post('saml/finish')
+  @HttpCode(200)
+  finishSaml(
+    @Body(new ZodPipe(finishSamlSchema)) body: z.infer<typeof finishSamlSchema>,
+  ) {
+    return this.sso.finishSaml({
+      loginName: body.organisation,
+      samlResponse: body.saml_response,
+      requestId: body.request_id,
+      redirectUri: body.redirect_uri,
     });
   }
 }

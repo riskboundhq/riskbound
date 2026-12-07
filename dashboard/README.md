@@ -106,6 +106,6 @@ npm run lint && npm run format:check && npm run typecheck && npm run build
 
 ## Not built yet
 
-SAML, roles for people signed in with SSO, a diff between policy versions,
-charts, and pages for Slack and SSO settings (they are set through the API,
+A diff between policy versions, charts, and pages for Slack and SSO
+settings (they are set through the API,
 `/v1/slack` and `/v1/sso`).
