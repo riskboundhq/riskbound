@@ -28,15 +28,27 @@ const tone = (code: string) =>
 // "params.note" reads as "in note"; "text.output" as "in output".
 const place = (where: string) => where.replace(/^(params|text)\./, "");
 
-// `items` is missing when the API is older than this dashboard.
-export function Findings({ items, className }: { items?: Finding[]; className?: string }) {
+// `items` is missing when the API is older than this dashboard. `label` and
+// `note` change the wording where the findings are not about an action whose
+// text is never kept, such as a step of a run.
+export function Findings({
+  items,
+  className,
+  label = "Found in this action",
+  note = "The text itself is not kept.",
+}: {
+  items?: Finding[];
+  className?: string;
+  label?: string;
+  note?: string;
+}) {
   if (!items || items.length === 0) return null;
   return (
-    <ul aria-label="Found in this action" className={`flex flex-wrap gap-1.5 ${className ?? ""}`}>
+    <ul aria-label={label} className={`flex flex-wrap gap-1.5 ${className ?? ""}`}>
       {items.map((f) => (
         <li
           key={`${f.code}:${f.where}`}
-          title={`Content screening found this in ${f.where}. The text itself is not kept.`}
+          title={`Content screening found this in ${f.where}. ${note}`}
           className={`max-w-72 truncate rounded-md border px-2 py-0.5 text-xs ${tone(f.code)}`}
         >
           {LABELS[f.code] ?? f.code}

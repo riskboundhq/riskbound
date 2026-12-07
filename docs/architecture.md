@@ -395,7 +395,11 @@ the run name it. See ADR 0029.
 | SDK | `riskbound.run()` in `sdk/src/run.ts`, and the Python twin |
 | Dashboard | `dashboard/app/(console)/runs` |
 
-Riskbound holds no prompt or document text: for each text, a step keeps
-its name, length and SHA-256, hashed in the caller's process. A trace is a
+By default Riskbound holds no prompt or document text: for each text, a
+step keeps its name, length and SHA-256, hashed in the caller's process.
+A tenant can turn storing on. Then text the caller asks to store is kept
+in `run_step_content` for up to 30 days and deleted after, and a text
+with a secret in it is never kept (`GET`/`PUT /v1/runs/settings`,
+`GET /v1/runs/:id/content`). A trace is a
 record and never an input. The decision pipeline reads no run and no step,
 so a lost or false step cannot change an outcome.

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Put,
   HttpCode,
   Inject,
   Param,
@@ -13,7 +14,7 @@ import {
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
-import type { Principal } from '../auth/api-keys.service';
+import { actorOf, type Principal } from '../auth/api-keys.service';
 import { STEP_KINDS } from './steps';
 import { TRACES, TracesService } from './traces.service';
 
@@ -29,14 +30,17 @@ const stepSchema = z.object({
   started_at: z.coerce.date(),
   ended_at: z.coerce.date(),
   attrs: z.record(z.unknown()).default({}),
-  // A text the step read or wrote: its name, length and SHA-256. The text
-  // itself is not accepted (docs/adr/0029).
+  // A text the step read or wrote: its name, length and SHA-256, and
+  // optionally the text (docs/adr/0029).
   io: z
     .array(
       z.object({
         name: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
         chars: z.number().int().min(0).max(1_000_000_000),
         sha256: z.string().regex(/^[0-9a-f]{64}$/),
+        // The text itself, to be screened, and kept only if the tenant
+        // stores text. Up to 16,000 characters: cut a longer one short.
+        text: z.string().max(40_000).optional(),
       }),
     )
     .max(8)
@@ -52,6 +56,13 @@ const ingestSchema = z.object({
   }),
   steps: z.array(stepSchema).max(100).default([]),
   end: z.object({ status: z.enum(['ok', 'error']) }).optional(),
+  content: z.enum(['screen', 'store']).optional(),
+});
+
+const settingsSchema = z.object({
+  content_mode: z.enum(['none', 'store']),
+  content_retention_days: z.number().int().min(1).max(30).default(7),
+  actor: z.string().min(1).max(120).default('admin key'),
 });
 
 const endSchema = z.object({ status: z.enum(['ok', 'error']).default('ok') });
@@ -99,6 +110,7 @@ export class TracesController {
           io: s.io,
         })),
         end: body.end,
+        content: body.content,
       },
       principal,
     );
@@ -121,6 +133,41 @@ export class TracesController {
     @Query(new ZodPipe(listSchema)) query: z.infer<typeof listSchema>,
   ) {
     return this.traces.list(principal.tenantId, query);
+  }
+
+  // Whether this tenant keeps the text of its traces. Declared before the
+  // routes that take an id.
+  @Get('settings')
+  @Roles('admin')
+  settings(@CurrentPrincipal() principal: Principal) {
+    return this.traces.settings(principal.tenantId);
+  }
+
+  @Put('settings')
+  @Roles('admin')
+  setSettings(
+    @CurrentPrincipal() principal: Principal,
+    @Body(new ZodPipe(settingsSchema)) body: z.infer<typeof settingsSchema>,
+  ) {
+    return this.traces.setSettings(
+      principal.tenantId,
+      {
+        contentMode: body.content_mode,
+        contentRetentionDays: body.content_retention_days,
+      },
+      actorOf(principal, body.actor),
+    );
+  }
+
+  // The text kept for a run. Its own route, so listing and opening a run
+  // never carries text by accident.
+  @Get(':id/content')
+  @Roles('admin')
+  content(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.traces.content(principal.tenantId, id);
   }
 
   @Get(':id')

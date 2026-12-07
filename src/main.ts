@@ -1,11 +1,13 @@
 import 'dotenv/config';
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { DomainErrorFilter } from './common/domain-error.filter';
 import { loadEnv } from './config/env';
 import { LicenceEditionGate } from './edition/edition-gate';
+import { JSON_BODY_LIMIT } from './common/body-limit';
 import { loadEdition } from './edition/load-edition';
 
 async function bootstrap() {
@@ -19,7 +21,13 @@ async function bootstrap() {
 
   // rawBody keeps the exact request bytes, which the Slack signature check
   // needs (src/modules/slack).
-  const app = await NestFactory.create(AppModule.register(edition), { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule.register(edition),
+    { rawBody: true },
+  );
+  // Room for a batch of trace steps with their text (docs/adr/0029). Each
+  // route still limits its own fields.
+  app.useBodyParser('json', { limit: JSON_BODY_LIMIT });
   app.use(helmet());
   app.useGlobalFilters(new DomainErrorFilter());
   app.enableShutdownHooks();

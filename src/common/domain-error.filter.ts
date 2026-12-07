@@ -31,6 +31,15 @@ export class DomainErrorFilter implements ExceptionFilter {
       return;
     }
 
+    // The body parser refuses a request that is too large before any route
+    // runs. That is the caller's mistake, not ours.
+    if ((exception as { type?: string } | null)?.type === 'entity.too.large') {
+      reply
+        .status(413)
+        .json({ code: 'request_too_large', message: 'The request body is too large' });
+      return;
+    }
+
     console.error('unhandled error', exception);
     reply.status(500).json({ code: 'internal_error', message: 'Something went wrong' });
   }

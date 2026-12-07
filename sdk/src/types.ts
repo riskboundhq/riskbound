@@ -101,6 +101,14 @@ export interface RunOptions {
   name?: string;
   // An id to use for the run, as a UUID. Made up when left out.
   id?: string;
+  // What happens to the texts given to `io`.
+  // none (default): hashed here. The text never leaves your process.
+  // screen: also sent to Riskbound, which reads it for secrets, personal
+  //   data and injected wording, records what it found, and drops it.
+  // store: also kept by Riskbound for a reviewer to read, if your
+  //   organisation has turned storing on. Otherwise it is screened and
+  //   dropped. A text with a secret in it is never kept.
+  content?: 'none' | 'screen' | 'store';
 }
 
 // What a step may say about itself. Anything else is dropped by Riskbound.
@@ -120,8 +128,8 @@ export interface StepHandle {
   readonly id: string;
   set(attributes: StepAttributes): void;
   // Texts the step read or wrote, by name. Each is hashed here, in your
-  // process. Only its name, length and SHA-256 are sent. The text never
-  // leaves.
+  // process. Unless the run's `content` says otherwise, only its name,
+  // length and SHA-256 are sent, and the text never leaves.
   io(texts: Record<string, string>): void;
   // A step inside this one.
   step<T>(

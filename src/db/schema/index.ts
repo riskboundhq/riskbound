@@ -257,7 +257,8 @@ export type EventType =
   | 'api_key.revoked'
   | 'sso.settings_changed'
   | 'sso.signed_in'
-  | 'run.closed';
+  | 'run.closed'
+  | 'traces.settings_changed';
 // Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
 // signature. See docs/adr/0007.
 export type SignatureAlgorithm = 'ed25519' | 'ecdsa-p256-sha256';
@@ -361,6 +362,9 @@ export const runSteps = pgTable(
     // Only the keys in STEP_ATTRIBUTES (src/modules/traces/steps.ts).
     attrs: jsonb('attrs').$type<Record<string, string | number>>().notNull().default({}),
     io: jsonb('io').$type<StepText[]>().notNull().default([]),
+    // What content screening found in the texts this step sent, as codes
+    // and places (ADR 0027). Null when it sent no text.
+    screening: jsonb('screening').$type<Record<string, unknown>>(),
     // Who reported it, from the key, never from the body.
     source: text('source').$type<StepSource>().notNull(),
     apiKeyId: uuid('api_key_id').notNull(),
@@ -370,6 +374,50 @@ export const runSteps = pgTable(
       .defaultNow(),
   },
   (t) => [primaryKey({ name: 'run_steps_pk', columns: [t.tenantId, t.runId, t.id] })],
+);
+
+export type TraceContentMode = 'none' | 'store';
+
+// Whether a tenant keeps the text of its traces, and for how long. No row
+// means the defaults: nothing kept.
+export const traceSettings = pgTable('trace_settings', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  contentMode: text('content_mode').$type<TraceContentMode>().notNull().default('none'),
+  contentRetentionDays: integer('content_retention_days').notNull().default(7),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+});
+
+// The text of one thing a step read or wrote, kept only when the tenant has
+// turned storing on and the caller asked for it. It has an expiry and is
+// deleted after it. Never in the evidence log.
+export const runStepContent = pgTable(
+  'run_step_content',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    runId: uuid('run_id').notNull(),
+    stepId: text('step_id').notNull(),
+    name: text('name').notNull(),
+    body: text('body').notNull(),
+    // Of the whole text, which may be longer than what is kept.
+    chars: integer('chars').notNull(),
+    sha256: text('sha256').notNull(),
+    truncated: boolean('truncated').notNull().default(false),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({
+      name: 'run_step_content_pk',
+      columns: [t.tenantId, t.runId, t.stepId, t.name],
+    }),
+    index('run_step_content_expires_idx').on(t.expiresAt),
+  ],
 );
 
 // ---- Slack approvals. See docs/adr/0011.

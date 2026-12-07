@@ -446,12 +446,15 @@ export interface RunRow extends Run {
 
 export type StepKind = "model" | "retrieval" | "tool" | "guardrail" | "agent" | "other";
 
-// A text a step read or wrote. Riskbound holds its name, length and hash,
-// never the text.
+// A text a step read or wrote. Riskbound holds its name, length and hash.
+// It holds the text too only where the organisation has turned storing on
+// and the agent asked for it (`stored`).
 export interface StepText {
   name: string;
   chars: number;
   sha256: string;
+  // Missing when the API is older than this dashboard.
+  stored?: boolean;
 }
 
 export interface RunStep {
@@ -467,6 +470,9 @@ export interface RunStep {
   // tool and error_type.
   attrs: Record<string, string | number>;
   io: StepText[];
+  // What content screening found in the texts this step sent. `where` reads
+  // like "text.document". Missing when the API is older than this dashboard.
+  findings?: Finding[];
   // "sdk" is the agent's own account. "gateway" was recorded by the gateway.
   source: "sdk" | "gateway";
 }
@@ -502,4 +508,31 @@ export interface RunVerify {
   eventSeq?: number;
   digest?: { sealed: string | null; stored: string | null; recomputed: string };
   problem: string | null;
+}
+
+// GET /v1/runs/:id/content: the text still kept for a run. Empty when the
+// organisation does not store text, or when it has all been deleted.
+export interface RunText {
+  stepId: string;
+  name: string;
+  text: string;
+  chars: number;
+  // The text was cut to its first 16,000 characters before it was kept.
+  truncated: boolean;
+  expiresAt: string;
+}
+
+// GET and PUT /v1/runs/settings. "none": only names, lengths and hashes are
+// held. "store": text an agent sends is kept for `contentRetentionDays`.
+export type TraceContentMode = "none" | "store";
+
+export interface TraceSettings {
+  contentMode: TraceContentMode;
+  contentRetentionDays: number;
+}
+
+// PUT /v1/runs/settings. `deleted` counts the texts removed by turning
+// storing off.
+export interface TraceSettingsSaved extends TraceSettings {
+  deleted: number;
 }

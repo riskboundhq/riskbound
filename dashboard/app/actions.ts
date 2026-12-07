@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { ApiError, api, callWithKey } from "@/lib/api";
 import { clearSession, readSession, writeSession } from "@/lib/session";
 import { STARTER_POLICY } from "@/lib/policy-template";
-import type { Agent, KeyRole, SimulateResult, Tenant } from "@/lib/types";
+import type { Agent, KeyRole, SimulateResult, Tenant, TraceContentMode } from "@/lib/types";
 
 // Every action re-checks the session itself. Actions can be called directly
 // with a POST, so the page that shows the button proves nothing.
@@ -102,6 +102,43 @@ export async function setAgentStatus(_prev: ActionState, form: FormData): Promis
   }
   refresh();
   return {};
+}
+
+export interface TraceSettingsState {
+  error?: string;
+  // What the last save came to. `deleted` counts the texts removed by
+  // turning storing off.
+  saved?: { mode: TraceContentMode; days: number; deleted: number };
+}
+
+// Turns storing the text of traces on or off, or changes how long it is
+// kept. Turning it off deletes every kept text at once, so the form asks
+// first.
+export async function saveTraceSettings(
+  _prev: TraceSettingsState,
+  form: FormData,
+): Promise<TraceSettingsState> {
+  const by = await actor();
+  const mode = String(form.get("mode") ?? "");
+  if (mode !== "none" && mode !== "store") return { error: "Unknown setting." };
+  const days = Number(form.get("days") ?? 7);
+  if (!Number.isSafeInteger(days) || days < 1 || days > 30) {
+    return { error: "Days must be a whole number from 1 to 30." };
+  }
+  let saved;
+  try {
+    saved = await api.setTraceSettings(mode, days, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {
+    saved: {
+      mode: saved.contentMode,
+      days: saved.contentRetentionDays,
+      deleted: saved.deleted ?? 0,
+    },
+  };
 }
 
 export interface SimulateState {

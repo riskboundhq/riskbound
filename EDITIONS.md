@@ -24,7 +24,7 @@ without paying anything.
 | **The CLI** | Yes | Yes |
 | **The coding-agent hook** for Claude Code (`riskbound hook`) | Yes | Yes |
 | **Content screening.** Secrets, personal data and injected wording in what an agent sends, reported to the policy | Yes | Yes |
-| **Traces.** The steps of an agent run, tied to its decisions and sealed in the evidence log. No prompt or document text is held | Yes | Yes |
+| **Traces.** The steps of an agent run, tied to its decisions and sealed in the evidence log. No prompt or document text is held unless you turn storing on | Yes | Yes |
 | **Standards.** Mappings to AI frameworks and signed standards packs | Yes | Yes |
 | **Row-level security** in Postgres, to keep many tenants apart in one database | Yes | Yes |
 | **Hosted, multi-tenant service** | No | Yes |

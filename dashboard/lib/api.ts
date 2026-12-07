@@ -16,6 +16,7 @@ import type {
   RiskScore,
   RunDetail,
   RunRow,
+  RunText,
   RunVerify,
   SavedScore,
   ChainCheck,
@@ -29,6 +30,9 @@ import type {
   SigningKeys,
   SimulateResult,
   Tenant,
+  TraceContentMode,
+  TraceSettings,
+  TraceSettingsSaved,
   VerifyReport,
 } from "./types";
 
@@ -47,12 +51,14 @@ export class ApiError extends Error {
 // then refuses an admin key here, while machines keep using theirs.
 export const CLIENT_HEADER = { "x-riskbound-client": "dashboard" };
 
+type Method = "GET" | "POST" | "PUT";
+
 // Calls the backend with a given key, or with none for the SSO sign-in
 // steps. Never cached: every read is live.
 export async function callWithKey<T>(
   apiKey: string | null,
   path: string,
-  init: { method?: "GET" | "POST"; body?: unknown } = {},
+  init: { method?: Method; body?: unknown } = {},
 ): Promise<T> {
   const res = await fetch(`${serverEnv().apiUrl}${path}`, {
     method: init.method ?? "GET",
@@ -84,7 +90,7 @@ export async function requireSession() {
 
 // Calls the backend with the session's credential. Exported for the
 // Enterprise pages copied in from ee/dashboard (scripts/ee-overlay.mjs).
-export async function callApi<T>(path: string, init?: { method?: "GET" | "POST"; body?: unknown }) {
+export async function callApi<T>(path: string, init?: { method?: Method; body?: unknown }) {
   const session = await requireSession();
   try {
     return await callWithKey<T>(session.apiKey, path, init);
@@ -219,6 +225,16 @@ export const api = {
   run: (id: string) => callApi<RunDetail>(`/v1/runs/${encodeURIComponent(id)}`),
   // Checks a run's steps against the digest sealed in the evidence log.
   verifyRun: (id: string) => callApi<RunVerify>(`/v1/runs/${encodeURIComponent(id)}/verify`),
+  // The text still kept for a run. Empty unless the organisation stores text.
+  runContent: (id: string) => callApi<RunText[]>(`/v1/runs/${encodeURIComponent(id)}/content`),
+  // Whether this organisation keeps the text of traces, and for how long.
+  traceSettings: () => callApi<TraceSettings>("/v1/runs/settings"),
+  // Turning storing off deletes every kept text at once.
+  setTraceSettings: (mode: TraceContentMode, days: number, actor: string) =>
+    callApi<TraceSettingsSaved>("/v1/runs/settings", {
+      method: "PUT",
+      body: { content_mode: mode, content_retention_days: days, actor },
+    }),
   agents: () => callApi<Agent[]>("/v1/agents"),
   policies: () => callApi<PolicyVersion[]>("/v1/policies"),
   policy: (version: number) => callApi<PolicyDetail>(`/v1/policies/${version}`),

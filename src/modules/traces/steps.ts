@@ -73,6 +73,8 @@ export interface StoredStep {
   io: StepText[];
   source: StepSource;
   apiKeyId: string;
+  // What screening found in the texts the step sent, or null.
+  screening?: Record<string, unknown> | null;
 }
 
 export interface RunHeader {
@@ -85,6 +87,21 @@ export interface RunHeader {
 }
 
 export const RUN_DIGEST_METHOD = 'r1';
+
+// The most text kept for one thing a step read or wrote. Longer texts are
+// cut to this, and the record says so.
+export const MAX_STORED_CHARS = 16_000;
+
+// The length in characters, counting each Unicode code point once, as the
+// SDKs do.
+export function countCharacters(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    if (unit < 0xdc00 || unit > 0xdfff) n++;
+  }
+  return n;
+}
 
 // The SHA-256 that seals a closed run: its header, every step in order, and
 // the ids of the decisions made in it. Everything a step stores is in it
@@ -120,6 +137,9 @@ export function runDigest(
         io: s.io.map((t) => ({ name: t.name, chars: t.chars, sha256: t.sha256 })),
         source: s.source,
         api_key_id: s.apiKeyId,
+        // Only when the step sent text to be screened, so a run without any
+        // hashes exactly as it did before screening existed.
+        ...(s.screening ? { screening: s.screening } : {}),
       })),
       decision_ids: [...decisionIds].sort(),
     }),
