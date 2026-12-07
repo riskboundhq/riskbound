@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Generic, Literal, Optional, TypedDict, TypeVar
+from typing import Generic, Literal, NamedTuple, Optional, TypedDict, TypeVar
 
 # The wire contract is the backend's /v1/decisions routes, in
 # ../src/modules/decisions, and matches the TypeScript SDK (../sdk/src/types.ts).
@@ -48,6 +48,19 @@ class Decision(TypedDict):
     policyVersion: Optional[int]
     approval: Optional[Approval]
     createdAt: str
+
+
+class TraceLink(NamedTuple):
+    """A step of a run, for a guard call's `trace`.
+
+    It ties the decision to a step of a run that is recorded elsewhere, such
+    as by another client. `run.guard` does this for you.
+
+    refund(params, action, trace=TraceLink(run.id, step.id))
+    """
+
+    run_id: str
+    step_id: str
 
 
 T = TypeVar("T")

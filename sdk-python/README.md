@@ -97,6 +97,10 @@ With `AsyncRiskbound`, write `async with rb.run(...) as run:`,
   in the background: on a daemon thread for `Riskbound`, as a task for
   `AsyncRiskbound`. If they cannot be sent, `on_error` is called and
   nothing else changes.
+- **A decision can join a run that another client records.** Pass
+  `trace=TraceLink(run.id, step.id)` to an ordinary guard call. The decision
+  is tied to that step and no new step is recorded. `run.guard` does this
+  for you, and its own link wins.
 - **End the run before the program exits.** `end()` waits until the last
   steps are sent, and so does leaving the block. `run.flush()` sends what
   is waiting without closing the run.

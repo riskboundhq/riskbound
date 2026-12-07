@@ -177,7 +177,12 @@ function RunsTable({ rows, agentHref }: { rows: RunRow[]; agentHref: (key: strin
               </TableCell>
               <TableCell>
                 {r.closedEventSeq !== null ? (
-                  <StatusText tone="normal">Entry {r.closedEventSeq}</StatusText>
+                  <StatusText tone={r.purgedAt ? "quiet" : "normal"}>
+                    Entry {r.closedEventSeq}
+                    {r.purgedAt && ", steps deleted"}
+                  </StatusText>
+                ) : r.purgedAt ? (
+                  <StatusText tone="quiet">Steps deleted</StatusText>
                 ) : (
                   <StatusText tone="quiet">Not yet</StatusText>
                 )}

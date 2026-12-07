@@ -393,6 +393,9 @@ the run name it. See ADR 0029.
 | Read and check | `GET /v1/runs`, `/v1/runs/:id`, `/v1/runs/:id/verify` (admin) |
 | The seal | one `run.closed` event with the SHA-256 of the run (`src/modules/traces/steps.ts`) |
 | SDK | `riskbound.run()` in `sdk/src/run.ts`, and the Python twin |
+| Gateway | every tool call recorded as a step it witnessed (`gateway/src/proxy.ts`), no agent change |
+| Housekeeping | hourly: expired text deleted, runs nobody ended closed after a day, steps deleted after `TRACE_RETENTION_DAYS` |
+| Reading kept text | a `run.content_read` event, with who read it |
 | Dashboard | `dashboard/app/(console)/runs` |
 
 By default Riskbound holds no prompt or document text: for each text, a

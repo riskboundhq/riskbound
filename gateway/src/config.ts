@@ -182,6 +182,22 @@ const configSchema = z.object({
       .default(15 * 60 * 1000),
     approvalPollMs: z.number().int().positive().default(2000),
   }),
+  // Traces (docs/adr/0029). The gateway records each tool call as a step
+  // of a run: its name, timing and outcome, tied to the decision Riskbound
+  // made. One run for each session over HTTP, or for the process over
+  // stdio. Riskbound saw these calls itself, unlike steps an agent reports.
+  traces: z
+    .object({
+      enabled: z.boolean().default(true),
+      // What happens to the arguments and the result of each call.
+      // none: hashed here. The text never leaves the gateway.
+      // screen: also sent to Riskbound, which reads it for secrets,
+      //   personal data and injected wording, and drops it.
+      // store: also kept for a reviewer, if the organisation has turned
+      //   storing on.
+      content: z.enum(['none', 'screen', 'store']).default('none'),
+    })
+    .default({}),
   // The real MCP server: a command to start, or a URL to connect to.
   upstream,
   // Tools forwarded without a check, such as lookups. Keep this list short.

@@ -433,7 +433,7 @@ describe('text, when a tenant turns storing on', () => {
       agentKey(t),
     );
     expect(res.texts).toEqual({ received: 1, stored: 0, withheld: 0 });
-    expect(await service.content(t.tenantId, run.id)).toEqual([]);
+    expect(await service.content(t.tenantId, run.id, 'dana')).toEqual([]);
     expect(await t.db.select().from(runStepContent)).toEqual([]);
     const view = await service.get(t.tenantId, run.id);
     expect(view.steps[0]!.io).toMatchObject([
@@ -463,7 +463,7 @@ describe('text, when a tenant turns storing on', () => {
     );
     expect(second.texts).toEqual({ received: 1, stored: 0, withheld: 0 });
 
-    expect(await service.content(t.tenantId, run.id)).toMatchObject([
+    expect(await service.content(t.tenantId, run.id, 'dana')).toMatchObject([
       { stepId: asked.id, name: 'input', text: 'where is my refund', truncated: false },
     ]);
     const view = await service.get(t.tenantId, run.id);
@@ -556,7 +556,7 @@ describe('text, when a tenant turns storing on', () => {
     const whole = 'a'.repeat(20_000);
     const s = step(t, 1, { io: [text('document', whole, whole.slice(0, 16_000))] });
     await service.ingest(t.tenantId, { run, steps: [s], content: 'store' }, agentKey(t));
-    expect(await service.content(t.tenantId, run.id)).toMatchObject([
+    expect(await service.content(t.tenantId, run.id, 'dana')).toMatchObject([
       { name: 'document', chars: 20_000, truncated: true },
     ]);
   });
@@ -570,12 +570,12 @@ describe('text, when a tenant turns storing on', () => {
     await service.ingest(t.tenantId, { run, steps: [s], content: 'store' }, agentKey(t));
 
     t.advance(2 * 24 * 60 * 60 - 60);
-    expect(await service.content(t.tenantId, run.id)).toHaveLength(1);
+    expect(await service.content(t.tenantId, run.id, 'dana')).toHaveLength(1);
     expect(await service.purgeExpired()).toBe(0);
 
     t.advance(120);
     // Not shown, though the purge has not run yet.
-    expect(await service.content(t.tenantId, run.id)).toEqual([]);
+    expect(await service.content(t.tenantId, run.id, 'dana')).toEqual([]);
     expect((await service.get(t.tenantId, run.id)).steps[0]!.io[0]!.stored).toBe(false);
     expect(await t.db.select().from(runStepContent)).toHaveLength(1);
 
@@ -630,8 +630,144 @@ describe('text, when a tenant turns storing on', () => {
       { run, steps: [s], content: 'store' },
       agentKey(t),
     );
-    expect(await traces(other).content(other.tenantId, run.id)).toEqual([]);
+    expect(await traces(other).content(other.tenantId, run.id, 'dana')).toEqual([]);
     expect((await traces(other).settings(other.tenantId)).contentMode).toBe('none');
+  });
+});
+
+describe('reading kept text', () => {
+  it('is recorded with who read it, and a read that finds nothing is not', async () => {
+    const t = await setup();
+    const service = traces(t);
+    await service.setSettings(
+      t.tenantId,
+      { contentMode: 'store', contentRetentionDays: 7 },
+      'dana',
+    );
+    const run = newRun(t);
+    const s = step(t, 1, {
+      io: [text('input', 'where is my refund'), text('output', 'on its way')],
+    });
+    await service.ingest(t.tenantId, { run, steps: [s], content: 'store' }, agentKey(t));
+    const reads = async () =>
+      (await t.db.select().from(events))
+        .filter((e) => e.type === 'run.content_read')
+        .map((e) => e.payload);
+
+    // Opening the run, without its text, records nothing.
+    await service.get(t.tenantId, run.id);
+    expect(await reads()).toEqual([]);
+
+    await service.content(t.tenantId, run.id, 'Vic <vic@example.com>');
+    expect(await reads()).toEqual([
+      { run_id: run.id, reader: 'Vic <vic@example.com>', texts: 2 },
+    ]);
+    // The record holds who and how many, never the text.
+    expect(JSON.stringify(await reads())).not.toContain('refund');
+
+    // A run with no text kept.
+    const empty = newRun(t);
+    await service.ingest(t.tenantId, { run: empty, steps: [step(t, 1)] }, agentKey(t));
+    await service.content(t.tenantId, empty.id, 'Vic <vic@example.com>');
+    expect(await reads()).toHaveLength(1);
+    expect((await t.evidence.verify(t.tenantId)).ok).toBe(true);
+  });
+});
+
+describe('housekeeping', () => {
+  it('closes a run nobody ended, and seals what did arrive', async () => {
+    const t = await setup();
+    const service = traces(t);
+    const run = newRun(t);
+    await service.ingest(t.tenantId, { run, steps: [step(t, 1)] }, agentKey(t));
+
+    // Still fresh, and one that keeps receiving steps.
+    t.advance(23 * 3600);
+    expect(await service.closeStale()).toBe(0);
+    await service.ingest(t.tenantId, { run, steps: [step(t, 2)] }, agentKey(t));
+    t.advance(23 * 3600);
+    expect(await service.closeStale()).toBe(0);
+
+    t.advance(2 * 3600);
+    expect(await service.closeStale()).toBe(1);
+    const view = await service.get(t.tenantId, run.id);
+    expect(view.run).toMatchObject({ status: 'abandoned', steps: 2 });
+    expect(await service.verify(t.tenantId, run.id)).toMatchObject({
+      sealed: true,
+      ok: true,
+    });
+    const [closed] = (await t.db.select().from(events))
+      .filter((e) => e.type === 'run.closed')
+      .map((e) => e.payload);
+    expect(closed).toMatchObject({ run_id: run.id, status: 'abandoned', steps: 2 });
+
+    // It is closed now: late steps are refused, and it is not closed twice.
+    const late = await service.ingest(
+      t.tenantId,
+      { run, steps: [step(t, 3)] },
+      agentKey(t),
+    );
+    expect(late.rejected).toMatchObject([{ reason: 'run_closed' }]);
+    expect(await service.closeStale()).toBe(0);
+  });
+
+  it('deletes the steps of old runs, and keeps the runs and their seals', async () => {
+    const t = await setup();
+    const service = traces(t);
+    await service.setSettings(
+      t.tenantId,
+      { contentMode: 'store', contentRetentionDays: 30 },
+      'dana',
+    );
+    const old = newRun(t, 'old');
+    await service.ingest(
+      t.tenantId,
+      {
+        run: old,
+        steps: [step(t, 1, { io: [text('input', 'where is my refund')] })],
+        end: { status: 'ok' },
+        content: 'store',
+      },
+      agentKey(t),
+    );
+    const sealed = (await service.get(t.tenantId, old.id)).run!.digest;
+
+    t.advance(10 * 24 * 3600);
+    const recent = newRun(t, 'recent');
+    await service.ingest(
+      t.tenantId,
+      { run: recent, steps: [step(t, 1)], end: { status: 'ok' } },
+      agentKey(t),
+    );
+    const open = newRun(t, 'open');
+    await service.ingest(t.tenantId, { run: open, steps: [step(t, 1)] }, agentKey(t));
+
+    // Kept for ever when the setting is 0.
+    expect(await service.purgeSteps(0)).toBe(0);
+    // Seven days: only the run closed ten days ago goes.
+    expect(await service.purgeSteps(7)).toBe(1);
+
+    const view = await service.get(t.tenantId, old.id);
+    expect(view.steps).toEqual([]);
+    expect(view.run).toMatchObject({ status: 'ok', digest: sealed });
+    expect(view.run!.purgedAt).toBeTruthy();
+    expect(await t.db.select().from(runStepContent)).toEqual([]);
+    expect(await service.verify(t.tenantId, old.id)).toMatchObject({
+      sealed: true,
+      purged: true,
+      ok: false,
+    });
+    // The seal is still in the evidence log, which still verifies.
+    const seals = (await t.db.select().from(events))
+      .filter((e) => e.type === 'run.closed')
+      .map((e) => e.payload.digest);
+    expect(seals).toContain(sealed);
+    expect((await t.evidence.verify(t.tenantId)).ok).toBe(true);
+
+    // The others are untouched, and nothing is purged twice.
+    expect((await service.get(t.tenantId, recent.id)).steps).toHaveLength(1);
+    expect((await service.get(t.tenantId, open.id)).steps).toHaveLength(1);
+    expect(await service.purgeSteps(7)).toBe(0);
   });
 });
 

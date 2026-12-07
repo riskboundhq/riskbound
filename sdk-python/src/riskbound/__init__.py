@@ -17,6 +17,7 @@ from ._types import (
     GuardResult,
     Outcome,
     ReportResultMode,
+    TraceLink,
 )
 
 __all__ = [
@@ -42,6 +43,7 @@ __all__ = [
     "RunStatus",
     "Step",
     "StepKind",
+    "TraceLink",
     "Transport",
     "TransportError",
     "urllib_transport",

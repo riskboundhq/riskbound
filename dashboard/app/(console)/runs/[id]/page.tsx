@@ -7,7 +7,7 @@ import { OutcomeBadge, RunStatusBadge, StatusBadge } from "@/components/badges";
 import { Findings } from "@/components/findings";
 import { Empty, Loading, PageHeader, SectionTitle } from "@/components/page-header";
 import { ApiError, api } from "@/lib/api";
-import { dateTime, day, duration, money } from "@/lib/format";
+import { dateTime, day, dayWithYear, duration, money } from "@/lib/format";
 import type { Run, RunDecision, RunStep, RunText, RunVerify, StepKind } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Run" };
@@ -62,9 +62,13 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
   const { run, steps, decisions } = detail;
   // There is nothing to check when the steps never arrived.
   // The seal check and the kept text are asked for together. Either can fail
-  // and the run is still shown.
+  // and the run is still shown. A run whose steps were deleted has no text
+  // left to ask for.
   const [verify, kept] = run
-    ? await Promise.all([api.verifyRun(id).catch(() => null), keptText(id)])
+    ? await Promise.all([
+        api.verifyRun(id).catch(() => null),
+        run.purgedAt ? new Map<string, RunText>() : keptText(id),
+      ])
     : [null, null];
 
   const back = (
@@ -96,6 +100,13 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
   const stepIds = new Set(steps.map((s) => s.id));
   const loose = decisions.filter((d) => d.stepId === null || !stepIds.has(d.stepId));
   const textFailed = kept === null && steps.some((s) => (s.io ?? []).some((t) => t.stored));
+  // The steps were deleted after the retention period. An older backend does
+  // not say so on the run, so the seal check's answer counts too.
+  const purged = Boolean(run.purgedAt) || verify?.purged === true;
+  // Whether any kept text is on the page. Reading it was recorded.
+  const textShown =
+    kept !== null &&
+    steps.some((s) => (s.io ?? []).some((t) => t.stored && kept.has(textKey(s.id, t.name))));
 
   return (
     <>
@@ -116,7 +127,7 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
           </Link>
         </Fact>
         <Fact label="Started">{dateTime(run.startedAt)}</Fact>
-        <Fact label="Duration">
+        <Fact label={run.status === "abandoned" ? "Closed after" : "Duration"}>
           {run.endedAt ? duration(ms(run.startedAt, run.endedAt)) : "Still open"}
         </Fact>
         <Fact label="Status">
@@ -124,30 +135,50 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
         </Fact>
       </dl>
 
+      {run.status === "abandoned" && (
+        <p className="text-sm text-muted-foreground">
+          The agent never ended this run, so Riskbound closed it after a day with no new steps. What
+          did arrive is sealed.
+        </p>
+      )}
+
       <Integrity run={run} verify={verify} />
 
       <section>
         <SectionTitle
           aside={
             <span className="text-xs text-muted-foreground">
-              {steps.length} step{steps.length === 1 ? "" : "s"}
+              {purged ? "Deleted" : `${steps.length} step${steps.length === 1 ? "" : "s"}`}
             </span>
           }
         >
           Steps
         </SectionTitle>
-        <p className="mb-3 text-sm text-muted-foreground">
-          In the order they ran. For each text a step read or wrote, Riskbound holds its name, its
-          length and its SHA-256 hash. It holds the text itself only where this organisation has
-          turned storing on.
-        </p>
+        {!purged && (
+          <p className="mb-3 text-sm text-muted-foreground">
+            In the order they ran. For each text a step read or wrote, Riskbound holds its name, its
+            length and its SHA-256 hash. It holds the text itself only where this organisation has
+            turned storing on.
+          </p>
+        )}
+        {textShown && (
+          <p className="mb-3 text-sm text-muted-foreground">
+            Opening this text is recorded in the evidence log, with your name.
+          </p>
+        )}
         {textFailed && (
           <p role="alert" className="mb-3 text-sm text-destructive">
             The text kept for this run could not be loaded just now. Reload the page to try again.
           </p>
         )}
-        {rows.length === 0 ? (
-          <Empty>No steps reported for this run yet.</Empty>
+        {purged && rows.length === 0 ? (
+          <Empty>The steps of this run are no longer kept.</Empty>
+        ) : rows.length === 0 ? (
+          <Empty>
+            {run.status === "open"
+              ? "No steps reported for this run yet."
+              : "No steps were reported for this run."}
+          </Empty>
         ) : (
           <ol className="divide-y divide-border rounded-xl border border-border">
             {rows.map(({ step, depth }) => (
@@ -166,9 +197,11 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
 
       {loose.length > 0 && (
         <section>
-          <SectionTitle>Decisions with no step</SectionTitle>
+          <SectionTitle>{purged ? "Decisions" : "Decisions with no step"}</SectionTitle>
           <p className="mb-3 text-sm text-muted-foreground">
-            Made during this run, but not tied to one of the steps above.
+            {purged
+              ? "Made during this run. Decisions are kept after the steps are deleted."
+              : "Made during this run, but not tied to one of the steps above."}
           </p>
           <DecisionList decisions={loose} />
         </section>
@@ -268,6 +301,29 @@ function Integrity({ run, verify }: { run: Run; verify: RunVerify | null }) {
     );
   }
   const entry = verify.eventSeq ?? run.closedEventSeq;
+  // The steps were deleted on schedule. Nothing is left to compare with the
+  // seal, which is not the same as a seal that does not match.
+  if (verify.purged) {
+    const sealed = verify.digest?.sealed ?? run.digest;
+    return (
+      <section className="rounded-md border border-border p-5">
+        <p className="text-lg">
+          {run.purgedAt
+            ? `The steps of this run were deleted on ${dayWithYear(run.purgedAt)}, after the retention period.`
+            : "The steps of this run were deleted after the retention period."}
+        </p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          The run was sealed in evidence entry {entry}. The seal remains in the evidence log.
+        </p>
+        {sealed && (
+          <dl className="mt-3 space-y-1 font-mono text-xs break-all text-muted-foreground">
+            <Digest label="Digest" value={sealed} />
+          </dl>
+        )}
+        <EvidenceLink />
+      </section>
+    );
+  }
   return (
     <section
       className={cn(
@@ -300,12 +356,18 @@ function Integrity({ run, verify }: { run: Run; verify: RunVerify | null }) {
           )}
         </dl>
       )}
-      <p className="mt-3 text-xs text-muted-foreground">
-        <Link href="/evidence" className="underline-offset-4 hover:text-foreground hover:underline">
-          Check the whole evidence log →
-        </Link>
-      </p>
+      <EvidenceLink />
     </section>
+  );
+}
+
+function EvidenceLink() {
+  return (
+    <p className="mt-3 text-xs text-muted-foreground">
+      <Link href="/evidence" className="underline-offset-4 hover:text-foreground hover:underline">
+        Check the whole evidence log →
+      </Link>
+    </p>
   );
 }
 
@@ -397,9 +459,21 @@ function StepRow({
           note="This shows the kind and the place, not the words that matched."
         />
 
-        <p className="mt-1.5 text-xs text-muted-foreground/70">
-          {step.source === "gateway" ? "Recorded by the gateway" : "Reported by the agent"}
-        </p>
+        {step.source === "gateway" ? (
+          <p
+            className="mt-1.5 text-xs text-muted-foreground"
+            title="The gateway saw this call itself as it passed through. The agent did not report it."
+          >
+            Recorded by the gateway
+          </p>
+        ) : (
+          <p
+            className="mt-1.5 text-xs text-muted-foreground/70"
+            title="This is the agent's own account of the step, sent through the SDK."
+          >
+            Reported by the agent
+          </p>
+        )}
 
         {decisions.map((d) => (
           <DecisionCard key={d.id} decision={d} className="mt-2" />

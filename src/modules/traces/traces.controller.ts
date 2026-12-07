@@ -167,7 +167,11 @@ export class TracesController {
     @CurrentPrincipal() principal: Principal,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.traces.content(principal.tenantId, id);
+    return this.traces.content(
+      principal.tenantId,
+      id,
+      actorOf(principal, `admin key ${principal.keyId}`),
+    );
   }
 
   @Get(':id')

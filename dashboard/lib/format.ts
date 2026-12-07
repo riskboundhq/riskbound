@@ -26,6 +26,15 @@ export function day(iso: string): string {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(iso));
 }
 
+// A day with its year, for a date that may be long past, such as "14 Dec 2026".
+export function dayWithYear(iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(iso));
+}
+
 // A length of time in milliseconds, at the size a person reads: 840 ms,
 // 2.4 s, 3m 05s, 1h 12m.
 export function duration(ms: number): string {

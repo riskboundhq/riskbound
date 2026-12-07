@@ -5,6 +5,12 @@
     "types": ["vitest/globals", "node"],
     "incremental": false
   },
-  "include": ["./**/*.ts", "../src/**/*.ts", "../ee/src/**/*.ts", "../ee/test/**/*.ts", "../ee/scripts/**/*.ts"],
+  "include": [
+    "./**/*.ts",
+    "../src/**/*.ts",
+    "../ee/src/**/*.ts",
+    "../ee/test/**/*.ts",
+    "../ee/scripts/**/*.ts"
+  ],
   "exclude": ["../node_modules", "../dist"]
 }

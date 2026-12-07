@@ -151,7 +151,7 @@ export function createRiskbound(options: RiskboundOptions): Riskbound {
       action: () => Promise<T> | T,
       callOptions: CallOptions<D> = {},
     ): Promise<GuardResult<T, D>> {
-      const linked = link?.();
+      const linked = link?.() ?? callOptions.trace;
       let decision: Decision;
       try {
         decision = await call<Decision>('POST', '/v1/decisions', {

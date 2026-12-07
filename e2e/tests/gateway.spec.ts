@@ -147,6 +147,38 @@ test('8c. an allowed refund reaches the tool', async () => {
   expect(await toolCalls()).toContainEqual({ order_id: order, amount_cents: 4000, currency: 'USD' });
 });
 
+test('8c2. the gateway recorded those calls itself, with no change to the agent', async () => {
+  test.skip(!(await hasRoute(admin, '/v1/runs')), 'this server has no traces');
+  type RunRow = { id: string; agent: string; steps: number };
+  type RunView = {
+    steps: Array<{ id: string; kind: string; name: string; source: string; io: Array<{ name: string }> }>;
+    decisions: Array<{ tool: string; stepId: string | null; outcome: string }>;
+  };
+  // The gateway sends steps a moment after each call.
+  const view = await waitFor('the gateway run with its steps', async () => {
+    const runs: RunRow[] = await admin.get('/v1/runs?limit=20');
+    for (const run of runs.filter((r) => r.agent === t.agent && r.steps >= 2)) {
+      const detail: RunView = await admin.get(`/v1/runs/${run.id}`);
+      if (detail.steps.some((s) => s.name === 'refund_payment')) return detail;
+    }
+    return undefined;
+  });
+
+  // Riskbound saw these calls happen. The agent did not report them.
+  expect(view.steps.every((s) => s.source === 'gateway')).toBe(true);
+  expect(view.steps.map((s) => s.name)).toEqual(
+    expect.arrayContaining(['list_orders', 'refund_payment']),
+  );
+  // The checked call is tied to its decision. The lookup has none.
+  const refundStep = view.steps.find((s) => s.name === 'refund_payment')!;
+  expect(view.decisions).toContainEqual(
+    expect.objectContaining({ tool: 'refund', stepId: refundStep.id, outcome: 'allow' }),
+  );
+  expect(refundStep.io.map((i) => i.name)).toEqual(['arguments', 'result']);
+  // Hashes only: nothing the tool was sent is in the record.
+  expect(JSON.stringify(view.steps)).not.toContain(`gw_${t.runId}`);
+});
+
 test('8d. a refund over the hard cap is blocked and never reaches the tool', async () => {
   const order = `gw_${t.runId}_900`;
   const result = await refund(order, 90000);

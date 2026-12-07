@@ -16,6 +16,7 @@ from riskbound import (
     Riskbound,
     RiskboundBlockedError,
     RunEnd,
+    TraceLink,
 )
 
 from .fake_server import FakeRiskbound, Reply, Server, decision, steps_accepted
@@ -175,6 +176,35 @@ def test_an_ordinary_guard_sends_no_run(server: Server, fake: FakeRiskbound) -> 
     assert "run_id" not in ask.body
     assert "step_id" not in ask.body
     assert step_calls(fake) == []
+
+
+def test_ties_a_decision_to_a_step_recorded_by_another_client(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    run = client(server).run(agent="support-bot")
+    with run.step("tool", "refund") as s:
+        # A second client, as the gateway makes for each call.
+        refund = client(server).guard("refund", agent="support-bot")
+        result = refund({}, lambda: 1, trace=TraceLink(run_id=run.id, step_id=s.id))
+    run.end()
+    assert result == GuardResult(True, "allow", "dec_1", 1)
+
+    [ask] = fake.of("POST", "/v1/decisions")
+    [step] = steps_sent(fake)
+    assert ask.body["run_id"] == run.id
+    assert ask.body["step_id"] == step["id"] == s.id
+
+
+def test_a_run_guard_keeps_its_own_link_when_given_a_trace(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    with client(server).run(agent="support-bot") as run:
+        run.guard("refund")({}, lambda: 1, trace=TraceLink("other-run", "other-step"))
+
+    [ask] = fake.of("POST", "/v1/decisions")
+    [step] = steps_sent(fake)
+    assert ask.body["run_id"] == run.id
+    assert ask.body["step_id"] == step["id"]
 
 
 def test_a_send_failure_goes_to_on_error_and_changes_nothing_else(
@@ -417,6 +447,24 @@ def test_async_ordinary_guard_sends_no_run(server: Server, fake: FakeRiskbound) 
     [ask] = fake.of("POST", "/v1/decisions")
     assert "run_id" not in ask.body
     assert "step_id" not in ask.body
+
+
+def test_async_ties_a_decision_to_a_step_recorded_by_another_client(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    async def main() -> tuple[str, str]:
+        run = async_client(server).run(agent="support-bot")
+        async with run.step("tool", "refund") as s:
+            refund = async_client(server).guard("refund", agent="support-bot")
+            await refund({}, lambda: 1, trace=TraceLink(run.id, s.id))
+        await run.end()
+        return run.id, s.id
+
+    run_id, step_id = asyncio.run(main())
+    [ask] = fake.of("POST", "/v1/decisions")
+    [step] = steps_sent(fake)
+    assert ask.body["run_id"] == run_id
+    assert ask.body["step_id"] == step["id"] == step_id
 
 
 def test_async_send_failure_goes_to_on_error(server: Server, fake: FakeRiskbound) -> None:

@@ -1122,6 +1122,14 @@ describe('traces over HTTP', () => {
     expect(view.steps[0].io[0]).toMatchObject({ name: 'output', stored: true });
     expect(JSON.stringify(view)).not.toContain(draft);
 
+    // Reading the text left a record of who read it, and none of the text.
+    const reads = (await db.select().from(events))
+      .filter((e) => e.type === 'run.content_read')
+      .map((e) => e.payload);
+    expect(reads).toMatchObject([{ run_id: after, texts: 1 }]);
+    expect(String(reads[0]!.reader)).toMatch(/^admin key /);
+    expect(JSON.stringify(reads)).not.toContain(draft);
+
     const off = await http('PUT', '/v1/runs/settings', {
       key: adminKey,
       body: { content_mode: 'none', actor: 'dana' },

@@ -142,12 +142,12 @@ Both SDKs keep no runtime dependencies.
   at 120 characters. Do not put customer data in them.
 - **Steps are ordered by the caller's clock** and counter. The server
   records when it received each one.
-- **A run that is never ended stays unsealed.** Nothing closes it for you
-  yet.
-- **Steps are not purged yet.** Stored text has an expiry and is deleted.
-  The steps themselves are kept until a retention setting is built.
-- **The gateway and the coding-agent hook do not record steps yet.** Traces
-  come from the SDKs.
+- ~~A run that is never ended stays unsealed.~~ It is closed after a day.
+  See the second addendum.
+- ~~Steps are not purged yet.~~ They are deleted after a retention
+  period. See the second addendum.
+- **The coding-agent hook does not record steps yet.** The gateway does
+  since the second addendum.
 - **No OpenTelemetry bridge yet.** The API is small and its own.
 - **It does not sit in front of the model**, replay a run or score quality.
 
@@ -205,8 +205,8 @@ expires.
 
 ### What this does not do
 
-- **Reading stored text is not recorded.** Who opened which run is not in
-  the evidence log yet.
+- ~~Reading stored text is not recorded.~~ It is, since the second
+  addendum.
 - **Screening finds known forms only** (ADR 0027). A secret with no
   telling shape will be kept.
 - **No masking.** A text is kept whole or not at all.
@@ -217,3 +217,71 @@ expires.
   store in the customer's own bucket is for Enterprise, later.
 - **Requests are limited to 1 MB**, so the SDK sends text in several
   requests when there is a lot of it.
+
+## Addendum, 2026-12-07 (second): the gateway records, and the loose ends
+
+### Steps Riskbound witnessed
+
+A step from the SDK is the agent's own account. The gateway is in the path
+of every tool call, so it can record the call itself: Riskbound saw it
+happen. It now does, with no change to agent code.
+
+- Each `tools/call` is a `tool` step: the tool's name, the timing, whether
+  it failed, and the SHA-256 and length of the arguments and the result.
+- A checked call's decision names its step, so the run shows what
+  Riskbound decided for it. A read-only call is recorded too, though
+  Riskbound is not asked about it.
+- One run for each session over HTTP, or for the process over stdio. A
+  long session starts a new run every 1,500 steps.
+- Steps are sent about two seconds after a call, and when the session
+  ends.
+- `traces.content` in `gateway.json` is `none` by default: hashes only,
+  and the text never leaves the gateway. `screen` also sends the arguments
+  and results to be screened, which is where text injected through a tool
+  arrives. `store` also keeps them, if the tenant stores text.
+- `traces.enabled` is on by default. Against a Riskbound from before
+  traces, the gateway says once that traces are off, and stops trying.
+
+**The record is best effort and the check is not.** Every use of the trace
+in the gateway is written so that failing to record cannot change, delay
+or stop a call. A tool call still goes through the same check, and fails
+closed, exactly as before.
+
+A step is marked `gateway` from the key that wrote it, never from the
+request. So a `gateway` step means a gateway key wrote it. What it proves
+is that the call passed through the gateway, not what the tool then did.
+
+### A run nobody ended
+
+An open run that has had no step for a day is closed by Riskbound as
+`abandoned`, and sealed like any other. What did arrive is fixed in the
+evidence log. Steps sent to it after that are refused.
+
+### Steps are deleted, seals are kept
+
+The steps of a run closed more than `TRACE_RETENTION_DAYS` ago (90 by
+default, 0 to keep them for ever) are deleted, with any text kept for
+them. The run stays, marked with when its steps went, and so does its
+`run.closed` event. Checking such a run says the steps are gone and the
+seal remains. Someone who kept an export can still check it against the
+seal.
+
+Both jobs run hourly, with the purge of expired text. They work across
+tenants through two functions that return ids or a count and nothing
+else, and each run is then closed inside its own tenant.
+
+### Reading kept text is recorded
+
+`GET /v1/runs/:id/content` appends a `run.content_read` event when it
+returns any text: the run, how many texts, and who read them (the
+signed-in person, or the admin key). The event holds no text. A read that
+finds nothing records nothing, and opening a run without its text records
+nothing.
+
+### What this does not do
+
+- **Steps are not sealed until the run ends.** A gateway that is killed
+  loses the steps it had not sent yet, at most about two seconds' worth.
+- **Reads through the database, not the API, are not recorded.**
+- **Retention is one setting for the server**, not one for each tenant.
+

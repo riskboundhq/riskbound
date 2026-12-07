@@ -485,10 +485,14 @@ export class AppModule
     this.sealing?.start();
     // Stored trace text is deleted once it is past its expiry (ADR 0029).
     // A read never shows expired text, so a late purge exposes nothing.
+    // Runs nobody ended are closed after a day, and the steps of old runs
+    // are deleted after TRACE_RETENTION_DAYS. Their seals stay.
     this.purgeTimer = setInterval(() => {
       this.traces
         .purgeExpired()
-        .catch((err) => console.error('trace text purge failed', err));
+        .then(() => this.traces.closeStale())
+        .then(() => this.traces.purgeSteps(this.env.TRACE_RETENTION_DAYS))
+        .catch((err) => console.error('trace housekeeping failed', err));
     }, TRACE_PURGE_EVERY_MS);
     this.purgeTimer.unref();
   }
