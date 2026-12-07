@@ -2,7 +2,14 @@
 
 An MCP server that wraps your agent's real MCP tool server and asks Riskbound
 before every tool call. The agent's code does not change: its MCP
-configuration starts the gateway instead of the tool server.
+configuration points at the gateway instead of the tool server.
+
+Each side speaks stdio or MCP Streamable HTTP, in any mix:
+
+| Side | stdio | Streamable HTTP |
+|---|---|---|
+| Agent to gateway | The agent starts the gateway (the default) | The gateway listens on a port (`listen`) |
+| Gateway to tool server | The gateway starts the tool server (`upstream.command`) | The gateway connects to a URL (`upstream.url`) |
 
 ```
  agent  --MCP-->  gateway  --MCP-->  real tool server
@@ -23,7 +30,8 @@ Lists, resources and prompts pass straight through. The design is in
 
 Move the tool server's credentials out of the agent's environment and into
 the gateway's. The gateway passes them to the tool server through
-`upstream.env`. If the agent can still reach the tool with its own copy of the
+`upstream.env`, or through `upstream.headers` for a tool server at a URL. If
+the agent can still reach the tool with its own copy of the
 key, the gateway is a suggestion, not a control.
 
 ## The gateway's own key
@@ -72,7 +80,7 @@ config, or if Riskbound cannot say.
 | `riskbound.baseUrl` | The Riskbound backend |
 | `riskbound.apiKeyEnv` | Environment variable holding the gateway key, in both modes. Default `RISKBOUND_API_KEY`. Never put the key in the file |
 | `riskbound.failMode` | `closed` (default): if Riskbound cannot be reached, the tool is not called |
-| `upstream` | How to start the real tool server. `${NAME}` in `env` is read from the gateway's environment |
+| `upstream` | The real tool server. Either `command` (with `args`, `env`, `cwd`) to start it, where `${NAME}` in `env` is read from the gateway's environment, or `url` (with `headers`) to connect to it. See below |
 | `readOnlyTools` | Tools forwarded without a check. Keep it to lookups |
 | `allowedTools` | Optional. The only tools the agent sees and may call. Read-only tools must be listed too. Any other tool is refused by the gateway, without asking Riskbound or calling the tool |
 | `listen` | Optional. Serve MCP over HTTP instead of stdio. See below |
@@ -90,6 +98,59 @@ Then point the agent at the gateway, for example in an MCP client config:
   "env": { "RISKBOUND_API_KEY": "rb_gateway_..." }
 }
 ```
+
+## Front a remote tool server over HTTP
+
+Give `upstream` a `url` in place of a `command`, and the gateway connects to
+the tool server over MCP Streamable HTTP. Everything else is the same: every
+tool call is checked first, and only a call that was allowed is sent on.
+
+```json
+{
+  "agent": "support-bot",
+  "riskbound": { "baseUrl": "http://localhost:8200" },
+  "upstream": {
+    "url": "https://tools.example.com/mcp",
+    "headers": { "Authorization": "Bearer ${PAYMENTS_MCP_TOKEN}" }
+  },
+  "readOnlyTools": ["list_orders"]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `upstream.url` | The tool server's MCP endpoint. It must be `https`. Plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`. A user name or password in the URL is refused |
+| `upstream.headers` | Optional. Sent on every request to the tool server. Every value must take its secret from the gateway's environment as `${NAME}`. A value written into the file is refused |
+
+The rules:
+
+- **Credentials come from the environment.** `PAYMENTS_MCP_TOKEN` above is
+  read when the gateway starts. If it is missing or empty, the gateway does
+  not start. The value is never logged and never sent to the agent.
+- **The agent must not hold that credential.** If the agent can reach
+  `tools.example.com` with its own copy of the token, it can go around the
+  gateway. Where you can, also limit the tool server to the gateway's
+  network address.
+- **No start without the tool server.** The gateway opens its MCP session
+  when it starts. If the URL does not answer, or refuses the credential, the
+  gateway exits.
+- **A tool server that goes away fails the call.** The agent gets an error
+  and nothing is sent on. The gateway does not retry a tool call, so a call
+  is never run twice. If the connection breaks after the call was sent, the
+  agent gets an error and the tool may or may not have run, as with any
+  network call. The decision is reported as failed.
+- **A lost session stops the gateway.** If the tool server restarts and no
+  longer knows the gateway's session, the gateway logs it and stops, as it
+  does when a tool server it started exits. Run it under something that
+  starts it again (Docker's `restart`, systemd).
+- **Redirects stay on the same origin.** A redirect to another host is not
+  followed, so the headers never reach a host the config did not name.
+- **The log shows the URL without its query string.** Put secrets in
+  headers, not in the URL.
+
+`command` and `url` cannot be mixed, and neither can `env` with `url` or
+`headers` with `command`. OAuth sign-in to the tool server is not built: use
+a token in a header.
 
 ## Serve remote agents over HTTP
 
@@ -126,6 +187,9 @@ calling. Decisions are made with the gateway's own key. The gateway:
 - refuses an agent key from another tenant than the gateway key (401), and
   an agent the gateway key is not bound to (503);
 - uses the entry's `allowedTools` if it has one, else the top-level one.
+
+`upstream` can be a `command` or a `url` here too. With a `url`, the agent's
+key stops at the gateway and the tool server sees only `upstream.headers`.
 
 The gateway never stores keys, only their hashes. Print the hash of a key:
 
@@ -214,8 +278,10 @@ not production numbers.
 
 ## Not built yet
 
-Dry runs (MCP has no standard way to ask a tool for one), and policy checks inside the
-gateway without a round trip.
+Dry runs (MCP has no standard way to ask a tool for one), policy checks
+inside the gateway without a round trip, OAuth sign-in to a tool server at a
+URL, more than one tool server behind one gateway, and the older HTTP+SSE
+MCP transport.
 
 ## Develop
 

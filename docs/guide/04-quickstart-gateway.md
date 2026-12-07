@@ -10,8 +10,9 @@ MCP configuration.
                      +--> Riskbound: allow, ask a human, or block
 ```
 
-The gateway is an MCP server that starts your real tool server and stands
-in front of it. Before each tool call, it asks Riskbound:
+The gateway is an MCP server that stands in front of your real tool server.
+It starts the tool server itself, or connects to it at a URL. Before each
+tool call, it asks Riskbound:
 
 | Answer | What the agent sees |
 |---|---|
@@ -79,7 +80,7 @@ Set `baseUrl` to your Riskbound URL. What each part does:
 | `agent` | The registered agent the gateway asks for |
 | `riskbound.baseUrl` | Your Riskbound URL. The agent key is read from the `RISKBOUND_API_KEY` environment variable, never from this file |
 | `riskbound.approvalTimeoutMs` | How long a call waits for a person. Default 15 minutes |
-| `upstream` | How to start your real tool server. `${NAME}` is read from the gateway's own environment |
+| `upstream` | How to start your real tool server. `${NAME}` is read from the gateway's own environment. For a tool server you reach at a URL, see [Remote tool servers](#remote-tool-servers-an-upstream-over-http) |
 | `readOnlyTools` | Tools passed through with no check, and not sent to Riskbound. Keep this to lookups |
 | `allowedTools` | Optional. The only tools the agent can see and call. List read-only tools here too. The gateway refuses any other tool without calling it |
 | `tools` | Optional. Renames a tool for policy and copies arguments to the param names your policy uses |
@@ -267,11 +268,55 @@ Put TLS in front of the gateway before it listens on anything other than
 `127.0.0.1`. The full list of options is in the
 [gateway README](../../gateway/README.md).
 
+## Remote tool servers: an upstream over HTTP
+
+Many tool servers are not programs you start. They are services you reach
+at a URL over MCP Streamable HTTP. Put the gateway in front of one by
+giving `upstream` a `url` in place of a `command`:
+
+```json
+{
+  "agent": "support-bot",
+  "riskbound": { "baseUrl": "http://localhost:8200" },
+  "upstream": {
+    "url": "https://tools.example.com/mcp",
+    "headers": { "Authorization": "Bearer ${PAYMENTS_MCP_TOKEN}" }
+  },
+  "readOnlyTools": ["list_orders"],
+  "tools": {
+    "refund_payment": {
+      "tool": "refund",
+      "params": { "amount_minor": "amount_cents" }
+    }
+  }
+}
+```
+
+Start the gateway with the token in its environment:
+
+```bash
+PAYMENTS_MCP_TOKEN=... RISKBOUND_API_KEY=rb_gateway_... \
+  node /path/to/riskbound/gateway/dist/main.js --config /path/to/gateway.json
+```
+
+What to know:
+
+- The URL must be `https`. Plain `http` works only for `localhost`,
+  `127.0.0.1` and `[::1]`, for a tool server on the same machine.
+- Header values come from the gateway's environment, as `${NAME}`. The
+  gateway refuses a header whose value is written into the file, and does
+  not start if the variable is missing or empty.
+- Step 4 still applies. Take the tool server's token away from the agent,
+  and give it only to the gateway. If you can, let the tool server accept
+  only the gateway's address.
+- If the tool server cannot be reached when the gateway starts, the gateway
+  exits. If it goes away later, the call fails and nothing is sent on. The
+  gateway never retries a tool call.
+- You can combine this with a `listen` block. The agent then reaches the
+  gateway over HTTP, and the gateway reaches the tool server over HTTP.
+
 ## Good to know
 
-- Coming soon: a separate **gateway key**. Today the gateway asks Riskbound
-  with an agent key. With a gateway key, Riskbound will know for certain
-  that a call came through the gateway, which the risk score counts.
 - Dry runs do not work through the gateway. MCP has no standard way to ask
   a tool for one.
 - The gateway answers the agent as soon as the tool returns, and reports

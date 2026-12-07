@@ -97,7 +97,8 @@ services:
 
   # Optional. Starts only when COMPOSE_PROFILES in .env includes "gateway".
   # Its upstream tool server is started inside this container, so the command
-  # in gateway.json must work there (for example `npx -y <package>`).
+  # in gateway.json must work there (for example `npx -y <package>`). A tool
+  # server that runs elsewhere is named by upstream.url instead (https only).
   # gateway.json should use http://api:8000 as riskbound.baseUrl, the API over
   # the compose network. Its listen block needs host "0.0.0.0", port 8310.
   gateway:

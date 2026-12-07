@@ -159,10 +159,12 @@ Rules the layout enforces:
 The gateway is an MCP server that wraps the agent's real MCP tool server
 (ADR 0006). A local agent's MCP configuration starts the gateway over stdio
 instead of the tool server. A remote agent connects to it over Streamable
-HTTP. Either way the gateway starts the tool server itself.
+HTTP. On the other side, the gateway starts the tool server itself over
+stdio, or connects to a remote one at a URL over Streamable HTTP (ADR 0028).
+The two sides are chosen apart, so all four pairs work.
 
 ```
- agent  --MCP (stdio or HTTP)-->  gateway  --MCP-->  real tool server
+ agent  --MCP (stdio or HTTP)-->  gateway  --MCP (stdio or HTTP)-->  real tool server
                                      |
                                      +--> POST /v1/decisions (gateway key)
 ```
@@ -184,6 +186,15 @@ HTTP. Either way the gateway starts the tool server itself.
   says are live and in the gateway key's tenant, and ties each session to its
   key. That session's decisions are made with the gateway key and the agent
   name the config gives it. One gateway can serve several agents.
+- A tool server at a URL must be https, unless it is on loopback. The
+  headers the gateway sends it, such as a Bearer token, are read from the
+  gateway's environment and never from the config file. They are not sent
+  to another origin on a redirect.
+- The gateway opens its session with the tool server at start-up and does
+  not start without one. If a remote tool server cannot be reached later,
+  the call fails and nothing is forwarded. A tool call is never retried. If
+  the tool server has lost the session, the gateway stops, as it does when
+  a tool server it started exits.
 - The gateway answers the agent when the tool returns and reports the result
   to Riskbound after, in the background.
 
@@ -361,7 +372,7 @@ in `src/modules/auth/dashboard-sso.ts`. Design: ADR 0016.
 
 | Left out | Why | Phase |
 |---|---|---|
-| Gateway over HTTP for remote agents | The first slice speaks stdio, the transport local agents use | 2 |
+| Gateway over HTTP for remote agents | The first slice speaks stdio, the transport local agents use | 2 (built: see The gateway above) |
 | Policy check inside the SDK process | Needs policy sync and a revocation story first | 2 |
 | Dashboard | API first; a partner can run Phase 1 from the API and Slack | 4 |
 | Risk scores | Needs the event history that Phase 1 starts collecting | 4 (built: see Watch above) |
