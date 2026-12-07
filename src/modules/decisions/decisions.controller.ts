@@ -26,6 +26,12 @@ const decideSchema = z.object({
   // How the request arrived. Optional, so older clients keep working.
   // 'gateway' is accepted only from a gateway key (docs/adr/0012).
   via: z.enum(['sdk', 'gateway']).optional(),
+  // Extra text to screen with the action, by name, such as a model's input
+  // or output. Read and hashed, never stored (docs/adr/0027).
+  screen: z
+    .record(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/), z.string().max(50_000))
+    .refine((r) => Object.keys(r).length <= 8, 'at most 8 texts')
+    .optional(),
 });
 
 const listSchema = z.object({
@@ -66,6 +72,7 @@ export class DecisionsController {
         dryRunSupported: body.dry_run_supported,
         idempotencyKey: body.idempotency_key,
         via: body.via,
+        screen: body.screen,
       },
       principal,
     );

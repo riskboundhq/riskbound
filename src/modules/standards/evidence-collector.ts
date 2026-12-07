@@ -97,6 +97,17 @@ export interface TenantEvidence {
   };
   killSwitch: { on: boolean; changesInWindow: number; agentStatusChanges: number };
   riskScores: { saved: number; agents: number };
+  // Content screening (ADR 0027), from the decisions made in the window.
+  screening: {
+    // Decisions whose event carries a screening record.
+    screened: number;
+    withFindings: number;
+    secrets: number;
+    pii: number;
+    injection: number;
+    // Whether the live policy has a rule that reads what screening found.
+    policyReads: boolean;
+  };
   // The whole log, not only the window: a chain is checked from the start.
   verify: {
     ok: boolean;
@@ -306,6 +317,20 @@ export class EvidenceCollector {
       this.samples(inWindow, made, outcome, firstReason, hasPolicyVersion),
     ]);
 
+    const findings = sql`${events.payload}->'screening'->'findings'`;
+    const withCode = (prefix: string) =>
+      sql<number>`count(*) filter (where jsonb_path_exists(${findings}, ${`$[*] ? (@.code starts with "${prefix}")`}::jsonpath))::int`;
+    const [screened] = await this.db
+      .select({
+        screened: sql<number>`count(*) filter (where jsonb_typeof(${findings}) = 'array')::int`,
+        withFindings: sql<number>`count(*) filter (where jsonb_typeof(${findings}) = 'array' and jsonb_array_length(${findings}) > 0)::int`,
+        secrets: withCode('secret_'),
+        pii: withCode('pii_'),
+        injection: withCode('injection_'),
+      })
+      .from(events)
+      .where(made);
+
     const typeCounts = Object.fromEntries(byType.map((r) => [r.type, r.count]));
     const count = (type: string) => typeCounts[type] ?? 0;
     const sum = (rows: { count: number }[]) => rows.reduce((n, r) => n + r.count, 0);
@@ -378,6 +403,14 @@ export class EvidenceCollector {
         agentStatusChanges: count('agent.status_changed'),
       },
       riskScores: { saved: scores[0]?.saved ?? 0, agents: scores[0]?.agents ?? 0 },
+      screening: {
+        screened: screened?.screened ?? 0,
+        withFindings: screened?.withFindings ?? 0,
+        secrets: screened?.secrets ?? 0,
+        pii: screened?.pii ?? 0,
+        injection: screened?.injection ?? 0,
+        policyReads: policy?.source.includes('context.screening') ?? false,
+      },
       verify: {
         ok: report.ok,
         checked: report.checked,

@@ -30,6 +30,7 @@ export const CONTROL_IDS = [
   'evidence-sealing',
   'result-reporting',
   'watch-score',
+  'content-screening',
   'failure-groups',
   'gateway',
 ] as const;

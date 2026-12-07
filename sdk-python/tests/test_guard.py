@@ -318,3 +318,17 @@ def test_a_real_wait_uses_real_sleep(server: Server, fake: FakeRiskbound) -> Non
     result = rb.guard("refund", agent="support-bot")(PARAMS, Action())
     assert result.outcome == "ask_human"
     assert time.monotonic() - started < 2
+
+
+def test_passes_text_to_screen_through(server: Server, fake: FakeRiskbound) -> None:
+    client(server).guard("reply", agent="support-bot")(
+        PARAMS, Action(), screen={"output": "the draft reply"}
+    )
+    [ask] = fake.of("POST", "/v1/decisions")
+    assert ask.body["screen"] == {"output": "the draft reply"}
+
+
+def test_sends_no_screen_field_unless_asked(server: Server, fake: FakeRiskbound) -> None:
+    client(server).guard("refund", agent="support-bot")(PARAMS, Action())
+    [ask] = fake.of("POST", "/v1/decisions")
+    assert "screen" not in ask.body

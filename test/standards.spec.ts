@@ -9,7 +9,7 @@ import { itemEvidenceStatus, type SignedPack } from '../src/modules/standards/pa
 import { StandardsService } from '../src/modules/standards/standards.service';
 import { CONTROL_IDS } from '../src/modules/standards/types';
 import { runWithTenant } from '../src/db/tenant-scope';
-import { setup, type SwitchableSigner } from './helpers';
+import { REFUND_POLICY, setup, type SwitchableSigner } from './helpers';
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
@@ -214,6 +214,44 @@ describe('evidence per item', () => {
     await expect(standardsFor(t).report(t.tenantId, 'soc-2', 30)).rejects.toBeInstanceOf(
       NotFoundError,
     );
+  });
+
+  it('reports content screening, and says when no rule reads it', async () => {
+    const t = await setup({ withPolicy: false });
+    const policy = await t.policies.create(
+      t.tenantId,
+      `${REFUND_POLICY}
+@id("no-secrets-leave")
+forbid (principal, action, resource)
+when { context.screening.secrets };
+`,
+    );
+    await t.policies.activate(t.tenantId, policy.version, 'test');
+    await t.refund(4_000);
+    await t.refund(4_000, { note: `ghp_${'a'.repeat(36)}` });
+    await t.refund(4_000, { customer_email: 'x@example.com', secret_note: 'none' });
+
+    const screening = async (who: Setup) =>
+      (await standardsFor(who).report(who.tenantId, 'owasp-agentic', 30)).controls.find(
+        (c) => c.control === 'content-screening',
+      )!;
+    const on = await screening(t);
+    expect(on.status).toBe('in_use');
+    expect(Object.fromEntries(on.figures.map((f) => [f.label, f.value]))).toMatchObject({
+      'Decisions screened': 3,
+      'With any finding': 2,
+      'With a secret': 1,
+      'With personal data': 1,
+      'With injected wording': 0,
+      'Live policy reads screening': true,
+    });
+
+    // The plain refund policy has no rule that reads screening.
+    const plain = await setup();
+    await plain.refund(4_000);
+    const off = await screening(plain);
+    expect(off.status).toBe('off');
+    expect(off.summary).toMatch(/change no outcome/);
   });
 });
 

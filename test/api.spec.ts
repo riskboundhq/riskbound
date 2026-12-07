@@ -531,6 +531,42 @@ describe('the SDK against the real API', () => {
   });
 });
 
+describe('content screening over HTTP', () => {
+  it('screens text the SDK sends, and stores what it found without the text', async () => {
+    const token = `ghp_${'a'.repeat(36)}`;
+    const refund = sdk().guard('refund', { agent: 'support-bot' });
+    const result = await refund(REFUND(1_200), async () => 'refunded', {
+      screen: { output: `the token is ${token}` },
+    });
+    expect(result.outcome).toBe('allow');
+
+    const [row] = await db
+      .select()
+      .from(decisions)
+      .where(eq(decisions.id, result.decisionId!));
+    expect(row!.screening).toMatchObject({
+      findings: [{ code: 'secret_api_token', where: 'text.output', count: 1 }],
+      texts: [{ name: 'output' }],
+    });
+    expect(JSON.stringify(row)).not.toContain(token);
+  });
+
+  it('refuses a badly named text, too many texts and one that is too long', async () => {
+    const ask = (screen: Record<string, string>) =>
+      http('POST', '/v1/decisions', {
+        key: agentKey,
+        body: { agent: 'support-bot', tool: 'refund', params: REFUND(100), screen },
+      });
+    expect((await ask({ 'Bad Name': 'x' })).status).toBe(400);
+    expect(
+      (await ask(Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`t${i}`, 'x']))))
+        .status,
+    ).toBe(400);
+    expect((await ask({ output: 'x'.repeat(50_001) })).status).toBe(400);
+    expect((await ask({ output: 'fine' })).status).toBe(200);
+  });
+});
+
 describe('admin routes', () => {
   it('refuses a policy that does not parse, and a version that does not exist', async () => {
     const bad = await http('POST', '/v1/policies', {

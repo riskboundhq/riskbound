@@ -74,6 +74,11 @@ export interface CallOptions<D> {
   dryRun?: () => Promise<D> | D;
   // Send the same key again to get the same answer instead of a new decision.
   idempotencyKey?: string;
+  // Extra text to screen with the action, by name: a model's input or
+  // output, say. Riskbound reads it for secrets, personal data and
+  // injected instructions, and tells the policy what it found. The text is
+  // never stored. Names are lower case, such as `input` or `output`.
+  screen?: Record<string, string>;
 }
 
 export type GuardResult<T, D> =

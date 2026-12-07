@@ -149,6 +149,7 @@ export function createRiskbound(options: RiskboundOptions): Riskbound {
             dry_run_supported: typeof callOptions.dryRun === 'function',
             idempotency_key: callOptions.idempotencyKey,
             via,
+            screen: callOptions.screen,
           });
         } catch (err) {
           if (err instanceof RiskboundUnavailableError && failMode === 'open') {

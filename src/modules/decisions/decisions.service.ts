@@ -28,6 +28,7 @@ import {
   toCedarContext,
 } from '../policy/policy-engine';
 import type { PolicyStore } from '../policy/policy.store';
+import { screen, screeningRecord, type Screening } from '../screening/screening';
 import { decisionAttributes, failSpan, tracer } from '../telemetry/telemetry';
 import type { EventLog } from './event-log';
 
@@ -45,6 +46,9 @@ export interface DecideInput {
   // word, and it proves nothing. 'gateway' is believed only from a gateway
   // key; from any other key the request is blocked (ADR 0012).
   via?: DecisionVia;
+  // Extra text to screen with the action, by name: a model's input or
+  // output, say. It is read and hashed, never stored (docs/adr/0027).
+  screen?: Record<string, string>;
 }
 
 // The key that is asking, from the auth guard. Never from the body.
@@ -187,19 +191,33 @@ export class DecisionsService {
           )
         : unavailable();
 
+    // Content screening describes what the action carries. Like the
+    // behaviour model it never decides. If it cannot read the action, the
+    // action is blocked: an unread action is not a clean one.
+    let screening: Screening | null = null;
+    try {
+      screening = screen(input.params, input.screen);
+    } catch (err) {
+      console.error('content screening failed', err);
+    }
+
     const verdict = untrustedGatewayClaim
       ? block('via_not_trusted')
-      : await this.evaluate({
-          tenantId,
-          killSwitch: tenant.killSwitch,
-          agent,
-          input,
-          amountMinor,
-          context,
-          behaviour,
-          now,
-        });
+      : !screening
+        ? block('screening_error')
+        : await this.evaluate({
+            tenantId,
+            killSwitch: tenant.killSwitch,
+            agent,
+            input,
+            amountMinor,
+            context,
+            behaviour,
+            screening,
+            now,
+          });
     const behaviourRecord = recordOf(behaviour);
+    const screeningStored = screening ? screeningRecord(screening) : null;
 
     let created: {
       decisionId: string;
@@ -226,6 +244,7 @@ export class DecisionsService {
             via,
             gatewayKeyId,
             behaviour: behaviourRecord,
+            screening: screeningStored,
             createdAt: now,
             updatedAt: now,
           })
@@ -259,6 +278,7 @@ export class DecisionsService {
             gateway_key_id: gatewayKeyId,
             claimed_via: input.via ?? null,
             behaviour: behaviourRecord,
+            screening: screeningStored,
           },
         });
         return { decisionId: decision!.id, approvalId, expiresAt };
@@ -407,9 +427,10 @@ export class DecisionsService {
     amountMinor: number | null;
     context: ReturnType<typeof toCedarContext>;
     behaviour: Assessment;
+    screening: Screening;
     now: Date;
   }): Promise<Verdict> {
-    const { tenantId, agent, input, amountMinor, behaviour, now } = args;
+    const { tenantId, agent, input, amountMinor, behaviour, screening, now } = args;
     const { db, limiter, policies } = this.deps;
 
     if (!agent) return block('unknown_agent');
@@ -457,6 +478,7 @@ export class DecisionsService {
           agent: agent.key,
           spentTodayMinor: spentToday,
           behaviour,
+          screening,
         }),
         dryRunSupported: input.dryRunSupported ?? false,
       });

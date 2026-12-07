@@ -379,6 +379,30 @@ export const CONTROLS: Record<ControlId, Control> = {
       };
     },
   },
+  'content-screening': {
+    id: 'content-screening',
+    name: 'Content screening',
+    what: 'Reads the text of each action, and any text sent to be screened, for secrets, personal data and wording that tries to take over a model. It reports what it found to the policy, which decides. Fixed patterns, no model: it finds the forms it knows and misses the rest. The text is not kept.',
+    where: 'src/modules/screening, ADR 0027',
+    read(e) {
+      const s = e.screening;
+      return {
+        status: !s.policyReads ? 'off' : s.screened > 0 ? 'in_use' : 'no_activity',
+        summary: s.policyReads
+          ? `${plural(s.screened, 'decision')} screened in the window, ${s.withFindings} with a finding. The live policy reads the findings.`
+          : `${plural(s.screened, 'decision')} screened in the window, ${s.withFindings} with a finding. No rule in the live policy reads the findings, so they are recorded but change no outcome.`,
+        figures: [
+          { label: 'Decisions screened', value: s.screened },
+          { label: 'With any finding', value: s.withFindings },
+          { label: 'With a secret', value: s.secrets },
+          { label: 'With personal data', value: s.pii },
+          { label: 'With injected wording', value: s.injection },
+          { label: 'Live policy reads screening', value: s.policyReads },
+        ],
+        samples: [],
+      };
+    },
+  },
   'failure-groups': {
     id: 'failure-groups',
     name: 'Failure groups (Watch)',

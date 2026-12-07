@@ -126,6 +126,10 @@ export const decisions = pgTable(
     // method, score, band and signals (docs/adr/0021). Null for decisions
     // made before the model existed.
     behaviour: jsonb('behaviour').$type<Record<string, unknown>>(),
+    // What content screening found in the action when it was decided:
+    // finding codes, where and how many, never the text (docs/adr/0027).
+    // Null for decisions made before screening existed.
+    screening: jsonb('screening').$type<Record<string, unknown>>(),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
       .notNull()
