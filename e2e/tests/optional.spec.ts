@@ -1,6 +1,7 @@
 // Features a server under test may not have, such as the Enterprise ones
 // on a Community server. Each test looks for its route first and skips,
 // with the reason in the report, when the server does not have it.
+import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -92,14 +93,25 @@ test('SSO: settings are readable and a sign-in for an unknown tenant fails close
   const settings = await admin.raw('GET', '/v1/sso');
   expect(settings.status).toBe(200);
 
-  // No such login name: refused, never a session.
+  // A well-formed sign-in for an organisation that does not exist: refused
+  // because of who is asking, not because the request is malformed. The
+  // redirect is not one this server allows, which it says first; either
+  // way no session is opened.
+  const opaque = () => randomBytes(32).toString('base64url');
   const start = await fetch(`${apiUrl}/v1/sso/sign-in/start`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-riskbound-client': 'dashboard' },
-    body: JSON.stringify({ login_name: `no-such-tenant-${t.runId}` }),
+    body: JSON.stringify({
+      organisation: `no-such-tenant-${t.runId}`,
+      redirect_uri: 'https://dashboard.invalid/login/sso/callback',
+      state: opaque(),
+      nonce: opaque(),
+      code_challenge: opaque(),
+    }),
   });
-  expect(start.status).toBeGreaterThanOrEqual(400);
-  expect(start.status).toBeLessThan(500);
+  expect([400, 404]).toContain(start.status);
+  const refusal = (await start.json()) as { message?: string };
+  expect(refusal.message ?? '').toMatch(/redirect_uri|not found/);
 
   // The admin key still signs in to the dashboard while SSO is not
   // required. The core flow 4 already does this through the browser.

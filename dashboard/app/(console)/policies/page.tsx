@@ -11,7 +11,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { buttonVariants } from "@/components/ui/button";
-import { api } from "@/lib/api";
+import { api, requireSession } from "@/lib/api";
+import { can } from "@/lib/roles";
 import { dateTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Policies" };
@@ -23,14 +24,29 @@ export default function PoliciesPage() {
         title="Policies"
         description="Policy versions are never edited. A change is a new version, and only one is live."
       >
-        <Link href="/policies/new" className={buttonVariants()}>
-          New version
-        </Link>
+        <Suspense fallback={null}>
+          <NewVersionLink />
+        </Suspense>
       </PageHeader>
       <Suspense fallback={<Loading />}>
         <List />
       </Suspense>
     </div>
+  );
+}
+
+// Only an admin may store a version. Everyone else may still open the
+// editor to try requests against a draft, which records nothing.
+async function NewVersionLink() {
+  const { role } = await requireSession();
+  return can(role, "admin") ? (
+    <Link href="/policies/new" className={buttonVariants()}>
+      New version
+    </Link>
+  ) : (
+    <Link href="/policies/new" className={buttonVariants({ variant: "outline" })}>
+      Try a request
+    </Link>
   );
 }
 

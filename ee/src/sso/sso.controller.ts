@@ -13,10 +13,14 @@ import { ZodPipe } from '../../../src/common/zod.pipe';
 import {
   ApiKeyGuard,
   CurrentPrincipal,
+  People,
   Roles,
 } from '../../../src/modules/auth/api-key.guard';
+import { PERSON_ROLES } from '../../../src/modules/auth/dashboard-sso';
 import { actorOf, type Principal } from '../../../src/modules/auth/api-keys.service';
 import { SSO, SsoService } from './sso.service';
+
+const roleValues = z.array(z.string().min(1).max(200)).max(50);
 
 const settingsSchema = z.object({
   login_name: z
@@ -38,6 +42,22 @@ const settingsSchema = z.object({
     .max(50)
     .default([]),
   require_sso: z.boolean().default(false),
+  // Roles for people. The claim of the ID token that lists a person's
+  // groups, and the values of it that give each role.
+  role_claim: z
+    .string()
+    .regex(/^[A-Za-z0-9_:.\/-]{1,200}$/)
+    .optional(),
+  role_map: z
+    .object({
+      admin: roleValues.optional(),
+      approver: roleValues.optional(),
+      viewer: roleValues.optional(),
+    })
+    .strict()
+    .optional(),
+  // The role for a person no group matches. Null: they may not sign in.
+  default_role: z.enum(PERSON_ROLES).nullable().optional(),
   actor: z.string().min(1).max(200),
 });
 
@@ -68,12 +88,17 @@ export class SsoController {
         clientSecretName: body.client_secret_name ?? null,
         allowedDomains: body.allowed_domains,
         requireSso: body.require_sso,
+        roleClaim: body.role_claim,
+        roleMap: body.role_map,
+        defaultRole: body.default_role,
       },
       actorOf(principal, body.actor),
     );
   }
 
   // Ends the caller's own SSO session. A key has no session to end.
+  // Anyone signed in may sign out.
+  @People('viewer')
   @Post('sign-out')
   @HttpCode(200)
   async signOut(@CurrentPrincipal() principal: Principal) {

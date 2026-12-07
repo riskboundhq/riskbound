@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { ApiError, callWithKey } from "@/lib/api";
 import { ssoCallbackUrl, takePendingSso } from "@/lib/ee/sso";
+import { toRole } from "@/lib/roles";
 import { writeSession } from "@/lib/session";
 
 // Enterprise: commercial licence, see ee/LICENSE.
@@ -14,7 +15,9 @@ import { writeSession } from "@/lib/session";
 interface Finished {
   token: string;
   expiresAt: string;
-  person: { name: string | null; email: string | null; subject: string };
+  // The role is missing on a backend from before roles: everyone who signed
+  // in there was an admin.
+  person: { name: string | null; email: string | null; subject: string; role?: string };
 }
 
 export async function GET(request: NextRequest) {
@@ -43,12 +46,20 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (err) {
+    // The person is known, but none of their groups gives a role here.
+    if (err instanceof ApiError && err.code === "no_role") return fail("no_role");
     return fail(err instanceof ApiError && err.status === 403 ? "forbidden" : "failed");
   }
 
   const { name, email, subject } = finished.person;
   const actor = name && email ? `${name} <${email}>` : (email ?? name ?? subject);
-  await writeSession(finished.token, actor, "sso", Date.parse(finished.expiresAt));
+  await writeSession(
+    finished.token,
+    actor,
+    "sso",
+    Date.parse(finished.expiresAt),
+    toRole(finished.person.role),
+  );
 
   // The session cookie is SameSite=Strict, and this request started at the
   // identity provider, so a redirect from here would arrive without it. A

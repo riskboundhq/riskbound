@@ -7,6 +7,8 @@ import type { SsoSecretStore } from '../src/sso/sso-secrets';
 import { EnvSsoSecretStore } from '../src/sso/sso-secrets';
 import { SsoService } from '../src/sso/sso.service';
 import { MockOidcProvider } from '../scripts/mock-oidc-provider';
+import type { RoleMap } from '../src/db/schema';
+import type { PersonRole } from '../../src/modules/auth/dashboard-sso';
 import { createAppDb, setup } from '../../test/helpers';
 
 // SSO sign-in against a local OpenID Connect provider over real HTTP. See
@@ -33,6 +35,26 @@ beforeAll(async () => {
         name: 'Una Unverified',
         emailVerified: false,
       },
+      {
+        sub: 'u-ada',
+        email: 'ada@example.com',
+        name: 'Ada Admin',
+        groups: ['staff', 'riskbound-admins'],
+      },
+      {
+        sub: 'u-ann',
+        email: 'ann@example.com',
+        name: 'Ann Approver',
+        groups: ['staff', 'finance-approvers'],
+      },
+      { sub: 'u-vic', email: 'vic@example.com', name: 'Vic Viewer', groups: 'staff' },
+      { sub: 'u-nan', email: 'nan@example.com', name: 'Nan Nobody', groups: ['interns'] },
+      {
+        sub: 'u-odd',
+        email: 'odd@example.com',
+        name: 'Odd Claim',
+        groups: { admin: true } as never,
+      },
     ],
   }).start();
 });
@@ -51,6 +73,11 @@ async function ssoSetup(
     secrets?: SsoSecretStore;
     clientSecretName?: string | null;
     allowedDomains?: string[];
+    // Roles. Left out, everyone who signs in is an admin, as these tests
+    // assumed before roles existed.
+    roleMap?: RoleMap;
+    defaultRole?: PersonRole | null;
+    roleClaim?: string;
   } = {},
 ) {
   const t = await setup();
@@ -76,6 +103,9 @@ async function ssoSetup(
           options.clientSecretName === undefined ? 'acme' : options.clientSecretName,
         allowedDomains: options.allowedDomains ?? [],
         requireSso: false,
+        roleClaim: options.roleClaim,
+        roleMap: options.roleMap,
+        defaultRole: options.defaultRole === undefined ? 'admin' : options.defaultRole,
       },
       'admin',
     ),
@@ -184,6 +214,7 @@ describe('SSO sign-in', () => {
           clientSecretName: null,
           allowedDomains: [],
           requireSso: false,
+          defaultRole: 'admin',
         },
         'admin',
       );
@@ -317,6 +348,117 @@ describe('SSO refuses, and opens no session', () => {
     expect(await refused(t, t.signIn('u-eve'))).toMatch(/allowed domain/);
     expect(await refused(t, t.signIn('u-una'))).toMatch(/not verified/);
     expect((await t.signIn('u-dana')).person.email).toBe('dana@example.com');
+  });
+});
+
+describe('roles for people', () => {
+  const MAP: RoleMap = {
+    admin: ['riskbound-admins'],
+    approver: ['finance-approvers'],
+    viewer: ['staff'],
+  };
+
+  it("gives the highest role one of a person's groups maps to", async () => {
+    const t = await ssoSetup({ roleMap: MAP, defaultRole: null });
+    // Ada is in staff and in the admins group: admin wins.
+    expect((await t.signIn('u-ada')).person.role).toBe('admin');
+    expect((await t.signIn('u-ann')).person.role).toBe('approver');
+    // A provider may send one group as a plain string.
+    expect((await t.signIn('u-vic')).person.role).toBe('viewer');
+  });
+
+  it('keeps the role for the session, and writes it to the log', async () => {
+    const t = await ssoSetup({ roleMap: MAP, defaultRole: null });
+    const ann = await t.signIn('u-ann');
+    expect((await t.sso.findSession(ann.token))!.person.role).toBe('approver');
+    const signedIn = (await t.db.select().from(events))
+      .filter((e) => e.type === 'sso.signed_in')
+      .map((e) => e.payload);
+    expect(signedIn).toMatchObject([{ subject: 'u-ann', role: 'approver' }]);
+
+    // A change to the mapping does not reach a session that is already open.
+    await runWithTenant(t.tenantId, () =>
+      t.sso.setSettings(
+        t.tenantId,
+        {
+          loginName: 'Acme',
+          issuer: provider.issuer,
+          clientId: CLIENT_ID,
+          clientSecretName: 'acme',
+          allowedDomains: [],
+          requireSso: false,
+          roleMap: { admin: ['finance-approvers'] },
+        },
+        'admin',
+      ),
+    );
+    expect((await t.sso.findSession(ann.token))!.person.role).toBe('approver');
+    expect((await t.signIn('u-ann')).person.role).toBe('admin');
+  });
+
+  it('refuses a person no group gives a role, when there is no default', async () => {
+    const t = await ssoSetup({ roleMap: MAP, defaultRole: null });
+    await expect(t.signIn('u-nan')).rejects.toMatchObject({
+      code: 'no_role',
+      status: 403,
+    });
+    // No groups claim at all, and a claim that is not a list of names.
+    await expect(t.signIn('u-dana')).rejects.toMatchObject({ code: 'no_role' });
+    await expect(t.signIn('u-odd')).rejects.toMatchObject({ code: 'no_role' });
+    // Nobody was let in, and nothing says they were.
+    const signedIn = (await t.db.select().from(events)).filter(
+      (e) => e.type === 'sso.signed_in',
+    );
+    expect(signedIn).toEqual([]);
+  });
+
+  it('falls back to the default role, when one is set', async () => {
+    const t = await ssoSetup({ roleMap: MAP, defaultRole: 'viewer' });
+    expect((await t.signIn('u-nan')).person.role).toBe('viewer');
+    expect((await t.signIn('u-dana')).person.role).toBe('viewer');
+    expect((await t.signIn('u-ada')).person.role).toBe('admin');
+  });
+
+  it('reads the claim the tenant names', async () => {
+    const t = await ssoSetup({ roleMap: MAP, defaultRole: null, roleClaim: 'roles' });
+    // These users send `groups`, not `roles`.
+    await expect(t.signIn('u-ada')).rejects.toMatchObject({ code: 'no_role' });
+  });
+
+  it('keeps the saved roles when a change to the settings leaves them out', async () => {
+    const t = await ssoSetup({ roleMap: MAP, defaultRole: 'viewer' });
+    const after = await runWithTenant(t.tenantId, () =>
+      t.sso.setSettings(
+        t.tenantId,
+        {
+          loginName: 'Acme',
+          issuer: provider.issuer,
+          clientId: CLIENT_ID,
+          clientSecretName: 'acme',
+          allowedDomains: [],
+          requireSso: true,
+        },
+        'admin',
+      ),
+    );
+    expect(after).toMatchObject({
+      roleClaim: 'groups',
+      roleMap: MAP,
+      defaultRole: 'viewer',
+    });
+    const changes = (await t.db.select().from(events))
+      .filter((e) => e.type === 'sso.settings_changed')
+      .map((e) => e.payload);
+    expect(changes.at(-1)).toMatchObject({
+      role_claim: 'groups',
+      role_map: MAP,
+      default_role: 'viewer',
+    });
+  });
+
+  it('lets nobody in on a new setup that names no roles', async () => {
+    const t = await ssoSetup({ defaultRole: null });
+    await expect(t.signIn('u-ada')).rejects.toMatchObject({ code: 'no_role' });
   });
 });
 

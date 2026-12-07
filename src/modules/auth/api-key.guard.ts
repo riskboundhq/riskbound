@@ -11,7 +11,14 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { ApiKeyRole } from '../../db/schema';
 import { bindRequestTenant } from '../../db/tenant-scope';
-import { DASHBOARD_SSO, SsoRequiredError, type DashboardSso } from './dashboard-sso';
+import {
+  DASHBOARD_SSO,
+  RoleRequiredError,
+  roleAllows,
+  SsoRequiredError,
+  type DashboardSso,
+  type PersonRole,
+} from './dashboard-sso';
 import { API_KEYS, ApiKeysService, type Principal } from './api-keys.service';
 
 const ROLES_KEY = 'riskbound:roles';
@@ -19,6 +26,14 @@ const ROLES_KEY = 'riskbound:roles';
 // Restricts a route to keys with one of these roles. Without it, any valid
 // key may call the route.
 export const Roles = (...roles: ApiKeyRole[]) => SetMetadata(ROLES_KEY, roles);
+
+const PEOPLE_KEY = 'riskbound:people';
+
+// The least role a person signed in with SSO needs for a route. Without
+// it, a person needs viewer to read (GET) and admin for anything else, so a
+// new route that changes something is closed to viewers and approvers
+// unless someone decides otherwise. It never applies to API keys.
+export const People = (role: PersonRole) => SetMetadata(PEOPLE_KEY, role);
 
 // The authenticated caller, set by ApiKeyGuard.
 export const CurrentPrincipal = createParamDecorator(
@@ -36,6 +51,7 @@ export class ApiKeyGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<{
+      method: string;
       headers: Record<string, string | string[] | undefined>;
       principal?: Principal;
     }>();
@@ -67,6 +83,20 @@ export class ApiKeyGuard implements CanActivate {
       throw new ForbiddenException(
         `This route needs a key with role: ${allowed.join(' or ')}`,
       );
+    }
+
+    // A person's role, on top of that. A session counts as an admin key for
+    // the check above, so every admin route reaches this one.
+    if (principal.person) {
+      const reads = request.method === 'GET' || request.method === 'HEAD';
+      const needed =
+        this.reflector.getAllAndOverride<PersonRole | undefined>(PEOPLE_KEY, [
+          context.getHandler(),
+          context.getClass(),
+        ]) ?? (reads ? 'viewer' : 'admin');
+      if (!roleAllows(principal.person.role, needed)) {
+        throw new RoleRequiredError(needed, principal.person.role);
+      }
     }
 
     // From here on, every query this request makes is scoped to the key's

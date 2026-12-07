@@ -13,8 +13,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api } from "@/lib/api";
+import { api, requireSession } from "@/lib/api";
 import { dateTime, duration } from "@/lib/format";
+import { can } from "@/lib/roles";
 import type { RunRow, TraceSettings } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Runs" };
@@ -41,9 +42,10 @@ export default function RunsPage({ searchParams }: PageProps<"/runs">) {
   );
 }
 
-// Whether the text of traces is kept, with the control to change it. The
-// list above still shows when this cannot be read.
+// Whether the text of traces is kept, with the control to change it for an
+// admin. The list above still shows when this cannot be read.
 async function Storing() {
+  const { role } = await requireSession();
   let settings: TraceSettings;
   try {
     settings = await api.traceSettings();
@@ -56,7 +58,7 @@ async function Storing() {
       </p>
     );
   }
-  return <TraceSettingsControl settings={settings} />;
+  return <TraceSettingsControl settings={settings} canChange={can(role, "admin")} />;
 }
 
 async function List({ searchParams }: { searchParams: PageProps<"/runs">["searchParams"] }) {
@@ -90,7 +92,7 @@ async function List({ searchParams }: { searchParams: PageProps<"/runs">["search
             ? "No older runs."
             : agent
               ? "No runs for this agent yet."
-              : "No runs yet. A run appears here when an agent wraps its work in the SDK's run(), or when its tool calls go through the gateway."}
+              : "No runs yet. A run appears here when an agent wraps its work in the SDK's run()."}
         </Empty>
       ) : (
         <RunsTable rows={rows} agentHref={(key) => href({ agent: key })} />

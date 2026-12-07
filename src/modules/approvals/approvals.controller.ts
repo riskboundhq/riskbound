@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
-import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
+import { ApiKeyGuard, CurrentPrincipal, People, Roles } from '../auth/api-key.guard';
 import { actorOf, type Principal } from '../auth/api-keys.service';
 import {
   DASHBOARD_SSO,
@@ -42,6 +42,8 @@ export class ApprovalsController {
     return this.approvals.listPending(principal.tenantId);
   }
 
+  // Answering a request is what an approver is for.
+  @People('approver')
   @Post(':id/resolve')
   @HttpCode(200)
   async resolve(

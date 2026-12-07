@@ -28,7 +28,7 @@ without paying anything.
 | **Standards.** Mappings to AI frameworks and signed standards packs | Yes | Yes |
 | **Row-level security** in Postgres, to keep many tenants apart in one database | Yes | Yes |
 | **Hosted, multi-tenant service** | No | Yes |
-| **Single sign-on** (OIDC, and SAML later) for the dashboard | No | Yes |
+| **Single sign-on** (OIDC, and SAML later) for the dashboard, with viewer, approver and admin roles from your identity provider's groups | No | Yes |
 | **KMS signing** of evidence, so the key never leaves a hardware module | No | Yes |
 | **Sealing evidence** to S3 Object Lock (or a local directory), so no one can change it later | No | Yes |
 | **Insure:** exposure, an indicative risk price and the signed insurer pack | No | Yes |

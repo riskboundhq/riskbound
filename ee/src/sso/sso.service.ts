@@ -10,10 +10,15 @@ import {
 } from '../../../src/common/errors';
 import { sha256 } from '../../../src/common/hash';
 import { rowsOf } from '../../../src/db/rows';
-import { ssoSettings, userSessions } from '../db/schema';
+import { ssoSettings, userSessions, type RoleMap } from '../db/schema';
 import { runWithTenant } from '../../../src/db/tenant-scope';
 import type { Db } from '../../../src/db/types';
-import type { DashboardSso, Person } from '../../../src/modules/auth/dashboard-sso';
+import {
+  PERSON_ROLES,
+  type DashboardSso,
+  type Person,
+  type PersonRole,
+} from '../../../src/modules/auth/dashboard-sso';
 import type { EventLog } from '../../../src/modules/decisions/event-log';
 import type { OidcClient } from './oidc';
 import type { SsoSecretStore } from './sso-secrets';
@@ -32,6 +37,12 @@ export interface SsoSettingsInput {
   clientSecretName: string | null;
   allowedDomains: string[];
   requireSso: boolean;
+  // Roles for people. Left out, each keeps what is saved, or its default.
+  roleClaim?: string;
+  roleMap?: RoleMap;
+  // The role for a person no group matches. Null: such a person may not
+  // sign in.
+  defaultRole?: PersonRole | null;
 }
 
 interface SsoLogin {
@@ -40,6 +51,9 @@ interface SsoLogin {
   client_id: string;
   client_secret_name: string | null;
   allowed_domains: string[];
+  role_claim: string;
+  role_map: RoleMap;
+  default_role: string | null;
 }
 
 const SESSION_HOURS = 12;
@@ -77,13 +91,26 @@ export class SsoService implements DashboardSso {
         : null,
       allowedDomains: row.allowedDomains,
       requireSso: row.requireSso,
+      roleClaim: row.roleClaim,
+      roleMap: row.roleMap,
+      defaultRole: row.defaultRole,
       updatedAt: row.updatedAt.toISOString(),
     };
   }
 
   async setSettings(tenantId: string, input: SsoSettingsInput, actor: string) {
     const now = this.deps.clock();
+    const [saved] = await this.deps.db
+      .select()
+      .from(ssoSettings)
+      .where(eq(ssoSettings.tenantId, tenantId));
     const values = {
+      roleClaim: input.roleClaim ?? saved?.roleClaim ?? 'groups',
+      roleMap: cleanRoleMap(input.roleMap ?? saved?.roleMap ?? {}),
+      defaultRole:
+        input.defaultRole === undefined
+          ? (saved?.defaultRole ?? null)
+          : input.defaultRole,
       loginName: input.loginName.toLowerCase(),
       issuer: input.issuer,
       clientId: input.clientId,
@@ -109,6 +136,9 @@ export class SsoService implements DashboardSso {
             client_secret_name: values.clientSecretName,
             allowed_domains: values.allowedDomains,
             require_sso: values.requireSso,
+            role_claim: values.roleClaim,
+            role_map: values.roleMap,
+            default_role: values.defaultRole,
             actor,
           },
         });
@@ -193,6 +223,16 @@ export class SsoService implements DashboardSso {
       }
     }
 
+    // The role comes from the identity provider's own groups, so who is an
+    // admin is decided where the organisation already decides such things.
+    const role = roleFor(identity.claims[login.role_claim], login);
+    if (!role) {
+      throw new ForbiddenError(
+        'no_role',
+        'This account has no role here. Ask an admin to give one of its groups a role in the sign-in settings',
+      );
+    }
+
     const tenantId = login.tenant_id;
     const token = `rb_user_${randomBytes(32).toString('base64url')}`;
     const now = this.deps.clock();
@@ -208,6 +248,7 @@ export class SsoService implements DashboardSso {
             subject: identity.subject,
             email: identity.email,
             name: identity.name,
+            role,
             createdAt: now,
             expiresAt,
           })
@@ -222,6 +263,7 @@ export class SsoService implements DashboardSso {
             subject: identity.subject,
             email: identity.email,
             name: identity.name,
+            role,
           },
         });
         return row!;
@@ -237,6 +279,7 @@ export class SsoService implements DashboardSso {
         subject: identity.subject,
         email: identity.email,
         name: identity.name,
+        role,
       } satisfies Person,
     };
   }
@@ -252,6 +295,7 @@ export class SsoService implements DashboardSso {
       subject: string;
       email: string | null;
       name: string | null;
+      role: string;
     }>(
       await this.deps.db.execute(
         sql`select * from riskbound_find_user_session(${sha256(token)}, ${this.deps.clock().toISOString()}::timestamptz)`,
@@ -266,6 +310,8 @@ export class SsoService implements DashboardSso {
         subject: row.subject,
         email: row.email,
         name: row.name,
+        // A value this build does not know gets the least a person can have.
+        role: asRole(row.role) ?? 'viewer',
       },
     };
   }
@@ -303,4 +349,35 @@ export class SsoService implements DashboardSso {
 function isUniqueViolation(err: unknown): boolean {
   const code = (e: unknown) => (e as { code?: unknown } | null)?.code;
   return code(err) === '23505' || code((err as { cause?: unknown })?.cause) === '23505';
+}
+
+const asRole = (value: unknown): PersonRole | null =>
+  (PERSON_ROLES as readonly unknown[]).includes(value) ? (value as PersonRole) : null;
+
+// Keeps the three roles, each with a short list of distinct values.
+function cleanRoleMap(map: RoleMap): RoleMap {
+  const out: RoleMap = {};
+  for (const role of PERSON_ROLES) {
+    const values = [...new Set((map[role] ?? []).map((v) => v.trim()).filter(Boolean))];
+    if (values.length > 0) out[role] = values;
+  }
+  return out;
+}
+
+// The role a sign-in gets: the highest one that a value of the role claim
+// gives, otherwise the tenant's default, otherwise none. The claim may be
+// one string or a list of them. Anything else names no group.
+function roleFor(
+  claim: unknown,
+  login: Pick<SsoLogin, 'role_map' | 'default_role'>,
+): PersonRole | null {
+  const groups = new Set(
+    (Array.isArray(claim) ? claim : [claim]).filter(
+      (v): v is string => typeof v === 'string',
+    ),
+  );
+  for (const role of [...PERSON_ROLES].reverse()) {
+    if ((login.role_map[role] ?? []).some((value) => groups.has(value))) return role;
+  }
+  return asRole(login.default_role);
 }

@@ -80,8 +80,69 @@ party.
 - **A person's access ends when their session ends**, at sign-out or after
   12 hours. Removing them at the identity provider stops new sign-ins, not a
   session already open. There is no back-channel logout yet.
-- **Everyone who signs in is an admin.** There are no roles for people yet.
-  Allowed domains and the provider's own assignment of the app decide who
-  can sign in.
+- ~~Everyone who signs in is an admin.~~ People have roles since the
+  addendum of 2026-12-07, below.
 - **No SAML.** OIDC covers the providers buyers use today. SAML would be
   another relying party behind the same session model.
+
+## Addendum, 2026-12-07: roles for people
+
+Until now everyone who signed in was an admin. A reviewer who only needs
+to read could change a policy, and any signed-in person could turn
+"require SSO" off. People now have one of three roles.
+
+| Role | May |
+|---|---|
+| viewer | Read everything except keys. Run a policy simulation, which records nothing |
+| approver | The same, and answer approval requests |
+| admin | Everything: policies, agents, the kill switch, keys, sign-in settings, what traces keep |
+
+### Where a role comes from
+
+From the identity provider, at sign-in. The tenant names a claim of the ID
+token that lists a person's groups (`role_claim`, `groups` by default) and
+says which values of it give which role (`role_map`). A person gets the
+highest role any of their groups gives. The claim may be a list or one
+string. So who is an admin is decided where the organisation already
+decides who is in which group, and Riskbound keeps no list of people.
+
+`default_role` is the role for a person no group matches. It may be null,
+and then such a person **may not sign in**. That is the setting for a new
+tenant: a person gets in because someone gave their group a role, not
+because nobody said no.
+
+### How it is enforced
+
+In the auth guard, for every route, after the key check
+(`src/modules/auth/api-key.guard.ts`). A person needs **viewer to read
+(GET) and admin for anything else**, unless the route says otherwise with
+`@People(...)`. So a new route that changes something is closed to viewers
+and approvers until someone decides it should not be. Three routes say
+otherwise: answering an approval (approver), a policy simulation (viewer)
+and signing out (viewer). Keys need admin to read as well.
+
+A refusal is 403 `role_required` and says which role is needed. The
+dashboard hides what a role cannot do, but the API is what refuses.
+
+### What stays as it was
+
+- **API keys have no role.** An admin key is for a machine and may do
+  everything, as before. With "require SSO" on, people cannot sign in to
+  the dashboard with one.
+- **Tenants that already used SSO keep admin for everyone.** The migration
+  sets their `default_role` to `admin`, so an upgrade locks nobody out.
+  They can tighten it by mapping groups and clearing the default.
+- **A role is fixed for the session**, up to 12 hours. A change at the
+  identity provider or in the mapping reaches a person at their next
+  sign-in. There is still no back-channel logout.
+
+### What this does not do
+
+- **No list of people, no SCIM.** A person exists only as their sessions.
+- **No role per agent or per tool.** A role covers the whole tenant.
+- **Nothing finer than three roles.** An approver can answer any approval.
+- **The ID token must carry the claim.** Groups that are only in the
+  UserInfo response, or that the provider sends as a link when there are
+  too many, are not read.
+- **SAML is still not built.**
+

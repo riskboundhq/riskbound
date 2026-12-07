@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
-import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
+import { ApiKeyGuard, CurrentPrincipal, People, Roles } from '../auth/api-key.guard';
 import { actorOf, type Principal } from '../auth/api-keys.service';
 import { POLICY_STORE, PolicyStore } from './policy.store';
 
@@ -52,6 +52,8 @@ export class PolicyController {
   }
 
   // Tries one request against a draft and the live policy. Records nothing.
+  // A simulation records nothing, so anyone who may read may run one.
+  @People('viewer')
   @Post('policies/simulate')
   @HttpCode(200)
   simulate(

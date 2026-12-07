@@ -7,6 +7,7 @@ import { LoginForm } from "@/app/login/login-form";
 import { Loading } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { setupState } from "@/lib/api";
+import { can } from "@/lib/roles";
 import { readSession } from "@/lib/session";
 import { AgentKeyStep, PolicyStep } from "./steps";
 
@@ -50,6 +51,9 @@ async function Steps() {
   }
 
   const signedIn = session !== null;
+  // Both steps change the install, so they are for admins. A person signed
+  // in with SSO as something else is told so and not shown the forms.
+  const admin = session !== null && can(session.role, "admin");
   return (
     <ol className="mt-8 grid gap-6">
       <Step n={1} title="Sign in with the admin key" done={signedIn}>
@@ -75,10 +79,18 @@ async function Steps() {
         )}
       </Step>
       <Step n={2} title="Make an agent key" done={state.agentKey}>
-        {signedIn ? <AgentKeyStep done={state.agentKey} /> : <Waiting>Sign in first.</Waiting>}
+        {admin ? (
+          <AgentKeyStep done={state.agentKey} />
+        ) : (
+          <Waiting>{signedIn ? "This step needs the admin role." : "Sign in first."}</Waiting>
+        )}
       </Step>
       <Step n={3} title="Load the starter policy" done={state.policy}>
-        {signedIn ? <PolicyStep done={state.policy} /> : <Waiting>Sign in first.</Waiting>}
+        {admin ? (
+          <PolicyStep done={state.policy} />
+        ) : (
+          <Waiting>{signedIn ? "This step needs the admin role." : "Sign in first."}</Waiting>
+        )}
       </Step>
       {state.done && signedIn && (
         <li className="grid gap-3 rounded-xl border border-border p-4">

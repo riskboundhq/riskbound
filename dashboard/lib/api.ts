@@ -47,6 +47,9 @@ export class ApiError extends Error {
   }
 }
 
+// The backend's code for a call the signed-in person's role may not make.
+const ROLE_REQUIRED = "role_required";
+
 // Every call says it comes from the dashboard. A tenant that requires SSO
 // then refuses an admin key here, while machines keep using theirs.
 export const CLIENT_HEADER = { "x-riskbound-client": "dashboard" };
@@ -99,6 +102,9 @@ export async function callApi<T>(path: string, init?: { method?: Method; body?: 
     if (err instanceof ApiError && err.code === "sso_required" && session.kind === "key") {
       redirect("/login?sso_required=1");
     }
+    // The person's role may not do this. The session is fine, so the page or
+    // action that asked shows the backend's message.
+    if (err instanceof ApiError && err.status === 403 && err.code === ROLE_REQUIRED) throw err;
     // A revoked key or an ended SSO session, or a key that lost its role.
     if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
       redirect("/login?expired=1");
@@ -129,6 +135,19 @@ export async function downloadFromApi(
     });
   } catch {
     return new NextResponse("Riskbound could not be reached. Try again.", { status: 502 });
+  }
+  if (res.status === 403) {
+    // A role that may not have this file keeps its session and is told why.
+    const refused = (await res.json().catch(() => null)) as {
+      code?: unknown;
+      message?: unknown;
+    } | null;
+    if (refused?.code === ROLE_REQUIRED) {
+      return new NextResponse(
+        typeof refused.message === "string" ? refused.message : "Your role may not download this.",
+        { status: 403 },
+      );
+    }
   }
   if (res.status === 401 || res.status === 403) {
     return NextResponse.redirect(new URL("/login?expired=1", request.url));

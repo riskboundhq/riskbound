@@ -15,8 +15,40 @@ function details(params: Record<string, unknown>) {
     }));
 }
 
-export function ApprovalsList({ items, now }: { items: PendingApproval[]; now: number }) {
+// `canAnswer` is false for a viewer, who sees the requests without the
+// Approve and Reject controls.
+export function ApprovalsList({
+  items,
+  now,
+  canAnswer,
+}: {
+  items: PendingApproval[];
+  now: number;
+  canAnswer: boolean;
+}) {
   if (items.length === 0) return <Empty>Nothing is waiting for a decision.</Empty>;
+  if (!canAnswer) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">
+          You can see requests. Answering them needs the approver role.
+        </p>
+        <Requests items={items} now={now} canAnswer={false} />
+      </div>
+    );
+  }
+  return <Requests items={items} now={now} canAnswer />;
+}
+
+function Requests({
+  items,
+  now,
+  canAnswer,
+}: {
+  items: PendingApproval[];
+  now: number;
+  canAnswer: boolean;
+}) {
   return (
     <ul className="space-y-3">
       {items.map((a) => {
@@ -56,7 +88,7 @@ export function ApprovalsList({ items, now }: { items: PendingApproval[]; now: n
                   <span className="tabular">{timeLeft(a.expiresAt, now)}</span>
                 </p>
               </div>
-              <ApprovalActions id={a.id} />
+              {canAnswer && <ApprovalActions id={a.id} />}
             </div>
           </li>
         );

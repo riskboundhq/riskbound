@@ -12,8 +12,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api } from "@/lib/api";
+import { api, requireSession } from "@/lib/api";
 import { dateTime } from "@/lib/format";
+import { can } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Risk" };
 
@@ -24,13 +25,21 @@ export default function WatchPage() {
         title="Risk"
         description="Every agent seen, the tools it used and how its requests ended. Open an agent for its risk score and what its behaviour model has learned."
       >
-        <SaveScores windowDays={30} />
+        <Suspense fallback={null}>
+          <SaveControl />
+        </Suspense>
       </PageHeader>
       <Suspense fallback={<Loading rows={5} />}>
         <Inventory />
       </Suspense>
     </div>
   );
+}
+
+// Saving scores writes to the record, so it is for admins.
+async function SaveControl() {
+  const { role } = await requireSession();
+  return can(role, "admin") ? <SaveScores windowDays={30} /> : null;
 }
 
 async function Inventory() {

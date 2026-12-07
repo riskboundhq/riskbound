@@ -26,6 +26,9 @@ export interface OidcIdentity {
   email: string | null;
   emailVerified: boolean;
   name: string | null;
+  // Every claim of the ID token, after its signature and its checks. The
+  // caller reads the role claim from here.
+  claims: Record<string, unknown>;
 }
 
 interface Discovery {
@@ -183,6 +186,7 @@ export class OidcClient {
       email: typeof claims.email === 'string' ? claims.email : null,
       emailVerified: claims.email_verified === true || claims.email_verified === 'true',
       name: typeof claims.name === 'string' ? claims.name : null,
+      claims,
     };
   }
 

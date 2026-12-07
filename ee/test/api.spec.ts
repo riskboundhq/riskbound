@@ -159,7 +159,11 @@ describe('SSO over HTTP', () => {
     provider = await new MockOidcProvider({
       clientId: 'riskbound-dashboard',
       clientSecret: 'api-test-sso-secret',
-      users: [{ sub: 'u-dana', email: 'dana@example.com', name: 'Dana Reviewer' }],
+      users: [
+        { sub: 'u-dana', email: 'dana@example.com', name: 'Dana Reviewer' },
+        { sub: 'u-ann', email: 'ann@example.com', name: 'Ann', groups: ['approvers'] },
+        { sub: 'u-vic', email: 'vic@example.com', name: 'Vic', groups: ['staff'] },
+      ],
     }).start();
     const [tenant] = await db.insert(tenants).values({ name: 'SSO Co' }).returning();
     const id = tenant!.id;
@@ -189,13 +193,16 @@ describe('SSO over HTTP', () => {
         client_id: 'riskbound-dashboard',
         client_secret_name: 'sso-co',
         require_sso: requireSso,
+        // Dana has no group, and is an admin by the default.
+        role_map: { approver: ['approvers'], viewer: ['staff'] },
+        default_role: 'admin',
         actor: 'setup',
       },
     });
 
   // The dashboard's side of the round trip, with the browser step done by
   // the mock provider.
-  async function signIn(): Promise<string> {
+  async function signIn(sub = 'u-dana'): Promise<string> {
     const opaque = () => randomBytes(32).toString('base64url');
     const state = opaque();
     const nonce = opaque();
@@ -210,7 +217,7 @@ describe('SSO over HTTP', () => {
       },
     });
     expect(start.status).toBe(200);
-    const back = provider.approve(start.body.authorizationUrl, 'u-dana');
+    const back = provider.approve(start.body.authorizationUrl, sub);
     expect(back.searchParams.get('state')).toBe(state);
     const finish = await http('POST', '/v1/sso/sign-in/finish', {
       body: {
@@ -222,7 +229,7 @@ describe('SSO over HTTP', () => {
       },
     });
     expect(finish.status).toBe(200);
-    expect(finish.body.person).toMatchObject({ name: 'Dana Reviewer' });
+    expect(finish.body.person.subject).toBe(sub);
     return finish.body.token as string;
   }
 
@@ -337,6 +344,118 @@ describe('SSO over HTTP', () => {
       signedOut: true,
     });
     expect((await http('GET', '/v1/auth/key', { key: token })).status).toBe(401);
+  });
+
+  it('holds each person to their role, on every route', async () => {
+    expect((await settings(false)).status).toBe(200);
+    const viewer = await signIn('u-vic');
+    const approver = await signIn('u-ann');
+    const admin = await signIn('u-dana');
+    const whoAmI = async (key: string) =>
+      (await http('GET', '/v1/auth/key', { key })).body.person.role;
+    expect([await whoAmI(viewer), await whoAmI(approver), await whoAmI(admin)]).toEqual([
+      'viewer',
+      'approver',
+      'admin',
+    ]);
+
+    // A viewer reads, and may run a simulation, which records nothing.
+    for (const path of [
+      '/v1/tenant',
+      '/v1/decisions',
+      '/v1/approvals',
+      '/v1/policies',
+      '/v1/agents',
+      '/v1/runs',
+      '/v1/standards',
+      '/v1/events/verify',
+      '/v1/sso',
+    ]) {
+      expect((await http('GET', path, { key: viewer })).status, path).toBe(200);
+    }
+    const simulate = {
+      agent: 'support-bot',
+      tool: 'refund',
+      params: REFUND(100),
+    };
+    expect(
+      (await http('POST', '/v1/policies/simulate', { key: viewer, body: simulate }))
+        .status,
+    ).toBe(200);
+
+    // A viewer changes nothing, and does not see keys.
+    const refused = async (
+      key: string,
+      method: 'GET' | 'POST' | 'PUT',
+      path: string,
+      body?: unknown,
+    ) => {
+      const res = await http(method, path, { key, body });
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(res.body.code, `${method} ${path}`).toBe('role_required');
+    };
+    const approval = await pendingApproval();
+    const changes: Array<['POST' | 'PUT' | 'GET', string, unknown?]> = [
+      ['POST', `/v1/approvals/${approval}/resolve`, { approve: true, resolved_by: 'x' }],
+      ['POST', '/v1/policies', { source: REFUND_POLICY }],
+      ['POST', '/v1/policies/1/activate', { actor: 'x' }],
+      ['POST', '/v1/kill-switch', { on: true, actor: 'x', reason: 'x' }],
+      ['POST', '/v1/agents/support-bot/status', { status: 'paused', actor: 'x' }],
+      ['POST', '/v1/keys', { name: 'k', role: 'agent' }],
+      ['GET', '/v1/keys'],
+      ['GET', '/v1/gateway-keys'],
+      ['PUT', '/v1/runs/settings', { content_mode: 'store', actor: 'x' }],
+      [
+        'PUT',
+        '/v1/sso/settings',
+        { login_name: 'x', issuer: 'https://x.test', client_id: 'x', actor: 'x' },
+      ],
+      [
+        'POST',
+        '/v1/decisions',
+        { agent: 'support-bot', tool: 'refund', params: REFUND(1) },
+      ],
+    ];
+    for (const [method, path, body] of changes) await refused(viewer, method, path, body);
+
+    // An approver answers the request, and is named. Nothing else changes.
+    for (const [method, path, body] of changes.slice(1)) {
+      await refused(approver, method, path, body);
+    }
+    const resolved = await http('POST', `/v1/approvals/${approval}/resolve`, {
+      key: approver,
+      body: { approve: true, resolved_by: 'someone else' },
+    });
+    expect(resolved.status).toBe(200);
+    const [answered] = (await db.select().from(events))
+      .filter((e) => e.type === 'approval.resolved' && e.payload.approval_id === approval)
+      .map((e) => e.payload);
+    expect(answered).toMatchObject({ resolved_by: 'Ann <ann@example.com>' });
+
+    // An admin may do all of it. Reading keys stands for the rest.
+    expect((await http('GET', '/v1/keys', { key: admin })).status).toBe(200);
+    expect(
+      (
+        await http('POST', '/v1/policies', {
+          key: admin,
+          body: { source: REFUND_POLICY },
+        })
+      ).status,
+    ).toBe(201);
+
+    // The kill switch is still off, and anyone may sign out.
+    expect((await http('GET', '/v1/tenant', { key: admin })).body.killSwitch).toBe(false);
+    expect((await http('POST', '/v1/sso/sign-out', { key: viewer })).body).toEqual({
+      signedOut: true,
+    });
+    expect((await http('GET', '/v1/tenant', { key: viewer })).status).toBe(401);
+  });
+
+  it('leaves admin keys as they were: no role applies to a key', async () => {
+    expect((await http('GET', '/v1/keys', { key: ssoAdmin })).status).toBe(200);
+    expect(
+      (await http('GET', '/v1/auth/key', { key: ssoAdmin })).body,
+    ).not.toHaveProperty('person');
   });
 
   it('shows the settings, but never the secret', async () => {
