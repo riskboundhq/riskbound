@@ -12,7 +12,7 @@ export const aiuc1: Framework = {
   publisher: 'AIUC',
   edition: 'AIUC-1, Q4 2026 release (15 October 2026)',
   source: 'https://www.aiuc-1.com',
-  catalogVersion: '1.0.0',
+  catalogVersion: '1.1.0',
   scope:
     'AIUC-1 is a standard for AI agents, with requirements in six domains. Several are about what an agent may do and the records of it, where Riskbound helps. Many are about model outputs, data and third-party testing, where it does not. AIUC-1 changes every quarter, so check the release you are assessed against.',
   items: [
@@ -176,9 +176,10 @@ export const aiuc1: Framework = {
         'signed-evidence',
         'evidence-sealing',
         'result-reporting',
+        'run-traces',
       ],
-      why: 'Every agent action through Riskbound, its outcome, approval and result is logged in a signed chain that an outside party can check.',
-      gaps: 'Model inputs and outputs are not logged, nor actions that bypass Riskbound.',
+      why: 'Every agent action through Riskbound, its outcome, approval and result is logged in a signed chain that an outside party can check. Traces add the steps that led to an action.',
+      gaps: 'Actions that bypass Riskbound are not logged. A trace holds that a model was called and a hash of what it read and wrote, not the text, unless you turn storing on. Steps an agent reports are its own account.',
       unsure: TITLE_ONLY,
     },
     {

@@ -403,6 +403,34 @@ export const CONTROLS: Record<ControlId, Control> = {
       };
     },
   },
+  'run-traces': {
+    id: 'run-traces',
+    name: 'Traces of agent runs',
+    what: 'Records the steps of an agent run (model calls, retrievals, tool calls) next to the decisions made in it, and seals each closed run with a digest in the evidence log. Steps the gateway records were seen by Riskbound. Steps an agent reports through the SDK are its own account. No prompt or document text is kept unless the tenant turns storing on. Steps are deleted after a retention period, and the seal of each run stays.',
+    where: 'src/modules/traces, ADR 0029',
+    read(e) {
+      const t = e.traces;
+      const share = (part: number, whole: number) =>
+        whole === 0 ? '0%' : `${Math.round((part / whole) * 100)}%`;
+      return {
+        status: t.runs + t.steps > 0 ? 'in_use' : 'no_activity',
+        summary:
+          t.runs + t.steps > 0
+            ? `${plural(t.runs, 'run')} and ${plural(t.steps, 'step')} recorded in the window, ${t.sealed} sealed. ${share(t.gatewaySteps, t.steps)} of the steps were recorded by the gateway, the rest reported by agents. ${share(t.decisionsInRuns, e.decisions.total)} of decisions name their run.`
+            : 'No run recorded in the window. Traces come from the SDK run() call or from the gateway.',
+        figures: [
+          { label: 'Runs started', value: t.runs },
+          { label: 'Runs sealed', value: t.sealed },
+          { label: 'Steps recorded', value: t.steps },
+          { label: 'Steps recorded by the gateway', value: t.gatewaySteps },
+          { label: 'Steps reported by agents', value: t.steps - t.gatewaySteps },
+          { label: 'Decisions that name their run', value: t.decisionsInRuns },
+          { label: 'Text of traces is kept', value: t.storesText },
+        ],
+        samples: [],
+      };
+    },
+  },
   'failure-groups': {
     id: 'failure-groups',
     name: 'Failure groups (Watch)',

@@ -1,4 +1,9 @@
-import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto';
+import {
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  randomUUID,
+} from 'node:crypto';
 import { canonicalJson, verifyPack } from '../scripts/verify-standards-pack';
 import { EvidenceUnavailableError, NotFoundError } from '../src/common/errors';
 import { eq } from 'drizzle-orm';
@@ -8,6 +13,8 @@ import { EvidenceCollector } from '../src/modules/standards/evidence-collector';
 import { FRAMEWORKS } from '../src/modules/standards/frameworks';
 import { itemEvidenceStatus, type SignedPack } from '../src/modules/standards/pack';
 import { StandardsService } from '../src/modules/standards/standards.service';
+import { InMemoryRateLimiter } from '../src/modules/limits/rate-limiter';
+import { TracesService } from '../src/modules/traces/traces.service';
 import { CONTROL_IDS } from '../src/modules/standards/types';
 import { runWithTenant } from '../src/db/tenant-scope';
 import { REFUND_POLICY, setup, type SwitchableSigner } from './helpers';
@@ -261,6 +268,95 @@ when { context.screening.secrets };
     const off = await screening(plain);
     expect(off.status).toBe('off');
     expect(off.summary).toMatch(/change no outcome/);
+  });
+});
+
+describe('traces as evidence', () => {
+  it('counts runs and steps, and says who recorded them', async () => {
+    const t = await setup();
+    const traces = new TracesService(
+      t.appDb,
+      t.eventLog,
+      new InMemoryRateLimiter(t.clock),
+      t.clock,
+    );
+    const step = (id: string, seq: number) => ({
+      id,
+      seq,
+      kind: 'tool' as const,
+      name: 'refund',
+      status: 'ok' as const,
+      startedAt: t.clock(),
+      endedAt: t.clock(),
+    });
+    const control = async (framework = 'eu-ai-act') =>
+      (await standardsFor(t).report(t.tenantId, framework, 30)).controls.find(
+        (c) => c.control === 'run-traces',
+      )!;
+
+    expect((await control()).status).toBe('no_activity');
+
+    // One run an agent reports and closes, with a decision made in it.
+    const reported = randomUUID();
+    const agent = {
+      tenantId: t.tenantId,
+      keyId: randomUUID(),
+      role: 'agent' as const,
+      agents: [],
+    };
+    await traces.ingest(
+      t.tenantId,
+      {
+        run: { id: reported, agent: 'support-bot', startedAt: t.clock() },
+        steps: [step('00000000000000a1', 1), step('00000000000000a2', 2)],
+      },
+      agent,
+    );
+    await t.decisions.decide(t.tenantId, {
+      agent: 'support-bot',
+      tool: 'refund',
+      params: { amount_minor: 4_000, currency: 'USD' },
+      runId: reported,
+    });
+    await t.refund(4_000);
+    await traces.end(t.tenantId, reported, 'ok', agent);
+    // One the gateway records, still open.
+    const { principal } = await t.gatewayCaller(['support-bot']);
+    await traces.ingest(
+      t.tenantId,
+      {
+        run: { id: randomUUID(), agent: 'support-bot', startedAt: t.clock() },
+        steps: [step('00000000000000b1', 1)],
+      },
+      principal,
+    );
+
+    const on = await control();
+    expect(on.status).toBe('in_use');
+    expect(Object.fromEntries(on.figures.map((f) => [f.label, f.value]))).toEqual({
+      'Runs started': 2,
+      'Runs sealed': 1,
+      'Steps recorded': 3,
+      'Steps recorded by the gateway': 1,
+      'Steps reported by agents': 2,
+      'Decisions that name their run': 1,
+      'Text of traces is kept': false,
+    });
+    expect(on.summary).toContain('33% of the steps were recorded by the gateway');
+    expect(on.summary).toContain('50% of decisions name their run');
+
+    // It backs the record-keeping items, which stay partial.
+    const report = await standardsFor(t).report(t.tenantId, 'eu-ai-act', 30);
+    const article12 = report.items.find((i) => i.id === 'art-12')!;
+    expect(article12.controls).toContain('run-traces');
+    expect(article12.coverage).toBe('partial');
+    // The six-month retention items do not lean on traces, whose steps are
+    // deleted sooner.
+    for (const id of ['art-19', 'art-26-6']) {
+      expect(report.items.find((i) => i.id === id)!.controls).not.toContain('run-traces');
+    }
+    expect((await control('iso-42001')).status).toBe('in_use');
+    expect((await control('aiuc-1')).status).toBe('in_use');
   });
 });
 

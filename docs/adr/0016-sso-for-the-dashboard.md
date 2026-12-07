@@ -223,6 +223,7 @@ themselves. The session cookie itself stays `SameSite=Strict`.
 - **No single logout.** Signing out ends the Riskbound session only.
 - **One provider and one certificate per tenant.** A provider rotating its
   certificate needs the setting changed at the same moment.
-- **No settings page.** As for OpenID Connect, sign-in is set up through
-  the API.
+- **A settings page since 2026-12-08.** An admin sets up sign-in in the
+  dashboard at `/settings/sign-in`, or through the API as before.
+  Requiring SSO is a separate switch that asks first.
 

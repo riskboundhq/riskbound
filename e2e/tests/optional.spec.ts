@@ -117,6 +117,59 @@ test('SSO: settings are readable and a sign-in for an unknown tenant fails close
   // required. The core flow 4 already does this through the browser.
 });
 
+test('SSO: an admin sets up sign-in on the settings page', async ({ page }) => {
+  test.skip(
+    !(await hasFeature(admin, 'sso', '/v1/sso')),
+    'SSO is Enterprise, and this server runs without it',
+  );
+
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Admin');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  // The link is offered to an admin on a server that runs SSO.
+  await page.getByRole('link', { name: 'Single sign-on' }).click();
+  await expect(page).toHaveURL(/\/settings\/sign-in/);
+
+  const loginName = `e2e-${t.runId}`.toLowerCase();
+  // A directory name holds commas. It is one group, not three.
+  const adminGroup = 'CN=Riskbound Admins,OU=Groups,DC=example';
+  await page.locator('#sso-login-name').fill(loginName);
+  await page.locator('#sso-oidc-issuer').fill('https://idp.example.com');
+  await page.locator('#sso-oidc-client').fill('riskbound-e2e');
+
+  // With no admin group the page warns, and asks before it saves.
+  await expect(page.getByTestId('sso-no-admin')).toBeVisible();
+  await page.locator('#sso-role-admin').fill(adminGroup);
+  await expect(page.getByTestId('sso-no-admin')).toHaveCount(0);
+  await page.locator('#sso-role-viewer').fill('viewers\nreaders');
+  await page.locator('#sso-domains').fill('example.com');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByTestId('sso-saved')).toContainText(loginName);
+
+  const saved = (await admin.raw('GET', '/v1/sso')).body as {
+    configured: boolean;
+    loginName: string;
+    requireSso: boolean;
+    roleMap: Record<string, string[]>;
+    allowedDomains: string[];
+  };
+  expect(saved.configured).toBe(true);
+  expect(saved.loginName).toBe(loginName);
+  expect(saved.roleMap.admin).toEqual([adminGroup]);
+  expect(saved.roleMap.viewer).toEqual(['viewers', 'readers']);
+  expect(saved.allowedDomains).toEqual(['example.com']);
+  // Saving never requires SSO: that is its own switch, and it asks first.
+  expect(saved.requireSso).toBe(false);
+  await expect(page.getByTestId('sso-require-state')).toBeVisible();
+
+  // The saved groups come back one on each line after a reload.
+  await page.reload();
+  await expect(page.locator('#sso-role-admin')).toHaveValue(adminGroup);
+});
+
 test('Community: Enterprise routes answer 402 with a clear message', async () => {
   const edition = await serverEdition();
   test.skip(edition?.edition !== 'community', 'Runs only against a Community server');

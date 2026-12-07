@@ -6,7 +6,10 @@ import {
   events,
   policies,
   riskScores,
+  runSteps,
+  runs,
   tenants,
+  traceSettings,
 } from '../../db/schema';
 import type { Db } from '../../db/types';
 import type { EvidenceService } from '../evidence/evidence.service';
@@ -99,6 +102,21 @@ export interface TenantEvidence {
   };
   killSwitch: { on: boolean; changesInWindow: number; agentStatusChanges: number };
   riskScores: { saved: number; agents: number };
+  // Traces (ADR 0029), from the runs started and the steps received in the
+  // window.
+  traces: {
+    runs: number;
+    // Runs closed and sealed with a run.closed event in the window.
+    sealed: number;
+    steps: number;
+    // Steps the gateway recorded itself, as opposed to steps an agent
+    // reported.
+    gatewaySteps: number;
+    // Decisions in the window that name the run they were made in.
+    decisionsInRuns: number;
+    // Whether this tenant keeps the text of its traces.
+    storesText: boolean;
+  };
   // Content screening (ADR 0027), from the decisions made in the window.
   screening: {
     // Decisions whose event carries a screening record.
@@ -333,6 +351,42 @@ export class EvidenceCollector {
       .from(events)
       .where(made);
 
+    const [[tracedRuns], [tracedSteps], [inRuns], [traceSetting]] = await Promise.all([
+      this.db
+        .select({ runs: sql<number>`count(*)::int` })
+        .from(runs)
+        .where(
+          and(
+            eq(runs.tenantId, tenantId),
+            gte(runs.startedAt, window.from),
+            lte(runs.startedAt, window.to),
+          ),
+        ),
+      this.db
+        .select({
+          steps: sql<number>`count(*)::int`,
+          gateway: sql<number>`count(*) filter (where ${runSteps.source} = 'gateway')::int`,
+        })
+        .from(runSteps)
+        .where(
+          and(
+            eq(runSteps.tenantId, tenantId),
+            gte(runSteps.receivedAt, window.from),
+            lte(runSteps.receivedAt, window.to),
+          ),
+        ),
+      this.db
+        .select({
+          count: sql<number>`count(*) filter (where ${events.payload}->>'run_id' is not null)::int`,
+        })
+        .from(events)
+        .where(made),
+      this.db
+        .select({ mode: traceSettings.contentMode })
+        .from(traceSettings)
+        .where(eq(traceSettings.tenantId, tenantId)),
+    ]);
+
     const typeCounts = Object.fromEntries(byType.map((r) => [r.type, r.count]));
     const count = (type: string) => typeCounts[type] ?? 0;
     const sum = (rows: { count: number }[]) => rows.reduce((n, r) => n + r.count, 0);
@@ -406,6 +460,14 @@ export class EvidenceCollector {
         agentStatusChanges: count('agent.status_changed'),
       },
       riskScores: { saved: scores[0]?.saved ?? 0, agents: scores[0]?.agents ?? 0 },
+      traces: {
+        runs: tracedRuns?.runs ?? 0,
+        sealed: count('run.closed'),
+        steps: tracedSteps?.steps ?? 0,
+        gatewaySteps: tracedSteps?.gateway ?? 0,
+        decisionsInRuns: inRuns?.count ?? 0,
+        storesText: traceSetting?.mode === 'store',
+      },
       screening: {
         screened: screened?.screened ?? 0,
         withFindings: screened?.withFindings ?? 0,
