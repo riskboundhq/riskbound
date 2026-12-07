@@ -285,3 +285,24 @@ nothing.
 - **Reads through the database, not the API, are not recorded.**
 - **Retention is one setting for the server**, not one for each tenant.
 
+## Addendum, 2026-12-08: traces as standards evidence
+
+Traces are a control in the standards catalogs, `run-traces`. A pack and
+its report show, for the period: runs started and sealed, steps recorded,
+how many of them the gateway recorded and how many agents reported, how
+many decisions name their run, and whether the tenant keeps text.
+
+It is named under the items about recording events: EU AI Act Article 12,
+ISO/IEC 42001 A.6.2.8 and AIUC-1 E015. Coverage of each stays partial, and
+the gaps now say what a trace is and is not: it holds that a model was
+called and a hash of what it read and wrote, not the text unless storing
+is on, and steps an agent reports are its own account.
+
+It is **not** named under the items about keeping logs for six months (EU
+AI Act Articles 19 and 26(6)). Steps are deleted after a retention period,
+90 days by default. Those items rest on the event log, which is never
+deleted, and on the seals. A tenant that needs steps for longer raises
+`TRACE_RETENTION_DAYS` or keeps an export.
+
+The three catalogs that changed are now version 1.1.0.
+

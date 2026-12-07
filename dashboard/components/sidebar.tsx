@@ -6,6 +6,7 @@ import {
   BadgeCheck,
   Bot,
   FileCheck2,
+  Fingerprint,
   Inbox,
   KeyRound,
   LayoutDashboard,
@@ -26,6 +27,8 @@ interface NavLink {
   icon: LucideIcon;
   // Only an admin may open it, so nobody else is offered it.
   adminOnly?: boolean;
+  // Only when the backend runs Enterprise single sign-on.
+  ssoOnly?: boolean;
 }
 
 // The same three jobs as the product: operate the agents day to day, watch
@@ -53,6 +56,19 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
     links: [
       { href: "/policies", label: "Policies", icon: ScrollText },
       { href: "/keys", label: "Keys", icon: KeyRound, adminOnly: true },
+      // Enterprise: only when the single sign-on settings page is in this
+      // build. Shown to an admin, and only when the backend runs SSO.
+      ...(DASHBOARD_EE
+        ? [
+            {
+              href: "/settings/sign-in",
+              label: "Single sign-on",
+              icon: Fingerprint,
+              adminOnly: true,
+              ssoOnly: true,
+            },
+          ]
+        : []),
     ],
   },
   {
@@ -68,8 +84,17 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
 
 // The links with no active state. Rendered on its own while the current
 // path and the person's role are not known yet, so the shell can prerender.
-// Admin-only links are left out until the role says otherwise.
-export function NavLinks({ pathname, admin = false }: { pathname?: string; admin?: boolean }) {
+// Admin-only links are left out until the role says otherwise, and the
+// single sign-on link until the backend says it runs SSO.
+export function NavLinks({
+  pathname,
+  admin = false,
+  sso = false,
+}: {
+  pathname?: string;
+  admin?: boolean;
+  sso?: boolean;
+}) {
   return (
     <nav
       aria-label="Main"
@@ -80,8 +105,9 @@ export function NavLinks({ pathname, admin = false }: { pathname?: string; admin
           <p className="hidden px-3 pb-2 text-[11px] text-muted-foreground/60 md:block">
             {group.title}
           </p>
-          {group.links.map(({ href, label, icon: Icon, adminOnly }) => {
+          {group.links.map(({ href, label, icon: Icon, adminOnly, ssoOnly }) => {
             if (adminOnly && !admin) return null;
+            if (ssoOnly && !sso) return null;
             const active =
               pathname !== undefined &&
               (href === "/" ? pathname === "/" : pathname.startsWith(href));
@@ -111,6 +137,6 @@ export function NavLinks({ pathname, admin = false }: { pathname?: string; admin
 }
 
 // Reads the current path to mark the active link. Must sit inside Suspense.
-export function Sidebar({ admin }: { admin: boolean }) {
-  return <NavLinks pathname={usePathname()} admin={admin} />;
+export function Sidebar({ admin, sso = false }: { admin: boolean; sso?: boolean }) {
+  return <NavLinks pathname={usePathname()} admin={admin} sso={sso} />;
 }

@@ -12,7 +12,7 @@ export const iso42001: Framework = {
   publisher: 'ISO/IEC',
   edition: 'ISO/IEC 42001:2023',
   source: 'https://www.iso.org/standard/42001',
-  catalogVersion: '1.0.0',
+  catalogVersion: '1.1.0',
   scope:
     "ISO/IEC 42001 sets requirements for an AI management system: an organization's policies, roles, processes and records. Riskbound is not a management system. It gives controls on agent actions and the records that show them working, which an organization can use as Annex A controls and as evidence for clauses 8 to 10. Certification is about the whole organization, and nothing here certifies anything.",
   items: [
@@ -179,9 +179,9 @@ export const iso42001: Framework = {
       group: 'Annex A',
       title: 'AI system recording of event logs',
       coverage: 'partial',
-      controls: ['decision-log', 'signed-evidence', 'evidence-sealing'],
-      why: 'Riskbound records every agent action it decides, with its outcome, approval and result, in a signed hash chain.',
-      gaps: 'Only actions through Riskbound. Model inputs and outputs are not logged. Deciding when logging is needed is yours.',
+      controls: ['decision-log', 'signed-evidence', 'evidence-sealing', 'run-traces'],
+      why: 'Riskbound records every agent action it decides, with its outcome, approval and result, in a signed hash chain. Traces add the steps that led to an action, and each closed run is sealed in that chain.',
+      gaps: 'Only actions and runs that go through Riskbound. A trace holds that a model was called and a hash of what it read and wrote, not the text, unless you turn storing on. Steps an agent reports are its own account, and steps are deleted after a retention period. Deciding when logging is needed is yours.',
       unsure: SECONDARY,
     },
     {

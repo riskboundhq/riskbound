@@ -67,8 +67,8 @@ npx ts-node ee/scripts/mock-oidc-provider.ts --port 4455
 
 Then set, for the backend, `SSO_REDIRECT_URIS=http://localhost:3210/login/sso/callback`
 and `SSO_CLIENT_SECRETS={"demo":"mock-client-secret"}`; for the dashboard,
-`DASHBOARD_URL=http://localhost:3210`. Point a tenant at it with an admin
-key:
+`DASHBOARD_URL=http://localhost:3210`. Point a tenant at it on the Single
+sign-on page (`/settings/sign-in`), or with an admin key:
 
 ```bash
 curl -X PUT localhost:8200/v1/sso/settings -H "authorization: Bearer $ADMIN_KEY" \
@@ -80,20 +80,21 @@ and sign in with organisation `demo`.
 
 ## Pages
 
-| Page          | What it shows                                                                                         |
-| ------------- | ----------------------------------------------------------------------------------------------------- |
-| Overview      | Kill switch, open approvals, the last 24 hours by outcome, evidence chain status                      |
-| Approvals     | Everything waiting for a person, with approve, reject and a note                                      |
-| Decisions     | The decision log, filtered by outcome, 50 at a time                                                   |
-| Runs          | Agent runs, newest first, with their steps, decisions and whether each is sealed                      |
-| Runs / run    | One run as a tree of steps with timings, the decisions made in it, and a check against the evidence   |
-| Agents        | Registered agents and their limits, with pause, resume and kill                                       |
-| Policies      | Versions and which one is live. Write a new version, try requests against it, then make it live       |
-| Watch         | Every agent seen, its tools and how its requests ended. Save every agent's risk score                 |
-| Watch / agent | The risk score in five parts, each with its reasons and inputs, the tools used, saved scores          |
-| Failures      | Failures grouped by cause (policy rule, error type, tool), over 7, 30 or 90 days                      |
-| Evidence      | Runs the full check (chain, signatures, key windows, seals), lists signing keys, downloads the export |
-| Insure        | Enterprise. Exposure, an indicative price and the insurer pack. Only in a build with `ee/`            |
+| Page           | What it shows                                                                                                                                |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview       | Kill switch, open approvals, the last 24 hours by outcome, evidence chain status                                                             |
+| Approvals      | Everything waiting for a person, with approve, reject and a note                                                                             |
+| Decisions      | The decision log, filtered by outcome, 50 at a time                                                                                          |
+| Runs           | Agent runs, newest first, with their steps, decisions and whether each is sealed                                                             |
+| Runs / run     | One run as a tree of steps with timings, the decisions made in it, and a check against the evidence                                          |
+| Agents         | Registered agents and their limits, with pause, resume and kill                                                                              |
+| Policies       | Versions and which one is live. Write a new version, try requests against it, then make it live                                              |
+| Watch          | Every agent seen, its tools and how its requests ended. Save every agent's risk score                                                        |
+| Watch / agent  | The risk score in five parts, each with its reasons and inputs, the tools used, saved scores                                                 |
+| Failures       | Failures grouped by cause (policy rule, error type, tool), over 7, 30 or 90 days                                                             |
+| Evidence       | Runs the full check (chain, signatures, key windows, seals), lists signing keys, downloads the export                                        |
+| Insure         | Enterprise. Exposure, an indicative price and the insurer pack. Only in a build with `ee/`                                                   |
+| Single sign-on | Enterprise, admins only. Set up OpenID Connect or SAML, map groups to roles, require SSO. At `/settings/sign-in`, only in a build with `ee/` |
 
 Overview and Approvals refresh themselves every 10 seconds while the tab is
 open.
@@ -106,6 +107,5 @@ npm run lint && npm run format:check && npm run typecheck && npm run build
 
 ## Not built yet
 
-A diff between policy versions, charts, and pages for Slack and SSO
-settings (they are set through the API,
-`/v1/slack` and `/v1/sso`).
+A diff between policy versions, charts, and a page for Slack settings
+(they are set through the API, `/v1/slack`).

@@ -10,7 +10,7 @@ export const euAiAct: Framework = {
   publisher: 'European Union',
   edition: 'Regulation (EU) 2024/1689',
   source: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
-  catalogVersion: '1.0.0',
+  catalogVersion: '1.1.0',
   scope:
     'Most articles mapped here apply to high-risk AI systems, to their providers or their deployers. Whether an agent is high-risk, and which role you hold, is a legal question Riskbound cannot answer. Riskbound gives controls and records for the actions agents take through it. This mapping helps prepare for an assessment. It is not legal advice and does not show conformity.',
   items: [
@@ -47,9 +47,10 @@ export const euAiAct: Framework = {
         'signed-evidence',
         'evidence-sealing',
         'result-reporting',
+        'run-traces',
       ],
-      why: 'Article 12 asks that high-risk systems allow automatic recording of events over their lifetime. Riskbound records every agent action it decides, its outcome, approval and result, automatically and in a signed chain.',
-      gaps: 'Logging must be built into the AI system itself. Riskbound covers only actions that go through it, not model inputs and outputs, and not the specific fields Article 12 lists for some systems.',
+      why: 'Article 12 asks that high-risk systems allow automatic recording of events over their lifetime. Riskbound records every agent action it decides, its outcome, approval and result, automatically and in a signed chain. Traces add the steps that led to an action, and each closed run is sealed in that chain.',
+      gaps: 'Logging must be built into the AI system itself. Riskbound covers only actions that go through it, and not the specific fields Article 12 lists for some systems. A trace holds that a model was called and a hash of what it read and wrote, not the text, unless you turn storing on. Steps an agent reports are its own account. Steps are deleted after a retention period, while decisions and seals are kept.',
       unsure: null,
     },
     {

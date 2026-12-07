@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { signOut } from "@/app/actions";
 import { NavLinks, Sidebar } from "@/components/sidebar";
-import { api, requireSession } from "@/lib/api";
+import { api, backendEdition, requireSession } from "@/lib/api";
+import { DASHBOARD_EE } from "@/lib/edition";
 import { can, roleLabel } from "@/lib/roles";
 
 // The shell renders at once. Anything that needs the session streams in.
@@ -34,10 +35,15 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
   );
 }
 
-// The links depend on the role, so they wait for the session.
+// The links depend on the role, so they wait for the session. The single
+// sign-on settings link is for an admin, in a build with the Enterprise
+// pages, on a backend that runs SSO. Nobody else is asked about the edition.
 async function Nav() {
   const { role } = await requireSession();
-  return <Sidebar admin={can(role, "admin")} />;
+  const admin = can(role, "admin");
+  const sso =
+    DASHBOARD_EE && admin ? ((await backendEdition())?.features.includes("sso") ?? false) : false;
+  return <Sidebar admin={admin} sso={sso} />;
 }
 
 async function TopBar() {

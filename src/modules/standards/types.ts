@@ -31,6 +31,7 @@ export const CONTROL_IDS = [
   'result-reporting',
   'watch-score',
   'content-screening',
+  'run-traces',
   'failure-groups',
   'gateway',
 ] as const;
