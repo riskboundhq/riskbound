@@ -28,7 +28,12 @@ import {
   toCedarContext,
 } from '../policy/policy-engine';
 import type { PolicyStore } from '../policy/policy.store';
-import { screen, screeningRecord, type Screening } from '../screening/screening';
+import {
+  findingsOf,
+  screen,
+  screeningRecord,
+  type Screening,
+} from '../screening/screening';
 import { decisionAttributes, failSpan, tracer } from '../telemetry/telemetry';
 import type { EventLog } from './event-log';
 
@@ -333,6 +338,7 @@ export class DecisionsService {
         policyVersion: decisions.policyVersion,
         amountMinor: decisions.amountMinor,
         currency: decisions.currency,
+        screening: decisions.screening,
         createdAt: decisions.createdAt,
         updatedAt: decisions.updatedAt,
         approvalExpiresAt: approvals.expiresAt,
@@ -347,8 +353,10 @@ export class DecisionsService {
     // the decision is read on its own (see get). The log says so already,
     // rather than showing it as still waiting.
     const now = this.deps.clock();
-    return rows.map(({ approvalExpiresAt, ...r }) => ({
+    return rows.map(({ approvalExpiresAt, screening, ...r }) => ({
       ...r,
+      // What screening found, as codes and places, never the text.
+      findings: findingsOf(screening),
       status:
         r.status === 'pending_approval' && approvalExpiresAt && approvalExpiresAt <= now
           ? ('expired' as const)

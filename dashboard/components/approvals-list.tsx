@@ -1,4 +1,5 @@
 import { ApprovalActions } from "@/components/approval-actions";
+import { Findings } from "@/components/findings";
 import { Empty } from "@/components/page-header";
 import { money, timeLeft } from "@/lib/format";
 import type { PendingApproval } from "@/lib/types";
@@ -48,6 +49,7 @@ export function ApprovalsList({ items, now }: { items: PendingApproval[]; now: n
                     </li>
                   ))}
                 </ul>
+                <Findings items={a.findings} className="mt-2" />
                 <p className="mt-3 text-xs text-muted-foreground">
                   Asked by rule <span className="font-mono">{a.reasons.join(", ")}</span>
                   <span className="mx-1.5 text-border">•</span>

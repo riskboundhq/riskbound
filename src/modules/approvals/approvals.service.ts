@@ -1,3 +1,4 @@
+import { findingsOf } from '../screening/screening';
 import { and, asc, eq, gt } from 'drizzle-orm';
 import type { Clock } from '../../common/clock';
 import { ConflictError, NotFoundError } from '../../common/errors';
@@ -31,7 +32,7 @@ export class ApprovalsService {
   ) {}
 
   async listPending(tenantId: string) {
-    return this.db
+    const rows = await this.db
       .select({
         id: approvals.id,
         decisionId: approvals.decisionId,
@@ -41,6 +42,7 @@ export class ApprovalsService {
         tool: decisions.tool,
         params: decisions.params,
         reasons: decisions.reasons,
+        screening: decisions.screening,
       })
       .from(approvals)
       .innerJoin(decisions, eq(decisions.id, approvals.decisionId))
@@ -56,6 +58,9 @@ export class ApprovalsService {
         ),
       )
       .orderBy(asc(approvals.createdAt));
+    // What screening found in the action, so the person deciding can see
+    // why a rule sent it to them. Codes and places, never the text.
+    return rows.map(({ screening, ...r }) => ({ ...r, findings: findingsOf(screening) }));
   }
 
   async resolve(tenantId: string, approvalId: string, input: ResolveInput) {
