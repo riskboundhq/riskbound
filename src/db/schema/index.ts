@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -130,6 +131,11 @@ export const decisions = pgTable(
     // finding codes, where and how many, never the text (docs/adr/0027).
     // Null for decisions made before screening existed.
     screening: jsonb('screening').$type<Record<string, unknown>>(),
+    // The run and step this decision was made in, when the caller said
+    // (docs/adr/0029). No foreign key: a decision is recorded whether or not
+    // the run's steps ever arrive.
+    runId: uuid('run_id'),
+    stepId: text('step_id'),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
       .notNull()
@@ -250,7 +256,8 @@ export type EventType =
   | 'api_key.created'
   | 'api_key.revoked'
   | 'sso.settings_changed'
-  | 'sso.signed_in';
+  | 'sso.signed_in'
+  | 'run.closed';
 // Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
 // signature. See docs/adr/0007.
 export type SignatureAlgorithm = 'ed25519' | 'ecdsa-p256-sha256';
@@ -288,6 +295,81 @@ export const riskScores = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('risk_scores_tenant_agent_idx').on(t.tenantId, t.agentKey, t.createdAt)],
+);
+
+// ---- Traces. See docs/adr/0029.
+
+export type RunStatus = 'open' | 'ok' | 'error';
+export type StepKind = 'model' | 'retrieval' | 'tool' | 'guardrail' | 'agent' | 'other';
+export type StepSource = 'sdk' | 'gateway';
+
+// One text a step read or wrote, as its name, length and SHA-256. The text
+// itself is never sent to Riskbound.
+export interface StepText {
+  name: string;
+  chars: number;
+  sha256: string;
+}
+
+// One run of an agent: the steps it reports, tied together. The id is made
+// by the caller, so steps and decisions can name it before it is stored.
+export const runs = pgTable(
+  'runs',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    id: uuid('id').notNull(),
+    agentKey: text('agent_key').notNull(),
+    name: text('name'),
+    status: text('status').$type<RunStatus>().notNull().default('open'),
+    // The caller's clock.
+    startedAt: timestamp('started_at', { withTimezone: true, mode: 'date' }).notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true, mode: 'date' }),
+    stepCount: integer('step_count').notNull().default(0),
+    // Set when the run is closed: the SHA-256 of its steps and decisions,
+    // also written to the evidence log in a run.closed event.
+    digest: text('digest'),
+    closedEventSeq: bigint('closed_event_seq', { mode: 'number' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: 'runs_pk', columns: [t.tenantId, t.id] }),
+    index('runs_tenant_started_idx').on(t.tenantId, t.startedAt),
+    index('runs_tenant_agent_idx').on(t.tenantId, t.agentKey, t.startedAt),
+  ],
+);
+
+// One step of a run, as reported. Written once and never changed.
+export const runSteps = pgTable(
+  'run_steps',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    runId: uuid('run_id').notNull(),
+    // 16 hex characters, made by the caller.
+    id: text('id').notNull(),
+    parentId: text('parent_id'),
+    // The caller's counter, for a stable order.
+    seq: integer('seq').notNull(),
+    kind: text('kind').$type<StepKind>().notNull(),
+    name: text('name').notNull(),
+    status: text('status').$type<'ok' | 'error'>().notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true, mode: 'date' }).notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true, mode: 'date' }).notNull(),
+    // Only the keys in STEP_ATTRIBUTES (src/modules/traces/steps.ts).
+    attrs: jsonb('attrs').$type<Record<string, string | number>>().notNull().default({}),
+    io: jsonb('io').$type<StepText[]>().notNull().default([]),
+    // Who reported it, from the key, never from the body.
+    source: text('source').$type<StepSource>().notNull(),
+    apiKeyId: uuid('api_key_id').notNull(),
+    // The server's clock.
+    receivedAt: timestamp('received_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [primaryKey({ name: 'run_steps_pk', columns: [t.tenantId, t.runId, t.id] })],
 );
 
 // ---- Slack approvals. See docs/adr/0011.

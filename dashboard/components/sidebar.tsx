@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   type LucideIcon,
   ListChecks,
+  ListTree,
   ScrollText,
   ShieldAlert,
   Umbrella,
@@ -34,6 +35,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
       { href: "/", label: "Overview", icon: LayoutDashboard },
       { href: "/approvals", label: "Approvals", icon: Inbox },
       { href: "/decisions", label: "Decisions", icon: ListChecks },
+      { href: "/runs", label: "Runs", icon: ListTree },
     ],
   },
   {

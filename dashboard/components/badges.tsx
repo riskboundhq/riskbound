@@ -40,3 +40,41 @@ export function StatusBadge({ status }: { status: string }) {
   const label = status.replace(/_/g, " ");
   return <StatusText tone={tone}>{label.charAt(0).toUpperCase() + label.slice(1)}</StatusText>;
 }
+
+// A run's decisions in one line: "3 allow · 1 block", in the outcome's tone.
+const COUNT: { outcome: Outcome; word: string }[] = [
+  { outcome: "allow", word: "allow" },
+  { outcome: "ask_human", word: "ask" },
+  { outcome: "dry_run", word: "dry" },
+  { outcome: "block", word: "block" },
+];
+
+export function OutcomeCountsText({ counts }: { counts: Partial<Record<Outcome, number>> }) {
+  const shown = COUNT.filter((c) => (counts[c.outcome] ?? 0) > 0);
+  if (shown.length === 0) return <StatusText tone="quiet">None</StatusText>;
+  return (
+    <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+      {shown.map((c, i) => (
+        <span key={c.outcome} className="inline-flex items-baseline gap-1.5">
+          {i > 0 && <span className="text-xs text-muted-foreground/60">·</span>}
+          <StatusText tone={OUTCOME[c.outcome].tone}>
+            {counts[c.outcome]} {c.word}
+          </StatusText>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// How a run or one of its steps ended. "open" is a run still going.
+const RUN: Record<string, { label: string; tone: Tone }> = {
+  open: { label: "Open", tone: "note" },
+  ok: { label: "OK", tone: "quiet" },
+  error: { label: "Error", tone: "stop" },
+};
+
+export function RunStatusBadge({ status }: { status: string }) {
+  const r = RUN[status];
+  if (!r) return <StatusBadge status={status} />;
+  return <StatusText tone={r.tone}>{r.label}</StatusText>;
+}

@@ -4,12 +4,14 @@ import {
   RiskboundRequestError,
   RiskboundUnavailableError,
 } from './errors';
+import { createRun, type Run } from './run';
 import type {
   CallOptions,
   Decision,
   GuardOptions,
   GuardResult,
   RiskboundOptions,
+  RunOptions,
 } from './types';
 
 const DEFAULTS = {
@@ -30,6 +32,10 @@ export interface Riskbound {
     action: () => Promise<T> | T,
     callOptions?: CallOptions<D>,
   ) => Promise<GuardResult<T, D>>;
+
+  // Starts a trace of one agent run: its steps, tied to the decisions made
+  // in it. A trace is a record. It never changes what a guard decides.
+  run(options: RunOptions): Run;
 }
 
 // The SDK never decides anything. It asks the backend, then carries out the
@@ -130,83 +136,92 @@ export function createRiskbound(options: RiskboundOptions): Riskbound {
     }
   }
 
+  // One guarded call. `link` names the run and step it belongs to, when the
+  // caller keeps a trace.
+  function guard(
+    tool: string,
+    guardOptions: GuardOptions,
+    link?: () => { runId: string; stepId: string },
+  ) {
+    if (!guardOptions.agent) throw new Error('guard: agent is required');
+    const failMode = guardOptions.failMode ?? options.failMode ?? 'closed';
+
+    return async function guarded<T, D = never>(
+      params: Params,
+      action: () => Promise<T> | T,
+      callOptions: CallOptions<D> = {},
+    ): Promise<GuardResult<T, D>> {
+      const linked = link?.();
+      let decision: Decision;
+      try {
+        decision = await call<Decision>('POST', '/v1/decisions', {
+          agent: guardOptions.agent,
+          tool,
+          params,
+          dry_run_supported: typeof callOptions.dryRun === 'function',
+          idempotency_key: callOptions.idempotencyKey,
+          via,
+          screen: callOptions.screen,
+          run_id: linked?.runId,
+          step_id: linked?.stepId,
+        });
+      } catch (err) {
+        if (err instanceof RiskboundUnavailableError && failMode === 'open') {
+          onError(err);
+          return {
+            ran: true,
+            outcome: 'fail_open',
+            decisionId: null,
+            value: await action(),
+          };
+        }
+        throw err;
+      }
+
+      switch (decision.outcome) {
+        case 'allow':
+          return {
+            ran: true,
+            outcome: 'allow',
+            decisionId: decision.id,
+            value: await run(decision.id, action),
+          };
+
+        case 'ask_human': {
+          // Once a person has been asked, an unreachable backend never
+          // falls back to running the action, whatever the fail mode.
+          const resolved = await waitForApproval(decision);
+          if (resolved.status !== 'approved') {
+            throw new RiskboundBlockedError([`approval_${resolved.status}`], decision.id);
+          }
+          return {
+            ran: true,
+            outcome: 'ask_human',
+            decisionId: decision.id,
+            value: await run(decision.id, action),
+          };
+        }
+
+        case 'dry_run': {
+          if (!callOptions.dryRun) {
+            throw new RiskboundBlockedError(['dry_run_unsupported'], decision.id);
+          }
+          return {
+            ran: false,
+            outcome: 'dry_run',
+            decisionId: decision.id,
+            value: await callOptions.dryRun(),
+          };
+        }
+
+        default:
+          throw new RiskboundBlockedError(decision.reasons, decision.id);
+      }
+    };
+  }
+
   return {
-    guard(tool, guardOptions) {
-      if (!guardOptions.agent) throw new Error('guard: agent is required');
-      const failMode = guardOptions.failMode ?? options.failMode ?? 'closed';
-
-      return async function guarded<T, D = never>(
-        params: Params,
-        action: () => Promise<T> | T,
-        callOptions: CallOptions<D> = {},
-      ): Promise<GuardResult<T, D>> {
-        let decision: Decision;
-        try {
-          decision = await call<Decision>('POST', '/v1/decisions', {
-            agent: guardOptions.agent,
-            tool,
-            params,
-            dry_run_supported: typeof callOptions.dryRun === 'function',
-            idempotency_key: callOptions.idempotencyKey,
-            via,
-            screen: callOptions.screen,
-          });
-        } catch (err) {
-          if (err instanceof RiskboundUnavailableError && failMode === 'open') {
-            onError(err);
-            return {
-              ran: true,
-              outcome: 'fail_open',
-              decisionId: null,
-              value: await action(),
-            };
-          }
-          throw err;
-        }
-
-        switch (decision.outcome) {
-          case 'allow':
-            return {
-              ran: true,
-              outcome: 'allow',
-              decisionId: decision.id,
-              value: await run(decision.id, action),
-            };
-
-          case 'ask_human': {
-            // Once a person has been asked, an unreachable backend never
-            // falls back to running the action, whatever the fail mode.
-            const resolved = await waitForApproval(decision);
-            if (resolved.status !== 'approved') {
-              throw new RiskboundBlockedError(
-                [`approval_${resolved.status}`],
-                decision.id,
-              );
-            }
-            return {
-              ran: true,
-              outcome: 'ask_human',
-              decisionId: decision.id,
-              value: await run(decision.id, action),
-            };
-          }
-
-          case 'dry_run': {
-            if (!callOptions.dryRun) {
-              throw new RiskboundBlockedError(['dry_run_unsupported'], decision.id);
-            }
-            return {
-              ran: false,
-              outcome: 'dry_run',
-              decisionId: decision.id,
-              value: await callOptions.dryRun(),
-            };
-          }
-
-          default:
-            throw new RiskboundBlockedError(decision.reasons, decision.id);
-        }
-      };
-    },
+    guard: (tool, guardOptions) => guard(tool, guardOptions),
+    run: (runOptions) => createRun(runOptions, { call, guard, onError }),
   };
 }

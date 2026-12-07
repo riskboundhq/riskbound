@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { systemClock } from '../src/common/clock';
 import { rowsOf } from '../src/db/rows';
@@ -14,6 +15,7 @@ import { LocalEd25519Signer } from '../src/modules/evidence/signer';
 import { SigningKeyStore } from '../src/modules/evidence/signing-keys';
 import { InMemoryRateLimiter } from '../src/modules/limits/rate-limiter';
 import { PolicyStore } from '../src/modules/policy/policy.store';
+import { TracesService } from '../src/modules/traces/traces.service';
 import { newSigningKey, RecordingNotifier, REFUND_POLICY } from './helpers';
 import { realPostgres } from './real-postgres';
 
@@ -78,7 +80,13 @@ describe.skipIf(!url)('concurrent decisions on a real Postgres', () => {
     const evidence = new EvidenceService(db, signingKeys, systemClock);
     const agents = new AgentsService(db, systemClock, eventLog);
     const gatewayKeys = new GatewayKeysService(db, systemClock, eventLog);
-    return { tenantId, decisions, evidence, agents, gatewayKeys };
+    const traces = new TracesService(
+      db,
+      eventLog,
+      new InMemoryRateLimiter(systemClock),
+      systemClock,
+    );
+    return { tenantId, decisions, evidence, agents, gatewayKeys, traces };
   }
 
   it('decides many actions for one tenant at the same moment without deadlocking', async () => {
@@ -251,6 +259,68 @@ describe.skipIf(!url)('concurrent decisions on a real Postgres', () => {
       const report = await evidence.verify(tenantId);
       expect(report.ok).toBe(true);
       expect(report.checked).toBe(1 + 30 + 4);
+    });
+  });
+
+  // Closing a run locks the run row and then appends to the evidence log,
+  // which locks the tenant row that decisions also wait on (ADR 0029).
+  it('writes and closes runs while their decisions are being made, without deadlocking', async () => {
+    const { tenantId, decisions, evidence, traces } = await tenantWithRefundPolicy();
+    const caller = { tenantId, keyId: randomUUID(), role: 'agent' as const, agents: [] };
+    await runWithTenant(tenantId, async () => {
+      const runIds = Array.from({ length: 6 }, () => randomUUID());
+      const step = (n: number) => ({
+        id: n.toString(16).padStart(16, '0'),
+        seq: n,
+        kind: 'tool' as const,
+        name: 'refund',
+        status: 'ok' as const,
+        startedAt: new Date(),
+        endedAt: new Date(),
+      });
+      const work = runIds.flatMap((id, r) => {
+        const run = { id, agent: 'support-bot', startedAt: new Date() };
+        return [
+          // Five writers of the same run, with one step in common.
+          ...Array.from({ length: 5 }, (_, w) =>
+            traces.ingest(tenantId, { run, steps: [step(1), step(10 + w)] }, caller),
+          ),
+          ...Array.from({ length: 4 }, (_, d) =>
+            decisions.decide(tenantId, {
+              agent: 'support-bot',
+              tool: 'refund',
+              params: { amount_minor: 100 + r * 10 + d, currency: 'USD' },
+              runId: id,
+            }),
+          ),
+          // Two callers close it at the same moment.
+          traces.end(tenantId, id, 'ok', caller),
+          traces.end(tenantId, id, 'ok', caller),
+        ];
+      });
+      const results = await Promise.allSettled(work);
+      const failures = results
+        .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+        .map((r) => String(r.reason))
+        // A close can win the race with the first write of its run.
+        .filter((reason) => !reason.includes('run not found'));
+      expect(failures).toEqual([]);
+
+      for (const id of runIds) {
+        await traces.end(tenantId, id, 'ok', caller);
+        expect(await traces.verify(tenantId, id)).toMatchObject({
+          sealed: true,
+          ok: true,
+        });
+      }
+      const closed = rowsOf<{ n: number }>(
+        await db.execute(
+          sql`select count(*)::int as n from events where type = 'run.closed'`,
+        ),
+      );
+      // One seal for each run, never two.
+      expect(closed[0]!.n).toBe(runIds.length);
+      expect((await evidence.verify(tenantId)).ok).toBe(true);
     });
   });
 

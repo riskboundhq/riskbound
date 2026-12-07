@@ -66,6 +66,50 @@ test('3. an allowed action runs and is recorded', async () => {
   expect(decision.reasons).toContain('refund-small');
 });
 
+test('3b. a run is traced, sealed, and readable in the dashboard', async ({ page }) => {
+  const p = payments();
+  const order = `ord_${t.runId}_41`;
+  const run = agentSdk().run({ agent: t.agent, name: `ticket-${t.runId}` });
+
+  await run.step('retrieval', 'kb_search', (s) => {
+    s.set({ doc_count: 2 });
+    s.io({ query: 'where is my refund' });
+  });
+  const result = await run.guard('refund')(
+    { order_id: order, amount_minor: 4100, currency: 'USD' },
+    () => p.refund(order, 4100),
+  );
+  expect(result).toMatchObject({ ran: true, outcome: 'allow' });
+  const { digest } = await run.end();
+  expect(digest).toMatch(/^[0-9a-f]{64}$/);
+
+  // The run verifies against the evidence log, and holds no text.
+  const verified = await admin.get(`/v1/runs/${run.id}/verify`);
+  expect(verified).toMatchObject({ sealed: true, ok: true });
+  const stored = await admin.get(`/v1/runs/${run.id}`);
+  expect(JSON.stringify(stored)).not.toContain('where is my refund');
+
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Reviewer');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  // It is in the list, and its page shows the steps, the decision and the seal.
+  await page.goto('/runs');
+  await expect(page.getByText(`ticket-${t.runId}`)).toBeVisible();
+  await page.goto(`/runs/${run.id}`);
+  await expect(page.getByText('The steps match what was sealed')).toBeVisible();
+  await expect(page.getByText('kb_search')).toBeVisible();
+  await expect(page.getByText('Reported by the agent').first()).toBeVisible();
+  await expect(page.getByText('refund-small')).toBeVisible();
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/run.png`, fullPage: true });
+    await page.goto('/runs');
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/runs.png`, fullPage: true });
+  }
+});
+
 test('4. a refund over the limit waits for a person, who approves it in the dashboard', async ({
   page,
 }) => {

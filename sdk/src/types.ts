@@ -88,3 +88,45 @@ export type GuardResult<T, D> =
   | { ran: false; outcome: 'dry_run'; decisionId: string; value: D }
   // Riskbound was unreachable and this guard is set to fail open.
   | { ran: true; outcome: 'fail_open'; decisionId: null; value: T };
+
+// ---- Traces: the steps of one agent run.
+
+export type StepKind = 'model' | 'retrieval' | 'tool' | 'guardrail' | 'agent' | 'other';
+
+export interface RunOptions {
+  // The registered name of the agent that is acting.
+  agent: string;
+  // A short label for the run, such as a ticket number. Do not put customer
+  // data in it: it is stored as written.
+  name?: string;
+  // An id to use for the run, as a UUID. Made up when left out.
+  id?: string;
+}
+
+// What a step may say about itself. Anything else is dropped by Riskbound.
+export interface StepAttributes {
+  model?: string;
+  provider?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  doc_count?: number;
+  tool?: string;
+  error_type?: string;
+}
+
+// Passed to the function a step runs.
+export interface StepHandle {
+  // The step's id, 16 hex characters.
+  readonly id: string;
+  set(attributes: StepAttributes): void;
+  // Texts the step read or wrote, by name. Each is hashed here, in your
+  // process. Only its name, length and SHA-256 are sent. The text never
+  // leaves.
+  io(texts: Record<string, string>): void;
+  // A step inside this one.
+  step<T>(
+    kind: StepKind,
+    name: string,
+    fn: (step: StepHandle) => Promise<T> | T,
+  ): Promise<T>;
+}

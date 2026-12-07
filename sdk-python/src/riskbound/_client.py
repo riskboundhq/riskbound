@@ -7,6 +7,7 @@ import json
 import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from types import TracebackType
 from typing import Any, Optional, TypeVar, Union, cast, overload
 
 from ._errors import (
@@ -15,6 +16,7 @@ from ._errors import (
     RiskboundRequestError,
     RiskboundUnavailableError,
 )
+from ._run import RunEnd, RunStatus, Step, StepKind, Trace
 from ._transport import Transport, TransportError, urllib_transport
 from ._types import Decision, FailMode, GuardResult, ReportResultMode
 
@@ -107,6 +109,7 @@ class _Core:
         dry_run_supported: bool,
         idempotency_key: Optional[str],
         screen: Optional[Mapping[str, str]] = None,
+        link: Optional[tuple[str, str]] = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {
             "agent": agent,
@@ -120,6 +123,9 @@ class _Core:
         # Extra text for Riskbound to screen with the action. Never stored.
         if screen is not None:
             body["screen"] = dict(screen)
+        # The run and step this call belongs to, when the caller keeps a trace.
+        if link is not None:
+            body["run_id"], body["step_id"] = link
         return body
 
     def result_body(self, status: str, detail: Optional[str]) -> dict[str, Any]:
@@ -183,6 +189,16 @@ class Riskbound:
         """Returns a function that asks Riskbound before running an action."""
         return Guard(self, tool, agent, _check_guard(agent, fail_mode, self._core))
 
+    def run(self, *, agent: str, name: Optional[str] = None, id: Optional[str] = None) -> Run:
+        """Starts a trace of one agent run: its steps, tied to its decisions.
+
+        A trace is a record. It never changes what a guard decides.
+        name: a short label, such as a ticket number. It is stored as
+        written, so do not put customer data in it.
+        id: a UUID to use for the run. Made up when left out.
+        """
+        return Run(self, agent, name, id)
+
     def _wait_for_approval(self, decision: Decision) -> Decision:
         core = self._core
         deadline = core.clock() + core.approval_timeout
@@ -224,11 +240,20 @@ class Riskbound:
 class Guard:
     """One guarded tool for one agent. Call it with the params and the action."""
 
-    def __init__(self, client: Riskbound, tool: str, agent: str, fail_mode: FailMode) -> None:
+    def __init__(
+        self,
+        client: Riskbound,
+        tool: str,
+        agent: str,
+        fail_mode: FailMode,
+        trace: Optional[Trace] = None,
+    ) -> None:
         self._client = client
         self.tool = tool
         self.agent = agent
         self.fail_mode: FailMode = fail_mode
+        # Set for a guard made by a run. Each call is then one tool step.
+        self._trace = trace
 
     def __call__(
         self,
@@ -238,6 +263,23 @@ class Guard:
         dry_run: Optional[Callable[[], D]] = None,
         idempotency_key: Optional[str] = None,
         screen: Optional[Mapping[str, str]] = None,
+    ) -> GuardResult[Union[T, D]]:
+        trace = self._trace
+        if trace is None:
+            return self._decide(params, action, dry_run, idempotency_key, screen, None)
+        with trace.step(None, "tool", self.tool) as step:
+            step.set(tool=self.tool)
+            link = (trace.id, step.id)
+            return self._decide(params, action, dry_run, idempotency_key, screen, link)
+
+    def _decide(
+        self,
+        params: Params,
+        action: Callable[[], T],
+        dry_run: Optional[Callable[[], D]],
+        idempotency_key: Optional[str],
+        screen: Optional[Mapping[str, str]],
+        link: Optional[tuple[str, str]],
     ) -> GuardResult[Union[T, D]]:
         client = self._client
         core = client._core
@@ -254,6 +296,7 @@ class Guard:
                         dry_run is not None,
                         idempotency_key,
                         screen,
+                        link,
                     ),
                 ),
             )
@@ -280,6 +323,90 @@ class Guard:
                 raise RiskboundBlockedError(["dry_run_unsupported"], decision["id"])
             return GuardResult(False, "dry_run", decision["id"], dry_run())
         raise RiskboundBlockedError(list(decision.get("reasons") or []), decision["id"])
+
+
+class Run:
+    """A trace of one agent run, for the synchronous client.
+
+    with rb.run(agent="support-bot", name="ticket-8812") as run:
+        with run.step("retrieval", "kb_search") as s:
+            s.set(doc_count=3)
+        run.guard("refund")({"amount_minor": 4000}, do_refund)
+
+    Leaving the block ends the run: "ok", or "error" if the block raised.
+    Steps are sent on a daemon thread while the run goes on. `end` and
+    `flush` wait until what is left has been sent.
+    """
+
+    def __init__(
+        self, client: Riskbound, agent: str, name: Optional[str], run_id: Optional[str]
+    ) -> None:
+        self._client = client
+        self._trace = Trace(agent, name, run_id, self._flush_soon)
+        # One request at a time, so steps arrive in the order they were made.
+        self._sending = threading.Lock()
+        self._ending = threading.Lock()
+        self._end: Optional[RunEnd] = None
+
+    @property
+    def id(self) -> str:
+        return self._trace.id
+
+    @property
+    def agent(self) -> str:
+        return self._trace.agent
+
+    def step(self, kind: StepKind, name: str) -> Step:
+        """Records one step: times the block and notes whether it raised."""
+        return self._trace.step(None, kind, name)
+
+    def guard(self, tool: str, *, fail_mode: Optional[FailMode] = None) -> Guard:
+        """A guard whose decisions carry this run.
+
+        Each call is recorded as a tool step. It decides exactly as an
+        ordinary guard does.
+        """
+        core = self._client._core
+        mode = _check_guard(self.agent, fail_mode, core)
+        return Guard(self._client, tool, self.agent, mode, self._trace)
+
+    def flush(self) -> None:
+        """Sends the steps that are waiting. Never raises."""
+        self._post(None)
+
+    def end(self, status: RunStatus = "ok") -> RunEnd:
+        """Sends what is left and closes the run. Never raises.
+
+        Calling it again gives the same answer.
+        """
+        with self._ending:
+            if self._end is None:
+                self._trace.close()
+                self._end = RunEnd(self._post(status))
+            return self._end
+
+    def _post(self, end: Optional[RunStatus]) -> Optional[str]:
+        core = self._client._core
+        with self._sending:
+            try:
+                return self._trace.post(core.send, end)
+            except Exception as err:
+                core.on_error(err)
+                return None
+
+    def _flush_soon(self) -> None:
+        threading.Thread(target=self.flush, name="riskbound-trace", daemon=True).start()
+
+    def __enter__(self) -> Run:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: Optional[type[BaseException]],
+        exc: Optional[BaseException],
+        tb: Optional[TracebackType],
+    ) -> None:
+        self.end("ok" if exc_type is None else "error")
 
 
 # ---- The async client. Same behaviour; HTTP runs in a worker thread so the
@@ -331,11 +458,16 @@ class AsyncRiskbound:
             clock=clock,
         )
         self._sleep = sleep or asyncio.sleep
-        # Background reports, kept so they are not collected before they finish.
+        # Background reports and trace sends, kept so they are not collected
+        # before they finish.
         self._pending: set[asyncio.Task[None]] = set()
 
     def guard(self, tool: str, *, agent: str, fail_mode: Optional[FailMode] = None) -> AsyncGuard:
         return AsyncGuard(self, tool, agent, _check_guard(agent, fail_mode, self._core))
+
+    def run(self, *, agent: str, name: Optional[str] = None, id: Optional[str] = None) -> AsyncRun:
+        """Starts a trace of one agent run. See Riskbound.run."""
+        return AsyncRun(self, agent, name, id)
 
     async def _send(self, method: str, path: str, body: Optional[Any] = None) -> Any:
         return await asyncio.to_thread(self._core.send, method, path, body)
@@ -369,8 +501,11 @@ class AsyncRiskbound:
             task.add_done_callback(self._pending.discard)
 
     async def drain(self) -> None:
-        """Waits for background result reports. Call before the program exits."""
-        if self._pending:
+        """Waits for background result reports and trace sends.
+
+        Call before the program exits.
+        """
+        while self._pending:
             await asyncio.gather(*self._pending, return_exceptions=True)
 
     async def _run(self, decision_id: str, action: AsyncAction[T]) -> T:
@@ -386,11 +521,20 @@ class AsyncRiskbound:
 class AsyncGuard:
     """One guarded tool for one agent, for asyncio code."""
 
-    def __init__(self, client: AsyncRiskbound, tool: str, agent: str, fail_mode: FailMode) -> None:
+    def __init__(
+        self,
+        client: AsyncRiskbound,
+        tool: str,
+        agent: str,
+        fail_mode: FailMode,
+        trace: Optional[Trace] = None,
+    ) -> None:
         self._client = client
         self.tool = tool
         self.agent = agent
         self.fail_mode: FailMode = fail_mode
+        # Set for a guard made by a run. Each call is then one tool step.
+        self._trace = trace
 
     # An action may be async or plain. The overloads let a type checker see
     # what an awaited action returns.
@@ -436,6 +580,23 @@ class AsyncGuard:
         idempotency_key: Optional[str] = None,
         screen: Optional[Mapping[str, str]] = None,
     ) -> GuardResult[Any]:
+        trace = self._trace
+        if trace is None:
+            return await self._decide(params, action, dry_run, idempotency_key, screen, None)
+        with trace.step(None, "tool", self.tool) as step:
+            step.set(tool=self.tool)
+            link = (trace.id, step.id)
+            return await self._decide(params, action, dry_run, idempotency_key, screen, link)
+
+    async def _decide(
+        self,
+        params: Params,
+        action: AsyncAction[Any],
+        dry_run: Optional[AsyncAction[Any]],
+        idempotency_key: Optional[str],
+        screen: Optional[Mapping[str, str]],
+        link: Optional[tuple[str, str]],
+    ) -> GuardResult[Any]:
         client = self._client
         core = client._core
         try:
@@ -451,6 +612,7 @@ class AsyncGuard:
                         dry_run is not None,
                         idempotency_key,
                         screen,
+                        link,
                     ),
                 ),
             )
@@ -475,3 +637,102 @@ class AsyncGuard:
                 raise RiskboundBlockedError(["dry_run_unsupported"], decision["id"])
             return GuardResult(False, "dry_run", decision["id"], await _call(dry_run))
         raise RiskboundBlockedError(list(decision.get("reasons") or []), decision["id"])
+
+
+class AsyncRun:
+    """A trace of one agent run, for asyncio code.
+
+    async with rb.run(agent="support-bot", name="ticket-8812") as run:
+        async with run.step("retrieval", "kb_search") as s:
+            s.set(doc_count=3)
+        await run.guard("refund")({"amount_minor": 4000}, do_refund)
+
+    Leaving the block ends the run: "ok", or "error" if the block raised.
+    Steps are sent by tasks while the run goes on. `end` and `flush` wait
+    until what is left has been sent.
+    """
+
+    def __init__(
+        self, client: AsyncRiskbound, agent: str, name: Optional[str], run_id: Optional[str]
+    ) -> None:
+        self._client = client
+        self._trace = Trace(agent, name, run_id, self._flush_soon)
+        # Made on first use, inside the event loop. One request at a time,
+        # so steps arrive in the order they were made.
+        self._sending: Optional[asyncio.Lock] = None
+        self._end: Optional[RunEnd] = None
+
+    @property
+    def id(self) -> str:
+        return self._trace.id
+
+    @property
+    def agent(self) -> str:
+        return self._trace.agent
+
+    def step(self, kind: StepKind, name: str) -> Step:
+        """Records one step: times the block and notes whether it raised."""
+        return self._trace.step(None, kind, name)
+
+    def guard(self, tool: str, *, fail_mode: Optional[FailMode] = None) -> AsyncGuard:
+        """A guard whose decisions carry this run.
+
+        Each call is recorded as a tool step. It decides exactly as an
+        ordinary guard does.
+        """
+        core = self._client._core
+        mode = _check_guard(self.agent, fail_mode, core)
+        return AsyncGuard(self._client, tool, self.agent, mode, self._trace)
+
+    async def flush(self) -> None:
+        """Sends the steps that are waiting. Never raises."""
+        async with self._lock():
+            await self._post(None)
+
+    async def end(self, status: RunStatus = "ok") -> RunEnd:
+        """Sends what is left and closes the run. Never raises.
+
+        Calling it again gives the same answer.
+        """
+        # Closed before the first wait, so no later step slips in.
+        self._trace.close()
+        async with self._lock():
+            if self._end is None:
+                self._end = RunEnd(await self._post(status))
+            return self._end
+
+    def _lock(self) -> asyncio.Lock:
+        if self._sending is None:
+            self._sending = asyncio.Lock()
+        return self._sending
+
+    async def _post(self, end: Optional[RunStatus]) -> Optional[str]:
+        core = self._client._core
+        try:
+            return await asyncio.to_thread(self._trace.post, core.send, end)
+        except Exception as err:
+            core.on_error(err)
+            return None
+
+    def _flush_soon(self) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # A step that finished outside the event loop. Its steps go
+            # with the next flush or the end.
+            return
+        task = loop.create_task(self.flush())
+        pending = self._client._pending
+        pending.add(task)
+        task.add_done_callback(pending.discard)
+
+    async def __aenter__(self) -> AsyncRun:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: Optional[type[BaseException]],
+        exc: Optional[BaseException],
+        tb: Optional[TracebackType],
+    ) -> None:
+        await self.end("ok" if exc_type is None else "error")

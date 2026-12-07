@@ -75,6 +75,39 @@ Text in `screen` is read and never stored. A policy decides what a finding
 means, for example `forbid ... when { context.screening.secrets };`. Without
 such a rule nothing changes. See `../docs/adr/0027-content-screening.md`.
 
+## Traces
+
+A run records the steps that led to an action, so a reviewer can see why
+the agent tried it.
+
+```ts
+const run = riskbound.run({ agent: "support-bot", name: "ticket-8812" });
+
+const docs = await run.step("retrieval", "kb_search", async (s) => {
+  const found = await search(question);
+  s.set({ doc_count: found.length });
+  s.io({ query: question });
+  return found;
+});
+
+const refund = run.guard("refund");
+await refund({ amount_minor: 4000, currency: "USD" }, doRefund);
+
+await run.end();
+```
+
+- **Text never leaves your process.** `s.io` hashes each text here and
+  sends only its name, length and SHA-256.
+- **A trace never changes what a guard does.** `run.guard` decides exactly
+  as `guard` does. Steps are sent in the background. If they cannot be
+  sent, `onError` is called and nothing else changes.
+- **`run.end()` seals the run** in the evidence log and returns its digest,
+  or `null` if Riskbound could not be reached. It never throws.
+- Step attributes are limited to `model`, `provider`, `input_tokens`,
+  `output_tokens`, `doc_count`, `tool` and `error_type`.
+
+See `../docs/adr/0029-traces.md`.
+
 ## How requests are labelled
 
 Every decision request carries `via: "sdk"`. The risk score counts how much

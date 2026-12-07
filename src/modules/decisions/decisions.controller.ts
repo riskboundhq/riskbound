@@ -32,6 +32,13 @@ const decideSchema = z.object({
     .record(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/), z.string().max(50_000))
     .refine((r) => Object.keys(r).length <= 8, 'at most 8 texts')
     .optional(),
+  // The run and step this action belongs to, when the caller keeps a trace
+  // (docs/adr/0029).
+  run_id: z.string().uuid().optional(),
+  step_id: z
+    .string()
+    .regex(/^[0-9a-f]{16}$/)
+    .optional(),
 });
 
 const listSchema = z.object({
@@ -73,6 +80,8 @@ export class DecisionsController {
         idempotencyKey: body.idempotency_key,
         via: body.via,
         screen: body.screen,
+        runId: body.run_id,
+        stepId: body.step_id,
       },
       principal,
     );

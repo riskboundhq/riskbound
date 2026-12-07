@@ -1,4 +1,5 @@
 export { createRiskbound, type Riskbound } from './client';
+export type { Run, RunEnd } from './run';
 export {
   RiskboundApprovalTimeoutError,
   RiskboundBlockedError,
@@ -16,5 +17,9 @@ export type {
   Outcome,
   ReportResultMode,
   RiskboundOptions,
+  RunOptions,
+  StepAttributes,
+  StepHandle,
+  StepKind,
   Via,
 } from './types';

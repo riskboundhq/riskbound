@@ -74,6 +74,8 @@ export interface DecisionRow {
   amountMinor: number | null;
   currency: string | null;
   findings: Finding[];
+  // The run this decision was made in, if the agent named one.
+  runId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -418,4 +420,86 @@ export interface Usage {
   // The month's allowance, or null when there is no limit.
   included: number | null;
   remaining: number | null;
+}
+
+// ---- Runs (traces, ADR 0029). From ../src/modules/traces.
+
+export type RunStatus = "open" | "ok" | "error";
+
+export interface Run {
+  id: string;
+  agent: string;
+  name: string | null;
+  status: RunStatus;
+  startedAt: string;
+  endedAt: string | null;
+  steps: number;
+  // Set when the run is closed and sealed into the evidence log.
+  digest: string | null;
+  closedEventSeq: number | null;
+}
+
+// GET /v1/runs: a run with what its decisions came to.
+export interface RunRow extends Run {
+  decisions: Partial<OutcomeCounts>;
+}
+
+export type StepKind = "model" | "retrieval" | "tool" | "guardrail" | "agent" | "other";
+
+// A text a step read or wrote. Riskbound holds its name, length and hash,
+// never the text.
+export interface StepText {
+  name: string;
+  chars: number;
+  sha256: string;
+}
+
+export interface RunStep {
+  id: string;
+  parentId: string | null;
+  seq: number;
+  kind: StepKind;
+  name: string;
+  status: "ok" | "error";
+  startedAt: string;
+  endedAt: string;
+  // Keys among model, provider, input_tokens, output_tokens, doc_count,
+  // tool and error_type.
+  attrs: Record<string, string | number>;
+  io: StepText[];
+  // "sdk" is the agent's own account. "gateway" was recorded by the gateway.
+  source: "sdk" | "gateway";
+}
+
+export interface RunDecision {
+  id: string;
+  stepId: string | null;
+  agent: string;
+  tool: string;
+  outcome: Outcome;
+  status: string;
+  reasons: string[];
+  policyVersion: number | null;
+  amountMinor: number | null;
+  currency: string | null;
+  findings: Finding[];
+  createdAt: string;
+}
+
+// GET /v1/runs/:id. `run` is null when decisions named a run whose steps
+// never arrived.
+export interface RunDetail {
+  run: Run | null;
+  steps: RunStep[];
+  decisions: RunDecision[];
+}
+
+// GET /v1/runs/:id/verify.
+export interface RunVerify {
+  runId: string;
+  sealed: boolean;
+  ok: boolean;
+  eventSeq?: number;
+  digest?: { sealed: string | null; stored: string | null; recomputed: string };
+  problem: string | null;
 }

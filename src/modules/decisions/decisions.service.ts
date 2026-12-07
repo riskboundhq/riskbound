@@ -54,6 +54,10 @@ export interface DecideInput {
   // Extra text to screen with the action, by name: a model's input or
   // output, say. It is read and hashed, never stored (docs/adr/0027).
   screen?: Record<string, string>;
+  // The run and step this action belongs to, when the caller keeps a trace
+  // (docs/adr/0029). Recorded, never read by the pipeline.
+  runId?: string;
+  stepId?: string;
 }
 
 // The key that is asking, from the auth guard. Never from the body.
@@ -250,6 +254,8 @@ export class DecisionsService {
             gatewayKeyId,
             behaviour: behaviourRecord,
             screening: screeningStored,
+            runId: input.runId ?? null,
+            stepId: input.stepId ?? null,
             createdAt: now,
             updatedAt: now,
           })
@@ -284,6 +290,9 @@ export class DecisionsService {
             claimed_via: input.via ?? null,
             behaviour: behaviourRecord,
             screening: screeningStored,
+            ...(input.runId
+              ? { run_id: input.runId, step_id: input.stepId ?? null }
+              : {}),
           },
         });
         return { decisionId: decision!.id, approvalId, expiresAt };
@@ -339,6 +348,7 @@ export class DecisionsService {
         amountMinor: decisions.amountMinor,
         currency: decisions.currency,
         screening: decisions.screening,
+        runId: decisions.runId,
         createdAt: decisions.createdAt,
         updatedAt: decisions.updatedAt,
         approvalExpiresAt: approvals.expiresAt,
