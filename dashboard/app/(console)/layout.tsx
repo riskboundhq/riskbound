@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { signOut } from "@/app/actions";
 import { NavLinks, Sidebar } from "@/components/sidebar";
 import { api, requireSession } from "@/lib/api";
+import { can, roleLabel } from "@/lib/roles";
 
 // The shell renders at once. Anything that needs the session streams in.
 // One surface: the sidebar and the page share the same black, with no rule
@@ -18,7 +19,7 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
           </Link>
           <div className="md:mt-12">
             <Suspense fallback={<NavLinks />}>
-              <Sidebar />
+              <Nav />
             </Suspense>
           </div>
         </div>
@@ -31,6 +32,12 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
       </div>
     </div>
   );
+}
+
+// The links depend on the role, so they wait for the session.
+async function Nav() {
+  const { role } = await requireSession();
+  return <Sidebar admin={can(role, "admin")} />;
 }
 
 async function TopBar() {
@@ -50,6 +57,15 @@ async function TopBar() {
         <p className="truncate text-sm text-muted-foreground">{tenant.name}</p>
         <div className="flex items-center gap-5 text-sm">
           <span className="hidden text-muted-foreground sm:inline">{session.actor}</span>
+          {/* A person who is not an admin sees what they are signed in as. */}
+          {session.kind === "sso" && !can(session.role, "admin") && (
+            <span
+              data-testid="session-role"
+              className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground"
+            >
+              {roleLabel(session.role)}
+            </span>
+          )}
           <form action={signOut}>
             <button
               type="submit"

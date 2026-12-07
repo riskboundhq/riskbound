@@ -28,6 +28,7 @@ async function keysFor(t: T) {
       subject: 'u1',
       email: 'ana@acme.test',
       name: 'Ana',
+      role: 'admin',
     },
   };
   return { keys, sso, admin, caller, person };

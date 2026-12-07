@@ -5,8 +5,9 @@ import { Suspense } from "react";
 import { MakeLive } from "@/components/make-live";
 import { Loading, PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, requireSession } from "@/lib/api";
 import { dateTime } from "@/lib/format";
+import { can } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Policy version" };
 
@@ -31,7 +32,9 @@ async function Detail({ params }: { params: PageProps<"/policies/[version]">["pa
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;
   }
-  const live = policy.active ? null : await api.livePolicy();
+  // Making a version live is for admins. Nobody else is shown the control.
+  const admin = can((await requireSession()).role, "admin");
+  const live = policy.active || !admin ? null : await api.livePolicy();
 
   return (
     <>
@@ -53,14 +56,14 @@ async function Detail({ params }: { params: PageProps<"/policies/[version]">["pa
       </dl>
 
       <div className="flex flex-wrap items-start gap-3">
-        {!policy.active && (
+        {admin && !policy.active && (
           <MakeLive version={policy.version} liveVersion={live?.version ?? null} />
         )}
         <Link
           href={`/policies/new?from=${policy.version}`}
           className={buttonVariants({ variant: "outline" })}
         >
-          Start a new version from this
+          {admin ? "Start a new version from this" : "Try requests against this"}
         </Link>
       </div>
 

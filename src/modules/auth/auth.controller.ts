@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
-import { ApiKeyGuard, CurrentPrincipal, Roles } from './api-key.guard';
+import { ApiKeyGuard, CurrentPrincipal, People, Roles } from './api-key.guard';
 import { actorOf, type Principal } from './api-keys.service';
 import { GATEWAY_KEYS, GatewayKeysService } from './gateway-keys.service';
 import { KEYS, KeysService } from './keys.service';
@@ -53,8 +53,20 @@ export class AuthController {
   // which agents its own key is bound to (docs/adr/0012).
   @Get('key')
   key(@CurrentPrincipal() principal: Principal) {
-    return principal.role === 'gateway'
-      ? { tenantId: principal.tenantId, role: principal.role, agents: principal.agents }
+    if (principal.role === 'gateway') {
+      return {
+        tenantId: principal.tenantId,
+        role: principal.role,
+        agents: principal.agents,
+      };
+    }
+    // For a person signed in with SSO, also what their role lets them do.
+    return principal.person
+      ? {
+          tenantId: principal.tenantId,
+          role: principal.role,
+          person: { role: principal.person.role },
+        }
       : { tenantId: principal.tenantId, role: principal.role };
   }
 }
@@ -64,6 +76,8 @@ export class AuthController {
 @Controller('v1/gateway-keys')
 @UseGuards(ApiKeyGuard)
 @Roles('admin')
+// Keys are an admin's business, to read as well as to change.
+@People('admin')
 export class GatewayKeysController {
   constructor(
     @Inject(GATEWAY_KEYS) private readonly keys: GatewayKeysService,
@@ -103,6 +117,7 @@ export class GatewayKeysController {
 @Controller('v1/keys')
 @UseGuards(ApiKeyGuard)
 @Roles('admin')
+@People('admin')
 export class KeysController {
   constructor(@Inject(KEYS) private readonly keys: KeysService) {}
 

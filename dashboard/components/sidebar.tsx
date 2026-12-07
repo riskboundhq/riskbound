@@ -24,6 +24,8 @@ interface NavLink {
   href: string;
   label: string;
   icon: LucideIcon;
+  // Only an admin may open it, so nobody else is offered it.
+  adminOnly?: boolean;
 }
 
 // The same three jobs as the product: operate the agents day to day, watch
@@ -50,7 +52,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
     title: "Govern",
     links: [
       { href: "/policies", label: "Policies", icon: ScrollText },
-      { href: "/keys", label: "Keys", icon: KeyRound },
+      { href: "/keys", label: "Keys", icon: KeyRound, adminOnly: true },
     ],
   },
   {
@@ -65,8 +67,9 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
 ];
 
 // The links with no active state. Rendered on its own while the current
-// path is not known yet, so the shell can prerender.
-export function NavLinks({ pathname }: { pathname?: string }) {
+// path and the person's role are not known yet, so the shell can prerender.
+// Admin-only links are left out until the role says otherwise.
+export function NavLinks({ pathname, admin = false }: { pathname?: string; admin?: boolean }) {
   return (
     <nav
       aria-label="Main"
@@ -77,7 +80,8 @@ export function NavLinks({ pathname }: { pathname?: string }) {
           <p className="hidden px-3 pb-2 text-[11px] text-muted-foreground/60 md:block">
             {group.title}
           </p>
-          {group.links.map(({ href, label, icon: Icon }) => {
+          {group.links.map(({ href, label, icon: Icon, adminOnly }) => {
+            if (adminOnly && !admin) return null;
             const active =
               pathname !== undefined &&
               (href === "/" ? pathname === "/" : pathname.startsWith(href));
@@ -107,6 +111,6 @@ export function NavLinks({ pathname }: { pathname?: string }) {
 }
 
 // Reads the current path to mark the active link. Must sit inside Suspense.
-export function Sidebar() {
-  return <NavLinks pathname={usePathname()} />;
+export function Sidebar({ admin }: { admin: boolean }) {
+  return <NavLinks pathname={usePathname()} admin={admin} />;
 }

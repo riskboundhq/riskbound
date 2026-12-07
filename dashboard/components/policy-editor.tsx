@@ -20,10 +20,14 @@ export function PolicyEditor({
   initialSource,
   startedFrom,
   agents,
+  canSave,
 }: {
   initialSource: string;
   startedFrom: string;
   agents: string[];
+  // False for a person who is not an admin. They may read the text, edit a
+  // draft and try requests against it, but are not offered Save.
+  canSave: boolean;
 }) {
   const [source, setSource] = useState(initialSource);
   const [note, setNote] = useState("");
@@ -55,31 +59,40 @@ export function PolicyEditor({
           spellCheck={false}
           className="min-h-[28rem] w-full resize-y rounded-md border border-input bg-card p-4 font-mono text-[13px] leading-6 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
         />
-        <form action={save} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <input type="hidden" name="source" value={source} />
-          <div className="grid flex-1 gap-2">
-            <Label htmlFor="note">Note for this version</Label>
-            <Input
-              id="note"
-              name="note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="What changed, and why"
-              maxLength={500}
-            />
-          </div>
-          <Button type="submit" disabled={saving || !source.trim()}>
-            {saving ? "Saving…" : "Save as new version"}
-          </Button>
-        </form>
-        {saveState.error && (
-          <p role="alert" className="text-sm text-destructive">
-            {saveState.error}
+        {canSave ? (
+          <>
+            <form action={save} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <input type="hidden" name="source" value={source} />
+              <div className="grid flex-1 gap-2">
+                <Label htmlFor="note">Note for this version</Label>
+                <Input
+                  id="note"
+                  name="note"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="What changed, and why"
+                  maxLength={500}
+                />
+              </div>
+              <Button type="submit" disabled={saving || !source.trim()}>
+                {saving ? "Saving…" : "Save as new version"}
+              </Button>
+            </form>
+            {saveState.error && (
+              <p role="alert" className="text-sm text-destructive">
+                {saveState.error}
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Saving stores a new version. It does not go live until you make it live.
+            </p>
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            You can change this draft and try requests against it. Saving a version needs the admin
+            role.
           </p>
         )}
-        <p className="text-xs text-muted-foreground">
-          Saving stores a new version. It does not go live until you make it live.
-        </p>
       </section>
 
       <section className="space-y-4 rounded-xl border border-border bg-card p-4">

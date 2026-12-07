@@ -65,8 +65,7 @@ Plain, short sentences in comments and docs. No em-dash characters.
 ## Not built yet
 
 KMS signing in production (the Enterprise signer exists, the server uses a
-local key), S3 Object Lock in production, SAML, roles for people signed in
-with SSO, per-feature Enterprise licences (the gate is a signed licence in `RISKBOUND_LICENSE`, ADR 0020; `RISKBOUND_EE=1` only outside production). See the phase table in `docs/architecture.md`.
+local key), S3 Object Lock in production, SAML, per-feature Enterprise licences (the gate is a signed licence in `RISKBOUND_LICENSE`, ADR 0020; `RISKBOUND_EE=1` only outside production). See the phase table in `docs/architecture.md`.
 
 ## Open source
 

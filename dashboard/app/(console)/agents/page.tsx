@@ -11,7 +11,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api } from "@/lib/api";
+import { api, requireSession } from "@/lib/api";
+import { can } from "@/lib/roles";
 import { money } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Agents" };
@@ -31,7 +32,9 @@ export default function AgentsPage() {
 }
 
 async function List() {
-  const agents = await api.agents();
+  const [{ role }, agents] = await Promise.all([requireSession(), api.agents()]);
+  // Pausing, resuming and killing are for admins. Others see the list.
+  const admin = can(role, "admin");
   if (agents.length === 0) return <Empty>No agents registered yet.</Empty>;
   return (
     <div className="overflow-x-auto rounded-xl border border-border">
@@ -42,7 +45,7 @@ async function List() {
             <TableHead>Status</TableHead>
             <TableHead className="text-right">Daily cap</TableHead>
             <TableHead className="text-right">Per minute</TableHead>
-            <TableHead className="text-right">Controls</TableHead>
+            {admin && <TableHead className="text-right">Controls</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -61,9 +64,11 @@ async function List() {
               <TableCell className="text-right font-mono text-xs">
                 {a.ratePerMinute ?? "no limit"}
               </TableCell>
-              <TableCell>
-                <AgentActions agent={a} />
-              </TableCell>
+              {admin && (
+                <TableCell>
+                  <AgentActions agent={a} />
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>

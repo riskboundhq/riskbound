@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CreateKeyForm } from "@/components/create-key-form";
 import { StatusBadge } from "@/components/badges";
-import { Empty, Loading, PageHeader, SectionTitle } from "@/components/page-header";
+import { Empty, Loading, Notice, PageHeader, SectionTitle } from "@/components/page-header";
 import { RevokeKey } from "@/components/revoke-key";
 import {
   Table,
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/table";
 import { api, requireSession } from "@/lib/api";
 import { dateTime } from "@/lib/format";
+import { can, roleWithArticle } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Keys" };
 
@@ -24,11 +25,31 @@ export default function KeysPage() {
         title="Keys"
         description="Keys for agent code, gateways and scripts. A key is shown once when it is made; only its hash is kept."
       />
+      <Suspense fallback={<Loading />}>
+        <Keys />
+      </Suspense>
+    </div>
+  );
+}
+
+// Checks the session and the role before showing anything. Keys are for
+// admins: the backend refuses everyone else, even for reading the list, so
+// the list is not asked for. The actions check again.
+async function Keys() {
+  const { role } = await requireSession();
+  if (!can(role, "admin")) {
+    return (
+      <Notice>
+        Keys are for admins. You are signed in as {roleWithArticle(role)}. Ask an admin if you need
+        a key made or revoked.
+      </Notice>
+    );
+  }
+  return (
+    <>
       <section>
         <SectionTitle>Make a key</SectionTitle>
-        <Suspense fallback={<Loading rows={1} />}>
-          <Create />
-        </Suspense>
+        <CreateKeyForm />
       </section>
       <section>
         <SectionTitle>All keys</SectionTitle>
@@ -36,14 +57,8 @@ export default function KeysPage() {
           <List />
         </Suspense>
       </section>
-    </div>
+    </>
   );
-}
-
-// Checks the session before showing the form. The action checks it again.
-async function Create() {
-  await requireSession();
-  return <CreateKeyForm />;
 }
 
 async function List() {

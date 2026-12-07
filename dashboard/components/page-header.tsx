@@ -77,6 +77,15 @@ export function Loading({ rows = 3 }: { rows?: number }) {
   );
 }
 
+// A short message in place of a page or control the person's role may not use.
+export function Notice({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+      {children}
+    </p>
+  );
+}
+
 export function Empty({ children }: { children: ReactNode }) {
   return (
     <p className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">

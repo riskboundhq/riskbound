@@ -1,3 +1,4 @@
+import type { PersonRole } from '../../../src/modules/auth/dashboard-sso';
 import {
   bigint,
   boolean,
@@ -73,6 +74,9 @@ export const evidenceSealStatus = pgTable('evidence_seal_status', {
 
 // ---- SSO for the dashboard. See docs/adr/0016.
 
+// For each role, the values of the role claim that give it.
+export type RoleMap = Partial<Record<PersonRole, string[]>>;
+
 // How a tenant's people sign in with OpenID Connect. One row per tenant.
 // The client secret is never stored here: client_secret_name names it in
 // the server's secret store (SSO_CLIENT_SECRETS), outside the database and
@@ -96,6 +100,13 @@ export const ssoSettings = pgTable(
     // person signed in with SSO can answer an approval. Admin keys still
     // work for machines.
     requireSso: boolean('require_sso').notNull().default(false),
+    // Roles for people (ADR 0016, addendum). The claim of the ID token
+    // that names a person's groups, the values of it that give each role,
+    // and the role for a person none matches. A null default means such a
+    // person may not sign in.
+    roleClaim: text('role_claim').notNull().default('groups'),
+    roleMap: jsonb('role_map').$type<RoleMap>().notNull().default({}),
+    defaultRole: text('default_role').$type<PersonRole>(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
       .notNull()
       .defaultNow(),
@@ -119,6 +130,8 @@ export const userSessions = pgTable(
     subject: text('subject').notNull(),
     email: text('email'),
     name: text('name'),
+    // The role given at sign-in. It holds for the whole session.
+    role: text('role').$type<PersonRole>().notNull().default('admin'),
     createdAt: createdAt(),
     expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'date' }),

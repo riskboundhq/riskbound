@@ -37,6 +37,8 @@ export default function SsoLoginPage({ searchParams }: PageProps<"/login/sso">) 
 const SSO_ERRORS: Record<string, string> = {
   denied: "The identity provider did not sign you in. Try again.",
   expired: "That sign-in took too long or was started elsewhere. Try again.",
+  no_role:
+    "This account has no role here. Ask an admin to give one of its groups a role in the sign-in settings.",
   forbidden: "Your account may not sign in to this organisation. Ask your admin.",
   failed: "SSO sign-in did not complete. Try again, or ask your admin to check the settings.",
 };

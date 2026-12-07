@@ -5,7 +5,8 @@ import { DecisionsTable } from "@/components/decisions-table";
 import { KillSwitchControl } from "@/components/kill-switch";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Loading, PageHeader, SectionTitle, Tile } from "@/components/page-header";
-import { api, setupState } from "@/lib/api";
+import { api, requireSession, setupState } from "@/lib/api";
+import { can } from "@/lib/roles";
 
 export default function OverviewPage() {
   return (
@@ -63,7 +64,8 @@ export default function OverviewPage() {
 }
 
 async function Stats() {
-  const [tenant, { items: pending }, day, chain] = await Promise.all([
+  const [{ role }, tenant, { items: pending }, day, chain] = await Promise.all([
+    requireSession(),
     api.tenant(),
     api.pendingApprovals(),
     api.lastDay(),
@@ -89,11 +91,13 @@ async function Stats() {
         <p className="mt-1 text-xs text-muted-foreground">
           {tenant.killSwitch ? "Every agent is stopped." : "Agents act within policy."}
         </p>
-        <div className="mt-4">
-          <KillSwitchControl on={tenant.killSwitch} />
-        </div>
+        {can(role, "admin") && (
+          <div className="mt-4">
+            <KillSwitchControl on={tenant.killSwitch} />
+          </div>
+        )}
       </Tile>
-      <Tile label="Waiting for you">
+      <Tile label={can(role, "approve") ? "Waiting for you" : "Waiting for a person"}>
         <p className="font-heading tabular text-4xl font-light">{pending.length}</p>
         <p className="mt-1 text-xs text-muted-foreground">
           approval{pending.length === 1 ? "" : "s"} open
@@ -133,8 +137,13 @@ async function Stats() {
 }
 
 async function Pending() {
-  const { items, fetchedAt } = await api.pendingApprovals();
-  return <ApprovalsList items={items.slice(0, 5)} now={fetchedAt} />;
+  const [{ role }, { items, fetchedAt }] = await Promise.all([
+    requireSession(),
+    api.pendingApprovals(),
+  ]);
+  return (
+    <ApprovalsList items={items.slice(0, 5)} now={fetchedAt} canAnswer={can(role, "approve")} />
+  );
 }
 
 async function Recent() {

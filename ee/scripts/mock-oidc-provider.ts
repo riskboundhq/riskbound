@@ -29,6 +29,10 @@ export interface MockUser {
   email: string;
   name: string;
   emailVerified?: boolean;
+  // Sent as the `groups` claim, the way many providers send groups. Leave
+  // it out for a user with no such claim. `groupsClaim` sends one string
+  // in place of a list, as some providers do for a single group.
+  groups?: string[] | string;
 }
 
 export interface MockOidcOptions {
@@ -209,6 +213,7 @@ export class MockOidcProvider {
       email: code.user.email,
       email_verified: code.user.emailVerified ?? true,
       name: code.user.name,
+      ...(code.user.groups === undefined ? {} : { groups: code.user.groups }),
     });
     send(res, 200, {
       access_token: randomBytes(24).toString('base64url'),

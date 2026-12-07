@@ -3,7 +3,8 @@ import { Suspense } from "react";
 import { ApprovalsList } from "@/components/approvals-list";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Loading, PageHeader } from "@/components/page-header";
-import { api } from "@/lib/api";
+import { api, requireSession } from "@/lib/api";
+import { can } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Approvals" };
 
@@ -24,6 +25,9 @@ export default function ApprovalsPage() {
 }
 
 async function List() {
-  const { items, fetchedAt } = await api.pendingApprovals();
-  return <ApprovalsList items={items} now={fetchedAt} />;
+  const [{ role }, { items, fetchedAt }] = await Promise.all([
+    requireSession(),
+    api.pendingApprovals(),
+  ]);
+  return <ApprovalsList items={items} now={fetchedAt} canAnswer={can(role, "approve")} />;
 }

@@ -7,6 +7,20 @@ import { DomainError } from '../../common/errors';
 
 export const DASHBOARD_SSO = Symbol('DASHBOARD_SSO');
 
+// What a person signed in with SSO may do (docs/adr/0016, addendum).
+//   viewer:   read everything.
+//   approver: also answer approval requests.
+//   admin:    also change policies, agents, keys and settings.
+// A role is given at sign-in and holds for the session. API keys have no
+// such role: an admin key is for a machine and may do everything.
+export const PERSON_ROLES = ['viewer', 'approver', 'admin'] as const;
+export type PersonRole = (typeof PERSON_ROLES)[number];
+
+// Whether a person with `role` may do what needs `needed`.
+export function roleAllows(role: PersonRole, needed: PersonRole): boolean {
+  return PERSON_ROLES.indexOf(role) >= PERSON_ROLES.indexOf(needed);
+}
+
 // A person signed in with SSO, as the identity provider named them.
 export interface Person {
   sessionId: string;
@@ -14,12 +28,24 @@ export interface Person {
   subject: string;
   email: string | null;
   name: string | null;
+  role: PersonRole;
 }
 
 // How a person is written in a record: name and email when both are known.
 export function personLabel(p: Pick<Person, 'name' | 'email' | 'subject'>): string {
   if (p.name && p.email) return `${p.name} <${p.email}>`;
   return p.email ?? p.name ?? p.subject;
+}
+
+// A person is signed in, but their role does not cover this.
+export class RoleRequiredError extends DomainError {
+  constructor(needed: PersonRole, role: PersonRole) {
+    super(
+      'role_required',
+      `This needs the ${needed} role. You are signed in as ${role === 'admin' ? 'an' : 'a'} ${role}`,
+      403,
+    );
+  }
 }
 
 export class SsoRequiredError extends DomainError {

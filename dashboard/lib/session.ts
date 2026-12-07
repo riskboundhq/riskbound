@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { serverEnv } from "./env";
+import { toRole, type Role } from "./roles";
 
 // The credential lives in an encrypted, httpOnly cookie. Browser code cannot
 // read it, and without DASHBOARD_SESSION_SECRET nobody can decrypt it.
@@ -18,6 +19,10 @@ export interface Session {
   // backend records the person whatever the dashboard sends.
   actor: string;
   kind: "key" | "sso";
+  // What the person may do. Always "admin" for a key. With SSO it comes from
+  // the backend when the person signs in, and stays for the whole session.
+  // It decides what the dashboard shows: the backend checks every call.
+  role: Role;
   expiresAt: number;
 }
 
@@ -53,8 +58,11 @@ export async function readSession(): Promise<Session | null> {
   await connection();
   const value = (await cookies()).get(SESSION_COOKIE)?.value;
   const session = value ? unseal<Session>(value) : null;
-  // Sessions from before SSO have no kind: they hold an admin key.
-  return session ? { ...session, kind: session.kind ?? "key" } : null;
+  if (!session) return null;
+  // Sessions from before SSO have no kind: they hold an admin key. Sessions
+  // from before roles have no role: they are admins. A key is always one.
+  const kind = session.kind ?? "key";
+  return { ...session, kind, role: kind === "key" ? "admin" : toRole(session.role) };
 }
 
 export async function writeSession(
@@ -62,8 +70,15 @@ export async function writeSession(
   actor: string,
   kind: Session["kind"],
   expiresAt = Date.now() + MAX_AGE_SECONDS * 1000,
+  role: Role = "admin",
 ): Promise<void> {
-  const session: Session = { apiKey, actor, kind, expiresAt };
+  const session: Session = {
+    apiKey,
+    actor,
+    kind,
+    role: kind === "key" ? "admin" : role,
+    expiresAt,
+  };
   (await cookies()).set(SESSION_COOKIE, seal(session), {
     httpOnly: true,
     sameSite: "strict",
