@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { events, tenants } from '../../src/db/schema';
 import { runWithTenant } from '../../src/db/tenant-scope';
 import { OidcClient } from '../src/sso/oidc';
+import { SamlClient } from '../src/sso/saml';
 import type { SsoSecretStore } from '../src/sso/sso-secrets';
 import { EnvSsoSecretStore } from '../src/sso/sso-secrets';
 import { SsoService } from '../src/sso/sso.service';
@@ -88,6 +89,7 @@ async function ssoSetup(
     clock: t.clock,
     eventLog: t.eventLog,
     oidc: new OidcClient({ requireHttps: false }),
+    saml: new SamlClient({ requireHttps: false }),
     secrets:
       options.secrets ?? new EnvSsoSecretStore(JSON.stringify({ acme: CLIENT_SECRET })),
     redirectUris: [REDIRECT],
@@ -202,6 +204,7 @@ describe('SSO sign-in', () => {
         clock: t.clock,
         eventLog: t.eventLog,
         oidc: new OidcClient({ requireHttps: false }),
+        saml: new SamlClient({ requireHttps: false }),
         secrets: new EnvSsoSecretStore(undefined),
         redirectUris: [REDIRECT],
       });

@@ -5,6 +5,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -74,6 +75,8 @@ export const evidenceSealStatus = pgTable('evidence_seal_status', {
 
 // ---- SSO for the dashboard. See docs/adr/0016.
 
+export type SsoProtocol = 'oidc' | 'saml';
+
 // For each role, the values of the role claim that give it.
 export type RoleMap = Partial<Record<PersonRole, string[]>>;
 
@@ -104,6 +107,14 @@ export const ssoSettings = pgTable(
     // that names a person's groups, the values of it that give each role,
     // and the role for a person none matches. A null default means such a
     // person may not sign in.
+    // Which protocol people sign in with. For SAML, `issuer` is the
+    // identity provider's entity ID and `clientId` is this service's own
+    // entity ID, which the provider names as the audience.
+    protocol: text('protocol').$type<SsoProtocol>().notNull().default('oidc'),
+    // SAML only: where the browser is sent to sign in, and the provider's
+    // signing certificate or public key as PEM. Public data.
+    samlEntryPoint: text('saml_entry_point'),
+    samlIdpCert: text('saml_idp_cert'),
     roleClaim: text('role_claim').notNull().default('groups'),
     roleMap: jsonb('role_map').$type<RoleMap>().notNull().default({}),
     defaultRole: text('default_role').$type<PersonRole>(),
@@ -132,9 +143,24 @@ export const userSessions = pgTable(
     name: text('name'),
     // The role given at sign-in. It holds for the whole session.
     role: text('role').$type<PersonRole>().notNull().default('admin'),
+    protocol: text('protocol').$type<SsoProtocol>().notNull().default('oidc'),
     createdAt: createdAt(),
     expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'date' }),
   },
   (t) => [uniqueIndex('user_sessions_token_hash_uq').on(t.tokenHash)],
+);
+
+// Every SAML assertion accepted, kept until it would expire anyway, so the
+// same assertion cannot open a second session.
+export const samlAssertions = pgTable(
+  'saml_assertions',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    key: text('key').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+  },
+  (t) => [primaryKey({ name: 'saml_assertions_pk', columns: [t.tenantId, t.key] })],
 );

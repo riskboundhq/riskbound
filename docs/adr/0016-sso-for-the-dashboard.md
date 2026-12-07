@@ -82,8 +82,8 @@ party.
   session already open. There is no back-channel logout yet.
 - ~~Everyone who signs in is an admin.~~ People have roles since the
   addendum of 2026-12-07, below.
-- **No SAML.** OIDC covers the providers buyers use today. SAML would be
-  another relying party behind the same session model.
+- ~~No SAML.~~ SAML 2.0 sign-in is built since the second addendum of
+  2026-12-07, below.
 
 ## Addendum, 2026-12-07: roles for people
 
@@ -144,5 +144,85 @@ dashboard hides what a role cannot do, but the API is what refuses.
 - **The ID token must carry the claim.** Groups that are only in the
   UserInfo response, or that the provider sends as a link when there are
   too many, are not read.
-- **SAML is still not built.**
+- SAML was not built at this point. See the next addendum.
+
+## Addendum, 2026-12-07: SAML 2.0
+
+Some organisations run an identity provider that speaks SAML and not
+OpenID Connect, or have a rule that every application uses SAML. A tenant
+now chooses its protocol (`protocol`: `oidc` or `saml`). Everything after
+the sign-in is the same for both: the session, the roles, the domain rule
+and the event.
+
+### The library
+
+XML signatures are easy to check wrongly, and SAML sign-in has been broken
+that way many times. So the checking is done by `@node-saml/node-saml`,
+pinned to one version, and not by hand. It is the project's first XML
+dependency. The OpenID Connect side still uses no library.
+
+### What a response must satisfy
+
+`ee/src/sso/saml.ts` states it, and `ee/test/saml.spec.ts` tries each one
+with a mock provider that signs real assertions:
+
+- the assertion is signed with the provider's key. An unsigned one, one
+  signed by another key, and one changed after signing are refused. So is
+  a forged assertion placed beside the signed one;
+- it comes from the provider the tenant named;
+- it is for this service (the audience) and addressed to this dashboard
+  (the recipient). The library only warns about a wrong recipient in this
+  version, so `saml.ts` checks it itself;
+- it answers the request this browser started (`InResponseTo`). A response
+  nobody asked for is refused, so **sign-in started at the provider does
+  not work**;
+- it is within its time limits, and no older than ten minutes whatever it
+  says;
+- it has not been accepted before. Each accepted assertion is remembered
+  in `saml_assertions` until it would expire, and a second copy is
+  refused.
+
+The assertion must be signed. The response around it may be signed as well
+or not, since providers differ.
+
+### The settings
+
+For SAML, `issuer` is the provider's entity ID and `client_id` is this
+service's own entity ID, which the provider names as the audience. Two
+more fields are needed: `saml_entry_point`, where the browser is sent, and
+`saml_idp_cert`, the provider's signing certificate or public key as PEM.
+A private key there is refused: nothing in these settings is secret.
+
+The provider needs the dashboard's address `<DASHBOARD_URL>/login/sso/saml`
+as its assertion consumer service URL, and the server needs the same
+address in `SSO_REDIRECT_URIS`.
+
+Roles work as for OpenID Connect: `role_claim` names the attribute that
+lists a person's groups. A person's email is the `email` or `mail`
+attribute, or the NameID when it is an email address. SAML has no "email
+verified" flag. The provider is the organisation's own directory, and what
+it says is taken as checked.
+
+### The browser
+
+The provider sends the browser back with a POST from its own site. The
+dashboard ties that answer to the browser that asked with a short-lived
+cookie, which must therefore travel with a cross-site POST: it is
+`SameSite=None; Secure`, for ten minutes, used once, on the sign-in path
+only. Without it, someone could sign another person's browser in as
+themselves. The session cookie itself stays `SameSite=Strict`.
+
+### What this does not do
+
+- **No sign-in started at the provider.** A person starts at the
+  dashboard.
+- **No encrypted assertions.** There is no key here to decrypt them. The
+  assertion travels over TLS.
+- **No signed requests, and no metadata document** for the provider to
+  import. The entity ID and address are typed in.
+- **No single logout.** Signing out ends the Riskbound session only.
+- **One provider and one certificate per tenant.** A provider rotating its
+  certificate needs the setting changed at the same moment.
+- **No settings page.** As for OpenID Connect, sign-in is set up through
+  the API.
 

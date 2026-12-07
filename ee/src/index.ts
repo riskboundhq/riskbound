@@ -22,6 +22,7 @@ import { INSURE, InsureService } from './insure/insure.service';
 import { PRICE_MODEL, type RiskPriceModel } from './insure/price-model';
 import { createEvidenceSealing } from './sealing/evidence-sealing';
 import { OidcClient } from './sso/oidc';
+import { SamlClient } from './sso/saml';
 import { SsoController, SsoSignInController } from './sso/sso.controller';
 import { EnvSsoSecretStore, SSO_SECRETS, type SsoSecretStore } from './sso/sso-secrets';
 import { SSO, SsoService } from './sso/sso.service';
@@ -61,6 +62,7 @@ export function createEnterpriseEdition(): EnterpriseEdition {
             requireHttps: env.NODE_ENV === 'production',
             now: clock,
           }),
+          saml: new SamlClient({ requireHttps: env.NODE_ENV === 'production' }),
           redirectUris: env.SSO_REDIRECT_URIS,
         }),
     },

@@ -15,6 +15,7 @@ import { POLICY_STORE, type PolicyStore } from '../../src/modules/policy/policy.
 import { httpCall, REFUND, sdkFor, useApi } from '../../test/api-harness';
 import { REFUND_POLICY } from '../../test/helpers';
 import { MockOidcProvider } from '../scripts/mock-oidc-provider';
+import { MockSamlProvider } from '../scripts/mock-saml-idp';
 import { verifyPack as verifyInsurerPack } from '../src/insure/pack';
 
 // The Enterprise routes over real HTTP: Insure, sealing and SSO. The app
@@ -31,7 +32,10 @@ const h = useApi({
     EVIDENCE_SEAL_DIR: SEAL_DIR,
     // SSO against a local mock provider (see the SSO tests at the end).
     SSO_CLIENT_SECRETS: JSON.stringify({ 'sso-co': 'api-test-sso-secret' }),
-    SSO_REDIRECT_URIS: ['https://dashboard.test/login/sso/callback'],
+    SSO_REDIRECT_URIS: [
+      'https://dashboard.test/login/sso/callback',
+      'https://dashboard.test/login/sso/saml',
+    ],
   },
 });
 
@@ -456,6 +460,93 @@ describe('SSO over HTTP', () => {
     expect(
       (await http('GET', '/v1/auth/key', { key: ssoAdmin })).body,
     ).not.toHaveProperty('person');
+  });
+
+  it('signs a person in with SAML over HTTP, and refuses a forged answer', async () => {
+    const saml = new MockSamlProvider({ users: [] });
+    const ACS = 'https://dashboard.test/login/sso/saml';
+    const SP = 'https://riskbound.test/saml/sso-co';
+    const [tenant] = await db.insert(tenants).values({ name: 'SAML Co' }).returning();
+    const samlAdmin = await runWithTenant(
+      tenant!.id,
+      async () =>
+        (await app.get<ApiKeysService>(API_KEYS).create(tenant!.id, 'admin', 'admin'))
+          .key,
+    );
+    const saved = await http('PUT', '/v1/sso/settings', {
+      key: samlAdmin,
+      body: {
+        login_name: 'saml-co',
+        protocol: 'saml',
+        issuer: saml.entityId,
+        client_id: SP,
+        saml_entry_point: 'https://idp.test/sso',
+        saml_idp_cert: saml.publicKeyPem,
+        role_claim: 'groups',
+        role_map: { viewer: ['staff'] },
+        actor: 'setup',
+      },
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ protocol: 'saml', defaultRole: null });
+
+    const opaque = () => randomBytes(32).toString('base64url');
+    const start = async () =>
+      (
+        await http('POST', '/v1/sso/sign-in/start', {
+          body: {
+            organisation: 'saml-co',
+            redirect_uri: REDIRECT,
+            saml_redirect_uri: ACS,
+            state: opaque(),
+            nonce: opaque(),
+            code_challenge: opaque(),
+          },
+        })
+      ).body as { protocol: string; requestId: string; authorizationUrl: string };
+    const finish = (samlResponse: string, requestId: string) =>
+      http('POST', '/v1/sso/sign-in/saml/finish', {
+        body: {
+          organisation: 'saml-co',
+          saml_response: samlResponse,
+          request_id: requestId,
+          redirect_uri: ACS,
+        },
+      });
+    const user = { nameId: 'vic@example.com', attributes: { groups: ['staff'] } };
+
+    const started = await start();
+    expect(started.protocol).toBe('saml');
+    const answer = saml.response({
+      user,
+      requestId: started.requestId,
+      acsUrl: ACS,
+      audience: SP,
+    });
+    const done = await finish(answer, started.requestId);
+    expect(done.status).toBe(200);
+    expect(done.body.person).toMatchObject({ email: 'vic@example.com', role: 'viewer' });
+
+    // The session is a viewer's: it reads, and changes nothing.
+    const token = done.body.token as string;
+    expect((await http('GET', '/v1/tenant', { key: token })).status).toBe(200);
+    const change = await http('POST', '/v1/kill-switch', {
+      key: token,
+      body: { on: true, actor: 'x', reason: 'x' },
+    });
+    expect(change.body).toMatchObject({ code: 'role_required' });
+
+    // The same answer again, and one altered after signing: both refused.
+    expect((await finish(answer, started.requestId)).status).toBe(401);
+    const again = await start();
+    const forged = saml.response({
+      user,
+      requestId: again.requestId,
+      acsUrl: ACS,
+      audience: SP,
+      tamper: (xml) => xml.replace('>staff<', '>admins<'),
+    });
+    expect((await finish(forged, again.requestId)).status).toBe(401);
   });
 
   it('shows the settings, but never the secret', async () => {

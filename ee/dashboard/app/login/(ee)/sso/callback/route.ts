@@ -1,7 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { ApiError, callWithKey } from "@/lib/api";
-import { ssoCallbackUrl, takePendingSso } from "@/lib/ee/sso";
+import {
+  SIGNED_IN_PAGE,
+  ssoActor,
+  ssoCallbackUrl,
+  takePendingSso,
+  type FinishedSso,
+} from "@/lib/ee/sso";
 import { toRole } from "@/lib/roles";
 import { writeSession } from "@/lib/session";
 
@@ -12,13 +18,7 @@ import { writeSession } from "@/lib/session";
 // token and opens a session that names the person (docs/adr/0016 in the
 // backend). Nothing here trusts the query string beyond the state check.
 
-interface Finished {
-  token: string;
-  expiresAt: string;
-  // The role is missing on a backend from before roles: everyone who signed
-  // in there was an admin.
-  person: { name: string | null; email: string | null; subject: string; role?: string };
-}
+type Finished = FinishedSso;
 
 export async function GET(request: NextRequest) {
   const fail = (reason: string) =>
@@ -51,24 +51,16 @@ export async function GET(request: NextRequest) {
     return fail(err instanceof ApiError && err.status === 403 ? "forbidden" : "failed");
   }
 
-  const { name, email, subject } = finished.person;
-  const actor = name && email ? `${name} <${email}>` : (email ?? name ?? subject);
   await writeSession(
     finished.token,
-    actor,
+    ssoActor(finished.person),
     "sso",
     Date.parse(finished.expiresAt),
     toRole(finished.person.role),
   );
-
-  // The session cookie is SameSite=Strict, and this request started at the
-  // identity provider, so a redirect from here would arrive without it. A
-  // page that moves on by itself starts a same-site navigation instead.
-  return new NextResponse(
-    '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/">' +
-      '<title>Signed in</title><p>Signed in. <a href="/">Continue</a></p>',
-    { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
-  );
+  return new NextResponse(SIGNED_IN_PAGE, {
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+  });
 }
 
 function sameText(a: string, b: string): boolean {

@@ -104,6 +104,9 @@ async function twoTenants() {
       insert into user_sessions (tenant_id, token_hash, issuer, subject, expires_at)
       values (${tenantId}, ${`hash-${tenantId}`}, 'https://idp.test', 'person',
         '2030-01-01T00:00:00Z')`);
+    await t.appDb.execute(sql`
+      insert into saml_assertions (tenant_id, key, expires_at)
+      values (${tenantId}, ${`assertion-${tenantId}`}, '2030-01-01T00:00:00Z')`);
     // runs, run_steps, trace_settings and run_step_content, through the
     // real path (ADR 0029).
     const tracing = new TracesService(

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, sql } from 'drizzle-orm';
 import type { Clock } from '../../../src/common/clock';
 import {
   ConflictError,
@@ -10,7 +10,13 @@ import {
 } from '../../../src/common/errors';
 import { sha256 } from '../../../src/common/hash';
 import { rowsOf } from '../../../src/db/rows';
-import { ssoSettings, userSessions, type RoleMap } from '../db/schema';
+import {
+  samlAssertions,
+  ssoSettings,
+  userSessions,
+  type RoleMap,
+  type SsoProtocol,
+} from '../db/schema';
 import { runWithTenant } from '../../../src/db/tenant-scope';
 import type { Db } from '../../../src/db/types';
 import {
@@ -20,7 +26,8 @@ import {
   type PersonRole,
 } from '../../../src/modules/auth/dashboard-sso';
 import type { EventLog } from '../../../src/modules/decisions/event-log';
-import type { OidcClient } from './oidc';
+import type { OidcClient, OidcIdentity } from './oidc';
+import { cleanIdpCert, type SamlClient, type SamlProviderConfig } from './saml';
 import type { SsoSecretStore } from './sso-secrets';
 
 // SSO for the dashboard (docs/adr/0016). A tenant names its OpenID Connect
@@ -43,6 +50,11 @@ export interface SsoSettingsInput {
   // The role for a person no group matches. Null: such a person may not
   // sign in.
   defaultRole?: PersonRole | null;
+  // oidc when left out. For saml, `issuer` is the provider's entity ID,
+  // `clientId` is this service's entity ID, and the two below are needed.
+  protocol?: SsoProtocol;
+  samlEntryPoint?: string | null;
+  samlIdpCert?: string | null;
 }
 
 interface SsoLogin {
@@ -54,6 +66,9 @@ interface SsoLogin {
   role_claim: string;
   role_map: RoleMap;
   default_role: string | null;
+  protocol: string;
+  saml_entry_point: string | null;
+  saml_idp_cert: string | null;
 }
 
 const SESSION_HOURS = 12;
@@ -67,6 +82,7 @@ export class SsoService implements DashboardSso {
       clock: Clock;
       eventLog: EventLog;
       oidc: OidcClient;
+      saml: SamlClient;
       secrets: SsoSecretStore;
       // The dashboard callback URLs this server may send people back to.
       redirectUris: string[];
@@ -94,6 +110,9 @@ export class SsoService implements DashboardSso {
       roleClaim: row.roleClaim,
       roleMap: row.roleMap,
       defaultRole: row.defaultRole,
+      protocol: row.protocol,
+      samlEntryPoint: row.samlEntryPoint,
+      samlIdpCert: row.samlIdpCert,
       updatedAt: row.updatedAt.toISOString(),
     };
   }
@@ -104,7 +123,20 @@ export class SsoService implements DashboardSso {
       .select()
       .from(ssoSettings)
       .where(eq(ssoSettings.tenantId, tenantId));
+    const protocol = input.protocol ?? 'oidc';
+    const saml =
+      protocol === 'saml'
+        ? {
+            samlEntryPoint: required(input.samlEntryPoint, 'The SAML sign-in address'),
+            samlIdpCert: cleanIdpCert(
+              required(input.samlIdpCert, 'The identity provider’s signing certificate'),
+            ),
+          }
+        : { samlEntryPoint: null, samlIdpCert: null };
+    if (saml.samlEntryPoint) this.deps.saml.checkEntryPoint(saml.samlEntryPoint);
     const values = {
+      protocol,
+      ...saml,
       roleClaim: input.roleClaim ?? saved?.roleClaim ?? 'groups',
       roleMap: cleanRoleMap(input.roleMap ?? saved?.roleMap ?? {}),
       defaultRole:
@@ -136,6 +168,8 @@ export class SsoService implements DashboardSso {
             client_secret_name: values.clientSecretName,
             allowed_domains: values.allowedDomains,
             require_sso: values.requireSso,
+            protocol: values.protocol,
+            saml_entry_point: values.samlEntryPoint,
             role_claim: values.roleClaim,
             role_map: values.roleMap,
             default_role: values.defaultRole,
@@ -168,7 +202,10 @@ export class SsoService implements DashboardSso {
     state: string;
     nonce: string;
     codeChallenge: string;
-  }): Promise<{ authorizationUrl: string }> {
+    // Where a SAML provider posts its answer. Needed only for a tenant
+    // that signs in with SAML.
+    samlRedirectUri?: string;
+  }): Promise<{ authorizationUrl: string; protocol: SsoProtocol; requestId?: string }> {
     this.checkRedirect(request.redirectUri);
     for (const [name, value] of [
       ['state', request.state],
@@ -178,11 +215,22 @@ export class SsoService implements DashboardSso {
       if (!OPAQUE.test(value)) throw new InvalidInputError(`${name} is not valid`);
     }
     const login = await this.findLogin(request.loginName);
+    if (login.protocol === 'saml') {
+      if (!request.samlRedirectUri) {
+        throw new InvalidInputError('saml_redirect_uri is needed for this organisation');
+      }
+      this.checkRedirect(request.samlRedirectUri);
+      const started = await this.deps.saml.authorizationUrl(samlConfig(login), {
+        state: request.state,
+        callbackUrl: request.samlRedirectUri,
+      });
+      return { ...started, protocol: 'saml' };
+    }
     const authorizationUrl = await this.deps.oidc.authorizationUrl(
       { issuer: login.issuer, clientId: login.client_id, clientSecret: null },
       request,
     );
-    return { authorizationUrl };
+    return { authorizationUrl, protocol: 'oidc' };
   }
 
   // Step two: the provider sent the browser back with a code. Trades it,
@@ -199,6 +247,11 @@ export class SsoService implements DashboardSso {
       throw new InvalidInputError('code_verifier or nonce is not valid');
     }
     const login = await this.findLogin(request.loginName);
+    if (login.protocol !== 'oidc') {
+      throw new InvalidInputError(
+        'This organisation does not sign in with OpenID Connect',
+      );
+    }
     let clientSecret: string | null = null;
     if (login.client_secret_name) {
       clientSecret = await this.deps.secrets.get(login.client_secret_name);
@@ -212,7 +265,63 @@ export class SsoService implements DashboardSso {
       { issuer: login.issuer, clientId: login.client_id, clientSecret },
       request,
     );
+    return this.openSession(login, identity, 'oidc');
+  }
 
+  // Step two for SAML: the provider posted its answer to the dashboard,
+  // which passes it on with the id of the request this browser started.
+  async finishSaml(request: {
+    loginName: string;
+    samlResponse: string;
+    requestId: string;
+    redirectUri: string;
+  }) {
+    this.checkRedirect(request.redirectUri);
+    if (!/^_[0-9a-f]{40}$/.test(request.requestId)) {
+      throw new InvalidInputError('request_id is not valid');
+    }
+    const login = await this.findLogin(request.loginName);
+    if (login.protocol !== 'saml') {
+      throw new InvalidInputError('This organisation does not sign in with SAML');
+    }
+    const tenantId = login.tenant_id;
+    const identity = await this.deps.saml.signIn(
+      samlConfig(login),
+      {
+        samlResponse: request.samlResponse,
+        requestId: request.requestId,
+        callbackUrl: request.redirectUri,
+      },
+      // An assertion is accepted once. The row is the lock: of two copies
+      // arriving together, one insert wins.
+      (key, expiresAt) =>
+        runWithTenant(tenantId, async () => {
+          await this.deps.db
+            .delete(samlAssertions)
+            .where(
+              and(
+                eq(samlAssertions.tenantId, tenantId),
+                lt(samlAssertions.expiresAt, this.deps.clock()),
+              ),
+            );
+          const saved = await this.deps.db
+            .insert(samlAssertions)
+            .values({ tenantId, key, expiresAt })
+            .onConflictDoNothing()
+            .returning({ key: samlAssertions.key });
+          return saved.length === 1;
+        }),
+    );
+    return this.openSession(login, identity, 'saml');
+  }
+
+  // The part both protocols share: who may sign in, with which role, and
+  // the session and its event.
+  private async openSession(
+    login: SsoLogin,
+    identity: OidcIdentity,
+    protocol: SsoProtocol,
+  ) {
     if (login.allowed_domains.length > 0) {
       const domain = identity.email?.split('@').pop()?.toLowerCase();
       if (!identity.emailVerified || !domain || !login.allowed_domains.includes(domain)) {
@@ -249,6 +358,7 @@ export class SsoService implements DashboardSso {
             email: identity.email,
             name: identity.name,
             role,
+            protocol,
             createdAt: now,
             expiresAt,
           })
@@ -264,6 +374,7 @@ export class SsoService implements DashboardSso {
             email: identity.email,
             name: identity.name,
             role,
+            protocol,
           },
         });
         return row!;
@@ -380,4 +491,18 @@ function roleFor(
     if ((login.role_map[role] ?? []).some((value) => groups.has(value))) return role;
   }
   return asRole(login.default_role);
+}
+
+function required(value: string | null | undefined, what: string): string {
+  if (!value || !value.trim()) throw new InvalidInputError(`${what} is needed for SAML`);
+  return value.trim();
+}
+
+function samlConfig(login: SsoLogin): SamlProviderConfig {
+  return {
+    idpIssuer: login.issuer,
+    entryPoint: login.saml_entry_point ?? '',
+    idpCert: login.saml_idp_cert ?? '',
+    spEntityId: login.client_id,
+  };
 }
