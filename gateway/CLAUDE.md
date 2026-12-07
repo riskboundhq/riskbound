@@ -14,10 +14,14 @@ Read `../docs/adr/0006-the-gateway-is-an-mcp-proxy.md` first.
 - **A tool's own error is not a Riskbound error.** It is passed back to the
   agent as it was, and the decision is reported as failed.
 - **Credentials come from the environment**, through `${NAME}` in
-  `upstream.env`. Never read secrets from the config file.
-- Tests run the real MCP SDK over in-memory transports (and a real local
-  HTTP server in `test/http.spec.ts`), with a fake tool
-  server and a stand-in Riskbound API (`test/harness.ts`).
+  `upstream.env` or `upstream.headers`. Never read secrets from the config
+  file. A header value with no `${NAME}` is refused.
+- **The upstream is a command or a URL** (`src/upstream.ts`, ADR 0028). A
+  URL must be https unless it is loopback. Never log a header value or the
+  URL's query string, and never retry a tool call.
+- Tests run the real MCP SDK over in-memory transports (and real local
+  HTTP servers in `test/http.spec.ts` and `test/upstream-http.spec.ts`), with
+  a fake tool server and a stand-in Riskbound API (`test/harness.ts`).
 - The SDK is a local dependency (`file:../sdk`). Build it before type-checking
   or testing here.
 - Run `npm run lint && npm run format:check && npm run typecheck && npm test &&

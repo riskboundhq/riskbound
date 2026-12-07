@@ -1,6 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import { createServer, type IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { parseConfig } from '../src/config.js';
 import { createGatewayServer } from '../src/proxy.js';
@@ -121,8 +125,7 @@ export function riskboundStub(options: StubOptions = {}) {
 }
 
 // A small payments server standing in for a real MCP tool server.
-export async function startPaymentsServer() {
-  const calls: UpstreamCall[] = [];
+function paymentsServer(calls: UpstreamCall[]): McpServer {
   const server = new McpServer(
     { name: 'payments', version: '2.1.0' },
     { instructions: 'Refunds and order lookups.' },
@@ -169,12 +172,67 @@ export async function startPaymentsServer() {
       contents: [{ uri: 'docs://refunds', text: 'Refunds within 30 days.' }],
     }),
   );
+  return server;
+}
+
+export async function startPaymentsServer() {
+  const calls: UpstreamCall[] = [];
+  const server = paymentsServer(calls);
 
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   const upstream = new Client({ name: 'riskbound-gateway', version: '0.1.0' });
   await upstream.connect(clientSide);
   return { calls, upstream };
+}
+
+// The same payments server, served over MCP Streamable HTTP on a real local
+// port. It stands in for a remote tool server. It records the headers of
+// every request it gets, and can demand a Bearer token.
+export async function startHttpPaymentsServer(options: { token?: string } = {}) {
+  const calls: UpstreamCall[] = [];
+  // One entry per request: its method and its headers.
+  const seen: Array<{ method: string; headers: IncomingHttpHeaders }> = [];
+  const sessions = new Map<string, StreamableHTTPServerTransport>();
+
+  const httpServer = createServer((req, res) => {
+    void (async () => {
+      seen.push({ method: req.method ?? '', headers: req.headers });
+      if (options.token && req.headers.authorization !== `Bearer ${options.token}`) {
+        res.writeHead(401).end('no');
+        return;
+      }
+      const id = req.headers['mcp-session-id'];
+      if (typeof id === 'string') {
+        const transport = sessions.get(id);
+        if (!transport) {
+          res.writeHead(404).end('Session not found');
+          return;
+        }
+        return transport.handleRequest(req, res);
+      }
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => randomUUID(),
+        onsessioninitialized: (sid) => void sessions.set(sid, transport),
+      });
+      await paymentsServer(calls).connect(transport);
+      await transport.handleRequest(req, res);
+    })().catch(() => res.end());
+  });
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = httpServer.address() as AddressInfo;
+
+  return {
+    url: `http://127.0.0.1:${port}/mcp`,
+    calls,
+    seen,
+    // As if the server had restarted: it knows no session any more.
+    forgetSessions: () => sessions.clear(),
+    async close() {
+      httpServer.closeAllConnections();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    },
+  };
 }
 
 export async function harness(

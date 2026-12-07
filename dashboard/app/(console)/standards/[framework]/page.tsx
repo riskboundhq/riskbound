@@ -45,13 +45,20 @@ async function Report({ params, searchParams }: PageProps<"/standards/[framework
           <Link href="/standards" className={buttonVariants({ variant: "outline" })}>
             All frameworks
           </Link>
-          {/* A plain link: the download is a file, not a page. */}
+          {/* Plain links: each download is a file, not a page. */}
           <a
             href={`/standards/${f.id}/export?window=${days}`}
             download
-            className={buttonVariants()}
+            className={buttonVariants({ variant: "outline" })}
           >
             Download signed pack
+          </a>
+          <a
+            href={`/standards/${f.id}/report?window=${days}`}
+            download
+            className={buttonVariants()}
+          >
+            Download report
           </a>
         </div>
       </PageHeader>

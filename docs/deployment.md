@@ -259,6 +259,9 @@ The gateway starts only when `GATEWAY_CONFIG_JSON` is set. Its config needs:
   and nothing else. `npx -y <package>` works for tool servers on npm.
   Credentials the tool needs go in `GATEWAY_ENV` and are named in
   `upstream.env` as `${NAME}`.
+- Or an `upstream.url` for a tool server that runs somewhere else, in place
+  of `upstream.command`. It must be https. Its token goes in `GATEWAY_ENV`
+  and is named in `upstream.headers` as `${NAME}` (ADR 0028).
 - To show the gateway before a customer brings a tool server, the image
   carries a pretend payments server: `"upstream": { "command": "node",
   "args": ["dist/demo/payments-server.js"], "env": { "DEMO_PAYMENTS_KEY":

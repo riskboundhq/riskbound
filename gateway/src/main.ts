@@ -1,14 +1,10 @@
 #!/usr/bin/env node
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import {
-  getDefaultEnvironment,
-  StdioClientTransport,
-} from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { ConfigError, loadConfig, resolveEnv } from './config.js';
+import { ConfigError, loadConfig } from './config.js';
 import { hashKey, startHttpGateway } from './http.js';
 import { checkKey, gatewayKeyProblem } from './key-check.js';
 import { createGatewayServer } from './proxy.js';
+import { connectUpstream, describeUpstream } from './upstream.js';
 
 // Everything the gateway says goes to stderr. stdout carries MCP.
 const log = (message: string) => console.error(`[riskbound-gateway] ${message}`);
@@ -59,21 +55,13 @@ async function main() {
     throw new ConfigError(`Cannot start: ${problem}. Set ${config.riskbound.apiKeyEnv}.`);
   }
 
-  // Start the real server with a minimal environment plus what the config
-  // names, so the agent's environment does not leak into the tool.
-  const upstream = new Client({ name: 'riskbound-gateway', version: '0.1.0' });
-  await upstream.connect(
-    new StdioClientTransport({
-      command: config.upstream.command,
-      args: config.upstream.args,
-      cwd: config.upstream.cwd,
-      env: {
-        ...getDefaultEnvironment(),
-        ...resolveEnv(config.upstream.env, process.env),
-      },
-      stderr: 'inherit',
-    }),
+  // Start the real server, or connect to it at its URL. If this fails the
+  // gateway does not start, so no agent is ever served without an upstream.
+  const { client: upstream, close: closeUpstream } = await connectUpstream(
+    config.upstream,
+    { log },
   );
+  const upstreamName = describeUpstream(config.upstream);
 
   const debug = process.env.RISKBOUND_GATEWAY_DEBUG === '1';
   const onTiming = debug
@@ -87,7 +75,7 @@ async function main() {
     if (stopping) return;
     stopping = true;
     await closeServer().catch(() => undefined);
-    await upstream.close().catch(() => undefined);
+    await closeUpstream().catch(() => undefined);
     process.exit(0);
   };
 
@@ -96,7 +84,7 @@ async function main() {
     closeServer = () => gateway.close();
     log(
       `ready: listening on ${gateway.url} for ${config.listen.agents.length} agent key(s), ` +
-        `upstream "${config.upstream.command}"`,
+        `upstream "${upstreamName}"`,
     );
   } else {
     const server = createGatewayServer({
@@ -109,7 +97,7 @@ async function main() {
     closeServer = () => server.close();
     server.onclose = () => void shutdown();
     await server.connect(new StdioServerTransport());
-    log(`ready: agent "${config.agent}", upstream "${config.upstream.command}"`);
+    log(`ready: agent "${config.agent}", upstream "${upstreamName}"`);
   }
 
   upstream.onclose = () => {

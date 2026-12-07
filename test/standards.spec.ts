@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import { canonicalJson, verifyPack } from '../scripts/verify-standards-pack';
 import { EvidenceUnavailableError, NotFoundError } from '../src/common/errors';
+import { eq } from 'drizzle-orm';
 import * as schema from '../src/db/schema';
 import { CONTROLS } from '../src/modules/standards/controls';
 import { EvidenceCollector } from '../src/modules/standards/evidence-collector';
@@ -18,6 +19,14 @@ const standardsFor = (t: Setup) =>
 
 // What a reader of the downloaded file gets: the pack after JSON.
 const asFile = (signed: SignedPack) => JSON.stringify(signed, null, 2);
+
+const escapeHtml = (text: string) =>
+  text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
 const keyOf = async (t: Setup) =>
   createPublicKey((await t.signer!.publicKey()).publicKeyPem);
@@ -252,6 +261,79 @@ when { context.screening.secrets };
     const off = await screening(plain);
     expect(off.status).toBe('off');
     expect(off.summary).toMatch(/change no outcome/);
+  });
+});
+
+describe('the report as a document', () => {
+  it('is one self-contained HTML file that carries the pack digest', async () => {
+    const t = await setup();
+    await t.refund(4_000);
+    const service = standardsFor(t);
+    const doc = await service.exportDocument(t.tenantId, 'eu-ai-act', 90);
+
+    expect(doc.frameworkId).toBe('eu-ai-act');
+    expect(doc.html).toMatch(/^<!doctype html>/);
+    expect(doc.html).toContain('Evidence report');
+    expect(doc.html).toContain('not a certification');
+    expect(doc.html).toContain('Integrity of the records');
+    // Nothing is fetched and nothing runs.
+    expect(doc.html).not.toMatch(/<script|<img|<link|<iframe|url\(|@import|\son[a-z]+=/i);
+    expect(doc.html).not.toMatch(/(src|href)=/i);
+
+    // Every item and control of the pack is in the document.
+    const signed = await service.exportPack(t.tenantId, 'eu-ai-act', 90);
+    for (const item of signed.pack.items) {
+      expect(doc.html).toContain(escapeHtml(item.title));
+    }
+    for (const control of signed.pack.controls) {
+      expect(doc.html).toContain(escapeHtml(control.name));
+    }
+    expect(doc.html).toMatch(/SHA-256 of the pack<\/td><td class="mono">[0-9a-f]{64}</);
+  });
+
+  it('escapes what comes from the organisation and its records', async () => {
+    const t = await setup();
+    await t.db
+      .update(schema.tenants)
+      .set({ name: '<img src=x onerror=alert(1)> & "Co"' })
+      .where(eq(schema.tenants.id, t.tenantId));
+    await t.decisions.decide(t.tenantId, {
+      agent: '<script>alert(1)</script>',
+      tool: 'refund',
+      params: { amount_minor: 100 },
+    });
+    const { html } = await standardsFor(t).exportDocument(
+      t.tenantId,
+      'owasp-agentic',
+      90,
+    );
+
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt; &amp; &quot;Co&quot;');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<script');
+  });
+
+  it('says so plainly when the server signs nothing', async () => {
+    const t = await setup();
+    const unsigned = new StandardsService(
+      new EvidenceCollector(t.db, t.evidence),
+      null,
+      t.clock,
+    );
+    const { html } = await unsigned.exportDocument(t.tenantId, 'nist-ai-rmf', 30);
+    expect(html).toContain('not backed by a signed pack');
+    expect(html).not.toContain('SHA-256 of the pack');
+  });
+
+  it('is not handed out when signing fails, and not for an unknown framework', async () => {
+    const t = await setup();
+    await expect(
+      standardsFor(t).exportDocument(t.tenantId, 'no-such-framework', 90),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    (t.signer as SwitchableSigner).failing = true;
+    await expect(
+      standardsFor(t).exportDocument(t.tenantId, 'eu-ai-act', 90),
+    ).rejects.toBeInstanceOf(EvidenceUnavailableError);
   });
 });
 
