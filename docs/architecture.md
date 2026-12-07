@@ -55,11 +55,17 @@ Order matters. Cheap, absolute checks run first, and every step fails closed.
 5. **Behaviour.** The behaviour model compares the action with the agent's
    learned normal and adds `context.behaviour` (ADR 0021). It never decides
    and never blocks; if it cannot read the history it says so.
-6. **Policy.** The tenant's active Cedar policy set is evaluated, with
-   `context.behaviour`. No active policy: `block`.
-7. **Record.** The decision, with what the behaviour model said, is appended
-   to a hash-chained event log in the same transaction that stores it.
-8. **Approval.** For `ask_human`, an approval is opened and a notifier is told.
+6. **Screening.** Content screening reads the text of the action, and any
+   text sent to be screened, for secrets, personal data and injected
+   wording, and adds `context.screening` (ADR 0027). It never decides. If it
+   cannot read the action: `block`.
+7. **Policy.** The tenant's active Cedar policy set is evaluated, with
+   `context.behaviour` and `context.screening`. No active policy: `block`.
+8. **Record.** The decision, with what the behaviour model and screening
+   said, is appended to a hash-chained event log in the same transaction
+   that stores it. Screening records what it found and where, never the
+   text.
+9. **Approval.** For `ask_human`, an approval is opened and a notifier is told.
 
 ## How four outcomes come out of Cedar
 

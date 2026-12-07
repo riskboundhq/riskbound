@@ -66,6 +66,11 @@ result.
 
 - `idempotency_key=` on a call: send the same key again to get the same
   answer instead of a new decision.
+- `screen=` on a call: extra text for Riskbound to read with the action,
+  such as `screen={"output": draft}` for a model's output before it is
+  sent. Riskbound looks for secrets, personal data and injected wording and
+  tells the policy what it found. The text is never stored
+  (`../docs/adr/0027-content-screening.md`).
 - Requests carry `via: "sdk"`, which the risk score uses
   (`../docs/adr/0010-risk-score.md`).
 - `transport=`, `sleep=` and `clock=` are for tests.

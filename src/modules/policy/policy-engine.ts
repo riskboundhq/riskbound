@@ -2,6 +2,7 @@ import * as cedar from '@cedar-policy/cedar-wasm/nodejs';
 import { InvalidInputError } from '../../common/errors';
 import type { Outcome } from '../../db/schema';
 import { toPolicyContext, unavailable, type Assessment } from '../behaviour/profile';
+import { screen, toScreeningContext, type Screening } from '../screening/screening';
 
 // Pure policy logic: no database, no clock, no network. See docs/adr/0002.
 
@@ -129,6 +130,10 @@ export function buildPolicyContext(
     // What the behaviour model says about this action (docs/adr/0021).
     // Without one, the context says the model was not available.
     behaviour?: Assessment;
+    // What content screening found in this action (docs/adr/0027). Without
+    // one, the params are screened here, so a simulation sees what a real
+    // decision would.
+    screening?: Screening;
   },
 ): Record<string, CedarValue> {
   return {
@@ -137,6 +142,7 @@ export function buildPolicyContext(
     agent: reserved.agent,
     spent_today_minor: reserved.spentTodayMinor,
     behaviour: toPolicyContext(reserved.behaviour ?? unavailable()),
+    screening: toScreeningContext(reserved.screening ?? screen(params)),
   };
 }
 

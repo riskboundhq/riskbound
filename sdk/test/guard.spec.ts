@@ -395,6 +395,17 @@ describe('guard', () => {
     expect(calls[0]?.body).toMatchObject({ idempotency_key: 'ord_2291-refund' });
   });
 
+  it('passes text to screen through, and sends none unless asked', async () => {
+    const { calls, fetchImpl } = backend(() => json(200, decision({})));
+    const reply = client(fetchImpl).guard('reply', { agent: 'support-bot' });
+
+    await reply(PARAMS, () => 1, { screen: { output: 'the draft reply' } });
+    await reply(PARAMS, () => 1);
+
+    expect(calls[0]?.body).toMatchObject({ screen: { output: 'the draft reply' } });
+    expect(calls[1]?.body).not.toHaveProperty('screen');
+  });
+
   it('refuses to be set up without a key, a base URL or an agent', () => {
     expect(() => createRiskbound({ apiKey: '', baseUrl: 'http://x' })).toThrow(/apiKey/);
     expect(() => createRiskbound({ apiKey: 'k', baseUrl: '' })).toThrow(/baseUrl/);

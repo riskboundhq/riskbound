@@ -56,6 +56,25 @@ failed report goes to `onError` in both modes and never changes the result.
 In background mode, keep the process alive long enough for the report to go
 out.
 
+## Screening text
+
+Riskbound reads every string in the params for secrets, personal data and
+wording that tries to take over a model, and tells the policy what it found.
+To have other text read with the action, such as a model's output before it
+is sent, pass it as `screen`:
+
+```ts
+const reply = riskbound.guard("send_reply", { agent: "support-bot" });
+
+await reply({ ticket_id: "T-1042" }, () => send(draft), {
+  screen: { output: draft },
+});
+```
+
+Text in `screen` is read and never stored. A policy decides what a finding
+means, for example `forbid ... when { context.screening.secrets };`. Without
+such a rule nothing changes. See `../docs/adr/0027-content-screening.md`.
+
 ## How requests are labelled
 
 Every decision request carries `via: "sdk"`. The risk score counts how much

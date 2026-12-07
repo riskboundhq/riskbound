@@ -48,7 +48,7 @@ person instead of blocking it (see `cloud-spend`).
 
 The params a guard sends become `context`. Riskbound adds keys of its own,
 which a request cannot overwrite: `context.tool`, `context.agent`,
-`context.spent_today_minor` and `context.behaviour`.
+`context.spent_today_minor`, `context.behaviour` and `context.screening`.
 
 ### `context.behaviour`: what is normal for this agent
 
@@ -82,6 +82,43 @@ when { context.behaviour.new_value || context.behaviour.new_field };
 forbid (principal, action == Action::"act", resource)
 when { !context.behaviour.available };
 ```
+
+### `context.screening`: what the action carries
+
+Content screening reads every string in the params, and any text the caller
+sends to be screened, and says what it found (docs/adr/0027). It never
+decides; a policy can. It is always present, so reading it never errors:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `any` | boolean | Something was found |
+| `secrets`, `pii`, `injection` | boolean | Something of that group was found |
+| `secret_private_key`, `secret_cloud_key`, `secret_api_token`, `secret_jwt` | boolean | Which secret |
+| `pii_email`, `pii_phone`, `pii_card`, `pii_iban`, `pii_ssn` | boolean | Which personal data |
+| `injection_override`, `injection_system_prompt`, `injection_role`, `injection_hidden_text` | boolean | Which injected wording |
+| `findings` | number | How many matches in all |
+| `truncated` | boolean | True if some text was too long or too deep to read |
+
+```cedar
+// A secret never leaves, whatever the tool.
+@id("no-secrets-leave")
+forbid (principal, action, resource)
+when { context.screening.secrets };
+
+// Text that tries to steer a model waits for a person.
+@id("injected-text-needs-a-person")
+forbid (principal, action == Action::"act", resource)
+when { context.screening.injection };
+
+// Card numbers do not go out by email.
+@id("no-cards-by-email")
+forbid (principal, action, resource == Tool::"send_email")
+when { context.screening.pii_card };
+```
+
+Screening knows fixed patterns. It misses a secret with no telling prefix
+and injection that is reworded, and it will find a test card number. Scope
+a rule to the tools where a finding matters.
 
 ## Rules every template follows
 

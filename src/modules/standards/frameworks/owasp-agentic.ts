@@ -12,7 +12,7 @@ export const owaspAgentic: Framework = {
     'https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/',
   catalogVersion: '1.0.0',
   scope:
-    'These are risks, not requirements. Riskbound does not detect attacks on a model. It limits and records what an agent can do once it acts, whatever made it act. So against most of these risks it reduces the harm rather than preventing the cause.',
+    'These are risks, not requirements. Riskbound does not detect attacks on a model, beyond flagging known injection wording in the text it is shown. It limits and records what an agent can do once it acts, whatever made it act. So against most of these risks it reduces the harm rather than preventing the cause.',
   items: [
     {
       id: 'asi01',
@@ -20,9 +20,15 @@ export const owaspAgentic: Framework = {
       group: 'Top 10',
       title: 'Agent Goal Hijack',
       coverage: 'partial',
-      controls: ['policy-check', 'human-approval', 'spend-cap', 'kill-switch'],
-      why: 'A hijacked agent still has to pass the policy, the limits and any approval for each action.',
-      gaps: 'Riskbound does not detect the hijack. An action the policy allows still runs.',
+      controls: [
+        'policy-check',
+        'human-approval',
+        'spend-cap',
+        'kill-switch',
+        'content-screening',
+      ],
+      why: 'A hijacked agent still has to pass the policy, the limits and any approval for each action. Content screening flags common injected wording and hidden text in what the agent sends, for the policy to act on.',
+      gaps: 'Screening knows fixed patterns only, so reworded or novel injection passes it, and it reads only text that reaches Riskbound. An action the policy allows still runs.',
       unsure: null,
     },
     {

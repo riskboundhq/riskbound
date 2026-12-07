@@ -106,6 +106,7 @@ class _Core:
         params: Params,
         dry_run_supported: bool,
         idempotency_key: Optional[str],
+        screen: Optional[Mapping[str, str]] = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {
             "agent": agent,
@@ -116,6 +117,9 @@ class _Core:
         }
         if idempotency_key is not None:
             body["idempotency_key"] = idempotency_key
+        # Extra text for Riskbound to screen with the action. Never stored.
+        if screen is not None:
+            body["screen"] = dict(screen)
         return body
 
     def result_body(self, status: str, detail: Optional[str]) -> dict[str, Any]:
@@ -233,6 +237,7 @@ class Guard:
         *,
         dry_run: Optional[Callable[[], D]] = None,
         idempotency_key: Optional[str] = None,
+        screen: Optional[Mapping[str, str]] = None,
     ) -> GuardResult[Union[T, D]]:
         client = self._client
         core = client._core
@@ -243,7 +248,12 @@ class Guard:
                     "POST",
                     "/v1/decisions",
                     core.decision_body(
-                        self.agent, self.tool, params, dry_run is not None, idempotency_key
+                        self.agent,
+                        self.tool,
+                        params,
+                        dry_run is not None,
+                        idempotency_key,
+                        screen,
                     ),
                 ),
             )
@@ -392,6 +402,7 @@ class AsyncGuard:
         *,
         dry_run: None = None,
         idempotency_key: Optional[str] = None,
+        screen: Optional[Mapping[str, str]] = None,
     ) -> GuardResult[T]: ...
 
     @overload
@@ -402,6 +413,7 @@ class AsyncGuard:
         *,
         dry_run: None = None,
         idempotency_key: Optional[str] = None,
+        screen: Optional[Mapping[str, str]] = None,
     ) -> GuardResult[T]: ...
 
     @overload
@@ -412,6 +424,7 @@ class AsyncGuard:
         *,
         dry_run: AsyncAction[Any],
         idempotency_key: Optional[str] = None,
+        screen: Optional[Mapping[str, str]] = None,
     ) -> GuardResult[Any]: ...
 
     async def __call__(
@@ -421,6 +434,7 @@ class AsyncGuard:
         *,
         dry_run: Optional[AsyncAction[Any]] = None,
         idempotency_key: Optional[str] = None,
+        screen: Optional[Mapping[str, str]] = None,
     ) -> GuardResult[Any]:
         client = self._client
         core = client._core
@@ -431,7 +445,12 @@ class AsyncGuard:
                     "POST",
                     "/v1/decisions",
                     core.decision_body(
-                        self.agent, self.tool, params, dry_run is not None, idempotency_key
+                        self.agent,
+                        self.tool,
+                        params,
+                        dry_run is not None,
+                        idempotency_key,
+                        screen,
                     ),
                 ),
             )
