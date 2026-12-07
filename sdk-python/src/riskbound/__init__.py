@@ -1,6 +1,6 @@
 """Riskbound SDK for Python. Ask before an AI agent acts, then carry out the answer."""
 
-from ._client import AsyncGuard, AsyncRiskbound, Guard, Riskbound
+from ._client import AsyncGuard, AsyncRiskbound, AsyncRun, Guard, Riskbound, Run
 from ._errors import (
     RiskboundApprovalTimeoutError,
     RiskboundBlockedError,
@@ -8,6 +8,7 @@ from ._errors import (
     RiskboundRequestError,
     RiskboundUnavailableError,
 )
+from ._run import RunEnd, RunStatus, Step, StepKind
 from ._transport import Transport, TransportError, urllib_transport
 from ._types import (
     Decision,
@@ -21,6 +22,7 @@ from ._types import (
 __all__ = [
     "AsyncGuard",
     "AsyncRiskbound",
+    "AsyncRun",
     "Decision",
     "DecisionStatus",
     "FailMode",
@@ -34,6 +36,11 @@ __all__ = [
     "RiskboundError",
     "RiskboundRequestError",
     "RiskboundUnavailableError",
+    "Run",
+    "RunEnd",
+    "RunStatus",
+    "Step",
+    "StepKind",
     "Transport",
     "TransportError",
     "urllib_transport",

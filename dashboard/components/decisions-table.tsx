@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { OutcomeBadge, StatusBadge } from "@/components/badges";
 import { Findings } from "@/components/findings";
 import { Empty } from "@/components/page-header";
@@ -41,6 +42,15 @@ export function DecisionsTable({ rows }: { rows: DecisionRow[] }) {
                   {describeParams(d.params)}
                 </div>
                 <Findings items={d.findings} className="mt-1" />
+                {/* Missing when the API is older than this dashboard. */}
+                {d.runId && (
+                  <Link
+                    href={`/runs/${d.runId}`}
+                    className="mt-1 inline-block text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Run →
+                  </Link>
+                )}
               </TableCell>
               <TableCell className="tabular text-right text-xs whitespace-nowrap">
                 {money(d.amountMinor, d.currency)}

@@ -128,6 +128,8 @@ src/
     telemetry/   Phase 3: OpenTelemetry spans, exporting off by default
     watch/       Phase 4: inventory, risk score, failure groups
     standards/   Phase 5: framework catalogs, evidence per item, signed packs
+    screening/   content screening: what an action carries (ADR 0027)
+    traces/      the steps of an agent run, sealed when it ends (ADR 0029)
     slack/       Slack approval buttons: notifier, signature check, presses
     health/
 ee/              Enterprise, commercial licence (ee/LICENSE)
@@ -376,3 +378,24 @@ in `src/modules/auth/dashboard-sso.ts`. Design: ADR 0016.
 | Policy check inside the SDK process | Needs policy sync and a revocation story first | 2 |
 | Dashboard | API first; a partner can run Phase 1 from the API and Slack | 4 |
 | Risk scores | Needs the event history that Phase 1 starts collecting | 4 (built: see Watch above) |
+
+## Traces
+
+A run is one piece of work by an agent, and its steps are what the agent or
+the gateway reports: model calls, retrievals, tool calls. Decisions made in
+the run name it. See ADR 0029.
+
+| What | Where |
+|---|---|
+| Steps and runs, written once, under row-level security | `run_steps`, `runs` |
+| The link from a decision | `decisions.run_id`, `decisions.step_id`, and the `decision.made` event |
+| Write | `POST /v1/runs/steps`, `POST /v1/runs/:id/end` |
+| Read and check | `GET /v1/runs`, `/v1/runs/:id`, `/v1/runs/:id/verify` (admin) |
+| The seal | one `run.closed` event with the SHA-256 of the run (`src/modules/traces/steps.ts`) |
+| SDK | `riskbound.run()` in `sdk/src/run.ts`, and the Python twin |
+| Dashboard | `dashboard/app/(console)/runs` |
+
+Riskbound holds no prompt or document text: for each text, a step keeps
+its name, length and SHA-256, hashed in the caller's process. A trace is a
+record and never an input. The decision pipeline reads no run and no step,
+so a lost or false step cannot change an outcome.

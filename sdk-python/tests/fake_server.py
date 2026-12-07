@@ -1,6 +1,6 @@
 """A stand-in Riskbound API on a real local HTTP server.
 
-It speaks the decision routes of the wire contract, so tests exercise the
+It speaks the decision and trace routes of the wire contract, so tests exercise the
 real urllib transport, real JSON and real status codes.
 """
 
@@ -38,6 +38,22 @@ def decision(outcome: str = "allow", status: Optional[str] = None, **extra: Any)
     }
 
 
+def steps_accepted(body: Any) -> Reply:
+    """What POST /v1/runs/steps answers: 202, and a digest once the run ends."""
+    ended = bool(body.get("end"))
+    return 202, {
+        "accepted": len(body["steps"]),
+        "duplicates": 0,
+        "rejected": [],
+        "droppedAttributes": 0,
+        "run": {
+            "id": body["run"]["id"],
+            "status": body["end"]["status"] if ended else "open",
+            "digest": "d" * 64 if ended else None,
+        },
+    }
+
+
 @dataclass
 class Request:
     method: str
@@ -54,6 +70,8 @@ class FakeRiskbound:
     polls: list[Reply] = field(default_factory=list)
     # What POST /v1/decisions/:id/result answers.
     result: Callable[[Any], Reply] = lambda body: (200, decision("allow", "executed"))
+    # What POST /v1/runs/steps answers.
+    steps: Callable[[Any], Reply] = steps_accepted
     # Seconds to wait before answering, to test timeouts.
     delay: float = 0.0
     requests: list[Request] = field(default_factory=list)
@@ -62,6 +80,8 @@ class FakeRiskbound:
     def answer(self, method: str, path: str, body: Any) -> Reply:
         if method == "POST" and path == "/v1/decisions":
             return self.decide(body)
+        if method == "POST" and path == "/v1/runs/steps":
+            return self.steps(body)
         if method == "POST" and path.endswith("/result"):
             return self.result(body)
         if method == "GET" and path.startswith("/v1/decisions/"):

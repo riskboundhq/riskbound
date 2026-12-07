@@ -14,6 +14,9 @@ import type {
   SetupState,
   StandardsReport,
   RiskScore,
+  RunDetail,
+  RunRow,
+  RunVerify,
   SavedScore,
   ChainCheck,
   CreatedKey,
@@ -205,6 +208,17 @@ export const api = {
     if (options.outcome) query.set("outcome", options.outcome);
     return callApi<DecisionRow[]>(`/v1/decisions?${query}`);
   },
+  // Runs (traces), newest first. `before` is the startedAt of the last row.
+  runs: (options: { limit?: number; before?: string; agent?: string } = {}) => {
+    const query = new URLSearchParams();
+    query.set("limit", String(options.limit ?? 50));
+    if (options.before) query.set("before", options.before);
+    if (options.agent) query.set("agent", options.agent);
+    return callApi<RunRow[]>(`/v1/runs?${query}`);
+  },
+  run: (id: string) => callApi<RunDetail>(`/v1/runs/${encodeURIComponent(id)}`),
+  // Checks a run's steps against the digest sealed in the evidence log.
+  verifyRun: (id: string) => callApi<RunVerify>(`/v1/runs/${encodeURIComponent(id)}/verify`),
   agents: () => callApi<Agent[]>("/v1/agents"),
   policies: () => callApi<PolicyVersion[]>("/v1/policies"),
   policy: (version: number) => callApi<PolicyDetail>(`/v1/policies/${version}`),

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { createTenant } from '../src/db/create-tenant';
 import { rowsOf } from '../src/db/rows';
@@ -18,6 +19,8 @@ import {
 } from '../src/db/tenant-scope';
 import type { Db } from '../src/db/types';
 import { ApiKeysService } from '../src/modules/auth/api-keys.service';
+import { InMemoryRateLimiter } from '../src/modules/limits/rate-limiter';
+import { TracesService } from '../src/modules/traces/traces.service';
 import { createAppDb, createTestDatabase, REFUND_POLICY, setup } from './helpers';
 
 // Row-level security (docs/adr/0015). The API runs as riskbound_app, and
@@ -101,6 +104,30 @@ async function twoTenants() {
       insert into user_sessions (tenant_id, token_hash, issuer, subject, expires_at)
       values (${tenantId}, ${`hash-${tenantId}`}, 'https://idp.test', 'person',
         '2030-01-01T00:00:00Z')`);
+    // runs and run_steps, through the real path (ADR 0029).
+    await new TracesService(
+      t.appDb,
+      t.eventLog,
+      new InMemoryRateLimiter(t.clock),
+      t.clock,
+    ).ingest(
+      tenantId,
+      {
+        run: { id: randomUUID(), agent: 'support-bot', startedAt: t.clock() },
+        steps: [
+          {
+            id: '00000000000000a1',
+            seq: 1,
+            kind: 'tool',
+            name: 'refund',
+            status: 'ok',
+            startedAt: t.clock(),
+            endedAt: t.clock(),
+          },
+        ],
+      },
+      { tenantId, keyId: randomUUID(), role: 'agent', agents: [] },
+    );
   };
   await runWithTenant(t.tenantId, () => fill(t.tenantId));
   await runWithTenant(b, () => fill(b));
@@ -156,7 +183,7 @@ describe('row-level security: the rules in the database', () => {
 
   it('makes append-only tables append-only for the app', async () => {
     const { owner } = await createTestDatabase();
-    for (const table of ['events', 'evidence_seals', 'risk_scores']) {
+    for (const table of ['events', 'evidence_seals', 'risk_scores', 'run_steps']) {
       const [p] = rowsOf<{ ins: boolean; upd: boolean; del: boolean }>(
         await owner.execute(sql`
           select has_table_privilege('riskbound_app', ${table}, 'INSERT') as ins,

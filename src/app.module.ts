@@ -91,6 +91,8 @@ import {
   OperatorController,
 } from './modules/waitlist/invites.controller';
 import { INVITES, InvitesService } from './modules/waitlist/invites.service';
+import { TracesController } from './modules/traces/traces.controller';
+import { TRACES, TracesService } from './modules/traces/traces.service';
 import { UsageController } from './modules/usage/usage.controller';
 import { USAGE, UsageService } from './modules/usage/usage.service';
 import { WaitlistController } from './modules/waitlist/waitlist.controller';
@@ -122,6 +124,7 @@ const CONTROLLERS = [
   KeysController,
   SetupController,
   WaitlistController,
+  TracesController,
   UsageController,
   OperatorController,
   InvitesController,
@@ -251,6 +254,12 @@ const PROVIDERS: Provider[] = [
     provide: SETUP,
     inject: [DB, ENV],
     useFactory: (db: Db, env: Env) => new SetupService(db, env.RISKBOUND_MODE),
+  },
+  {
+    provide: TRACES,
+    inject: [DB, EVENT_LOG, RATE_LIMITER, CLOCK],
+    useFactory: (db: Db, eventLog: EventLog, limiter: RateLimiter, clock: Clock) =>
+      new TracesService(db, eventLog, limiter, clock),
   },
   {
     provide: USAGE,

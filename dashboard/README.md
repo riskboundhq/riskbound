@@ -85,6 +85,8 @@ and sign in with organisation `demo`.
 | Overview      | Kill switch, open approvals, the last 24 hours by outcome, evidence chain status                      |
 | Approvals     | Everything waiting for a person, with approve, reject and a note                                      |
 | Decisions     | The decision log, filtered by outcome, 50 at a time                                                   |
+| Runs          | Agent runs, newest first, with their steps, decisions and whether each is sealed                      |
+| Runs / run    | One run as a tree of steps with timings, the decisions made in it, and a check against the evidence   |
 | Agents        | Registered agents and their limits, with pause, resume and kill                                       |
 | Policies      | Versions and which one is live. Write a new version, try requests against it, then make it live       |
 | Watch         | Every agent seen, its tools and how its requests ended. Save every agent's risk score                 |

@@ -988,3 +988,86 @@ describe('signed evidence over HTTP', () => {
     expect(result).toMatchObject({ ok: false, brokenAtSeq: 2, problem: 'bad_signature' });
   });
 });
+
+describe('traces over HTTP', () => {
+  it('records a run through the SDK, ties its decision to it, and seals it', async () => {
+    const run = sdk().run({ agent: 'support-bot', name: 'ticket-1' });
+    await run.step('retrieval', 'kb_search', (s) => {
+      s.set({ doc_count: 2 });
+      s.io({ query: 'where is my refund' });
+    });
+    // By this point in the file the agent may be over its daily cap. The
+    // decision is tied to the run whichever way it goes.
+    await run
+      .guard('refund')(REFUND(1_100), async () => 'refunded')
+      .catch((err) => {
+        if (!(err instanceof RiskboundBlockedError)) throw err;
+      });
+    const { digest } = await run.end();
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+
+    const view = (await http('GET', `/v1/runs/${run.id}`, { key: adminKey })).body;
+    expect(view.run).toMatchObject({
+      agent: 'support-bot',
+      status: 'ok',
+      steps: 2,
+      digest,
+    });
+    expect(view.steps.map((s: { name: string }) => s.name)).toEqual([
+      'kb_search',
+      'refund',
+    ]);
+    expect(view.steps[0].io).toMatchObject([{ name: 'query', chars: 18 }]);
+    expect(view.decisions).toMatchObject([{ tool: 'refund', stepId: view.steps[1].id }]);
+
+    const verified = (await http('GET', `/v1/runs/${run.id}/verify`, { key: adminKey }))
+      .body;
+    expect(verified).toMatchObject({ sealed: true, ok: true });
+    const list = (await http('GET', '/v1/runs?limit=5', { key: adminKey })).body;
+    expect(list[0]).toMatchObject({ id: run.id, steps: 2 });
+    expect(Object.values(list[0].decisions)).toEqual([1]);
+  });
+
+  it('accepts no text, and keeps reading for admins', async () => {
+    const body = {
+      run: {
+        id: crypto.randomUUID(),
+        agent: 'support-bot',
+        started_at: new Date().toISOString(),
+      },
+      steps: [
+        {
+          id: '00000000000000b1',
+          seq: 1,
+          kind: 'model',
+          name: 'draft',
+          status: 'ok',
+          started_at: new Date().toISOString(),
+          ended_at: new Date().toISOString(),
+          attrs: { model: 'm', prompt: 'the whole prompt' },
+        },
+      ],
+    };
+    const ok = await http('POST', '/v1/runs/steps', { key: agentKey, body });
+    expect(ok.status).toBe(202);
+    expect(ok.body).toMatchObject({ accepted: 1, droppedAttributes: 1 });
+
+    const withText = structuredClone(body) as typeof body & {
+      steps: Array<Record<string, unknown>>;
+    };
+    withText.steps[0]!.io = [{ name: 'input', text: 'hello' }];
+    expect(
+      (await http('POST', '/v1/runs/steps', { key: agentKey, body: withText })).status,
+    ).toBe(400);
+
+    for (const path of [
+      '/v1/runs',
+      `/v1/runs/${body.run.id}`,
+      `/v1/runs/${body.run.id}/verify`,
+    ]) {
+      expect((await http('GET', path, { key: agentKey })).status).toBe(403);
+    }
+    const stored = (await http('GET', `/v1/runs/${body.run.id}`, { key: adminKey })).body;
+    expect(JSON.stringify(stored)).not.toContain('the whole prompt');
+  });
+});

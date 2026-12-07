@@ -62,6 +62,48 @@ unchanged. By default the guard waits for the report. Pass
 program exits). A failed report goes to `on_error` and never changes the
 result.
 
+## Traces
+
+A run records the steps that led to an action, so a reviewer can see why
+the agent tried it.
+
+```python
+with rb.run(agent="support-bot", name="ticket-8812") as run:
+    with run.step("retrieval", "kb_search") as s:
+        found = search(question)
+        s.set(doc_count=len(found))
+        s.io(query=question)
+
+    refund = run.guard("refund")
+    refund({"amount_minor": 4000, "currency": "USD"}, do_refund)
+
+digest = run.end().digest
+```
+
+Leaving the block ends the run: `"ok"`, or `"error"` if the block raised.
+You can also call `run.end(status="ok")` yourself. It returns the SHA-256
+Riskbound sealed the run with, as `.digest`, or `None` if the run could not
+be closed. Calling it again gives the same answer. A step may hold steps of
+its own: `with s.step("model", "rerank"):`. A step whose block raises is
+recorded as an error, and the exception is raised again unchanged.
+
+With `AsyncRiskbound`, write `async with rb.run(...) as run:`,
+`async with run.step(...) as s:` and `await run.end()`.
+
+- **Text never leaves your process.** `s.io` hashes each text here and
+  sends only its name, length and SHA-256.
+- **A trace never changes what a guard does.** `run.guard` decides exactly
+  as `guard` does, and each call is recorded as a tool step. Steps are sent
+  in the background: on a daemon thread for `Riskbound`, as a task for
+  `AsyncRiskbound`. If they cannot be sent, `on_error` is called and
+  nothing else changes.
+- **End the run before the program exits.** `end()` waits until the last
+  steps are sent, and so does leaving the block. `run.flush()` sends what
+  is waiting without closing the run.
+- `name` is stored as written. Do not put customer data in it.
+
+See `../docs/adr/0029-traces.md`.
+
 ## Other options
 
 - `idempotency_key=` on a call: send the same key again to get the same
