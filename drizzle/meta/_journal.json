@@ -148,6 +148,13 @@
       "when": 1796380000000,
       "tag": "0022_sso_saml",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796390000000,
+      "tag": "0023_trace_retention",
+      "breakpoints": true
     }
   ]
 }

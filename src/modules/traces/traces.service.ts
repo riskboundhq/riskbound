@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 import type { Clock } from '../../common/clock';
 import { sha256 } from '../../common/hash';
 import { rowsOf } from '../../db/rows';
+import { runWithTenant } from '../../db/tenant-scope';
 import {
   ConflictError,
   DomainError,
@@ -309,7 +310,7 @@ export class TracesService {
     tx: Db,
     tenantId: string,
     runId: string,
-    status: 'ok' | 'error',
+    status: 'ok' | 'error' | 'abandoned',
     now: Date,
   ): Promise<{ status: RunStatus; digest: string }> {
     const [run] = await tx
@@ -480,7 +481,26 @@ export class TracesService {
       .where(and(eq(runs.tenantId, tenantId), eq(runs.id, runId)));
     if (!run) throw new NotFoundError('run');
     if (run.status === 'open' || !run.endedAt || run.closedEventSeq === null) {
-      return { runId, sealed: false, ok: false, problem: 'The run is not closed yet' };
+      return {
+        runId,
+        sealed: false,
+        ok: false,
+        purged: false,
+        problem: 'The run is not closed yet',
+      };
+    }
+    if (run.purgedAt) {
+      // Nothing is left to compare with the seal. The seal itself is in the
+      // evidence log, and someone who kept an export can still check it.
+      return {
+        runId,
+        sealed: true,
+        ok: false,
+        purged: true,
+        eventSeq: run.closedEventSeq,
+        digest: { sealed: run.digest, stored: run.digest, recomputed: null },
+        problem: 'The steps were deleted after the retention period. The seal remains',
+      };
     }
     const steps = await this.stepsOf(this.db, tenantId, runId);
     const [event] = await this.db
@@ -511,6 +531,7 @@ export class TracesService {
       runId,
       sealed: true,
       ok,
+      purged: false,
       eventSeq: run.closedEventSeq,
       digest: { sealed: sealedDigest, stored: run.digest, recomputed: now },
       problem: ok
@@ -523,7 +544,11 @@ export class TracesService {
 
   // The text kept for a run, for a person to read. Only what has not passed
   // its expiry, whether or not the purge has reached it yet.
-  async content(tenantId: string, runId: string) {
+  // Reading it is recorded in the evidence log, with who read it, because
+  // this is a customer's prompts and documents. A read that finds no text
+  // records nothing.
+  async content(tenantId: string, runId: string, reader: string) {
+    const now = this.clock();
     const rows = await this.db
       .select()
       .from(runStepContent)
@@ -535,6 +560,16 @@ export class TracesService {
         ),
       )
       .orderBy(asc(runStepContent.stepId), asc(runStepContent.name));
+    if (rows.length > 0) {
+      await this.db.transaction((tx) =>
+        this.eventLog.append(tx, now, {
+          tenantId,
+          type: 'run.content_read',
+          decisionId: null,
+          payload: { run_id: runId, reader, texts: rows.length },
+        }),
+      );
+    }
     return rows.map((c) => ({
       stepId: c.stepId,
       name: c.name,
@@ -610,6 +645,51 @@ export class TracesService {
     return Number(rows[0]?.removed ?? 0);
   }
 
+  // Closes runs the caller never ended: open, and silent for `hours`. Each
+  // is sealed as abandoned, so what did arrive is still fixed in the log.
+  async closeStale(hours = 24, max = 200): Promise<number> {
+    const cutoff = new Date(this.clock().getTime() - hours * 60 * 60 * 1000);
+    const stale = rowsOf<{ tenant_id: string; id: string }>(
+      await this.db.execute(
+        sql`select * from riskbound_stale_open_runs(${cutoff.toISOString()}::timestamptz, ${max})`,
+      ),
+    );
+    let closed = 0;
+    for (const run of stale) {
+      try {
+        await runWithTenant(run.tenant_id, () =>
+          this.db.transaction(async (tx) => {
+            const [row] = await tx
+              .select({ status: runs.status })
+              .from(runs)
+              .where(and(eq(runs.tenantId, run.tenant_id), eq(runs.id, run.id)))
+              .for('no key update');
+            if (row?.status !== 'open') return;
+            await this.close(tx, run.tenant_id, run.id, 'abandoned', this.clock());
+            closed++;
+          }),
+        );
+      } catch (err) {
+        // One tenant whose evidence cannot be signed must not stop the rest.
+        console.error('closing a stale run failed', err);
+      }
+    }
+    return closed;
+  }
+
+  // Deletes the steps of runs closed more than `days` ago, for every
+  // tenant. The runs and their seals stay. 0 keeps everything.
+  async purgeSteps(days: number, max = 500): Promise<number> {
+    if (days <= 0) return 0;
+    const cutoff = new Date(this.clock().getTime() - days * DAY_MS);
+    const rows = rowsOf<{ purged: number }>(
+      await this.db.execute(
+        sql`select riskbound_purge_trace_steps(${cutoff.toISOString()}::timestamptz, ${max}) as purged`,
+      ),
+    );
+    return Number(rows[0]?.purged ?? 0);
+  }
+
   private async stepsOf(db: Db, tenantId: string, runId: string): Promise<StoredStep[]> {
     return db
       .select({
@@ -643,6 +723,7 @@ export class TracesService {
       steps: r.stepCount,
       digest: r.digest,
       closedEventSeq: r.closedEventSeq,
+      purgedAt: r.purgedAt?.toISOString() ?? null,
     };
   }
 

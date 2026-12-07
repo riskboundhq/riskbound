@@ -245,6 +245,8 @@ export const api = {
   // Checks a run's steps against the digest sealed in the evidence log.
   verifyRun: (id: string) => callApi<RunVerify>(`/v1/runs/${encodeURIComponent(id)}/verify`),
   // The text still kept for a run. Empty unless the organisation stores text.
+  // The backend records a read that finds text in the evidence log, with the
+  // reader's name (event run.content_read).
   runContent: (id: string) => callApi<RunText[]>(`/v1/runs/${encodeURIComponent(id)}/content`),
   // Whether this organisation keeps the text of traces, and for how long.
   traceSettings: () => callApi<TraceSettings>("/v1/runs/settings"),

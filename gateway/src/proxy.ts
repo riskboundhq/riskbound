@@ -18,6 +18,8 @@ import {
   RiskboundBlockedError,
   RiskboundRequestError,
   RiskboundUnavailableError,
+  type Run,
+  type StepHandle,
 } from '@riskbound/sdk';
 import type { GatewayConfig } from './config.js';
 import { toDecisionRequest } from './mapping.js';
@@ -38,6 +40,9 @@ export interface GatewayOptions {
   // Set when several gateway servers share one upstream client. The caller
   // then forwards the upstream's tool list changes to each of them.
   sharedUpstream?: boolean;
+  // How long recorded steps wait before they are sent, in milliseconds.
+  // Short enough that a reviewer sees a call soon after it happens.
+  traceFlushMs?: number;
   // For tests.
   fetch?: typeof fetch;
   // Called with timings for each checked call, in milliseconds.
@@ -57,6 +62,33 @@ const refused = (text: string): CallToolResult => ({
   isError: true,
   content: [{ type: 'text', text }],
 });
+
+// A run holds at most 2,000 steps. A long session starts a new run before
+// it gets there, so no step is refused.
+const STEPS_PER_RUN = 1500;
+
+// The trace of each gateway server, so whoever closes the server can end
+// it. A gateway server is one session over HTTP, or the process over stdio.
+const traces = new WeakMap<Server, { end(): Promise<void> }>();
+
+// Ends the trace of a gateway server and sends what is waiting. Call it
+// when the session or the process ends. Never throws.
+export async function endGatewayTrace(server: Server): Promise<void> {
+  await traces
+    .get(server)
+    ?.end()
+    .catch(() => undefined);
+}
+
+// What a tool was sent or what it answered, as text, for hashing. The
+// same value always gives the same text.
+function asText(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '';
+  }
+}
 
 // An MCP server that passes everything through to the real one, except that
 // each tool call is checked with Riskbound first. See docs/adr/0006.
@@ -83,6 +115,112 @@ export function createGatewayServer(options: GatewayOptions): Server {
     { capabilities, instructions: upstream.getInstructions() },
   );
 
+  // The trace of this server's tool calls. It is a record and nothing
+  // more: every use of it below is written so that a failure to record
+  // cannot change, delay or stop a call.
+  let run: Run | null = null;
+  let stepsInRun = 0;
+  let tracing = config.traces.enabled;
+  const tracer = tracing
+    ? createRiskbound({
+        apiKey: options.apiKey,
+        baseUrl: config.riskbound.baseUrl,
+        timeoutMs: config.riskbound.timeoutMs,
+        fetch: options.fetch,
+        via: 'gateway',
+        onError: (err) => {
+          // A Riskbound that refuses the steps, such as one from before
+          // traces, will refuse them all. Stop sending, and say so once.
+          if (err instanceof RiskboundRequestError && tracing) {
+            tracing = false;
+            run = null;
+            log(`traces turned off for this session: ${err.message}`);
+          }
+        },
+      })
+    : null;
+  const currentRun = (): Run | null => {
+    if (!tracing || !tracer) return null;
+    if (run && stepsInRun >= STEPS_PER_RUN) {
+      void run.end().catch(() => undefined);
+      run = null;
+    }
+    if (!run) {
+      run = tracer.run({
+        agent,
+        name: `gateway: ${info.name}`,
+        content: config.traces.content,
+      });
+      stepsInRun = 0;
+    }
+    stepsInRun += 1;
+    return run;
+  };
+  // Steps are sent a moment after a call, in one request for a burst of
+  // calls. Without this they would wait for fifty to gather, or for the
+  // session to end.
+  let flushTimer: NodeJS.Timeout | null = null;
+  const flushSoon = () => {
+    if (flushTimer || !run) return;
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      void run?.flush().catch(() => undefined);
+    }, options.traceFlushMs ?? 2000);
+    flushTimer.unref();
+  };
+  // Records one tool call as a step around `call`. With tracing off, it is
+  // `call` and nothing else.
+  const traced = async <T>(
+    tool: string,
+    args: unknown,
+    call: (step: (StepHandle & { runId: string }) | null) => Promise<T>,
+  ): Promise<T> => {
+    let active: Run | null = null;
+    try {
+      active = currentRun();
+    } catch {
+      active = null;
+    }
+    if (!active) return call(null);
+    try {
+      return await record(active, tool, args, call);
+    } finally {
+      flushSoon();
+    }
+  };
+  const record = <T>(
+    active: Run,
+    tool: string,
+    args: unknown,
+    call: (step: (StepHandle & { runId: string }) | null) => Promise<T>,
+  ): Promise<T> =>
+    active.step('tool', tool, async (step) => {
+      try {
+        step.set({ tool });
+        step.io({ arguments: asText(args) });
+      } catch {
+        // Recording is best effort.
+      }
+      // The run this step belongs to, which a later call may have replaced.
+      const result = await call(Object.assign(step, { runId: active.id }));
+      try {
+        step.io({ result: asText(result) });
+      } catch {
+        // Recording is best effort.
+      }
+      return result;
+    });
+  traces.set(server, {
+    async end() {
+      if (flushTimer) clearTimeout(flushTimer);
+      flushTimer = null;
+      const last = run;
+      run = null;
+      tracing = false;
+      await last?.end();
+    },
+  });
+
   if (upstreamCaps.tools) {
     server.setRequestHandler(ListToolsRequestSchema, async (req) => {
       const page = await upstream.listTools(req.params);
@@ -108,8 +246,11 @@ export function createGatewayServer(options: GatewayOptions): Server {
         );
       }
 
+      // A read-only tool is not checked, but the call is still recorded.
       if (readOnly.has(name)) {
-        return upstream.callTool(req.params, undefined, { signal: extra.signal });
+        return traced(name, args, () =>
+          upstream.callTool(req.params, undefined, { signal: extra.signal }),
+        );
       }
 
       const decision = toDecisionRequest(name, args, config.tools[name]);
@@ -160,23 +301,31 @@ export function createGatewayServer(options: GatewayOptions): Server {
       const started = performance.now();
       let decidedAt: number | null = null;
       try {
-        // The exact arguments that were checked are the ones forwarded.
-        const outcome = await guarded(decision.params, async () => {
-          decidedAt = performance.now();
-          const result = (await upstream.callTool(
-            { ...req.params, arguments: args },
-            undefined,
-            { signal: extra.signal },
-          )) as CallToolResult;
-          if (result.isError) throw new UpstreamToolError(result);
-          return result;
+        // The step is recorded around the whole check, and the decision
+        // names it, so the trace shows what Riskbound decided for the call.
+        return await traced(name, args, async (step) => {
+          // The exact arguments that were checked are the ones forwarded.
+          const outcome = await guarded(
+            decision.params,
+            async () => {
+              decidedAt = performance.now();
+              const result = (await upstream.callTool(
+                { ...req.params, arguments: args },
+                undefined,
+                { signal: extra.signal },
+              )) as CallToolResult;
+              if (result.isError) throw new UpstreamToolError(result);
+              return result;
+            },
+            step ? { trace: { runId: step.runId, stepId: step.id } } : {},
+          );
+          options.onTiming?.({
+            tool: name,
+            decisionMs: (decidedAt ?? performance.now()) - started,
+            outcome: outcome.outcome,
+          });
+          return outcome.value;
         });
-        options.onTiming?.({
-          tool: name,
-          decisionMs: (decidedAt ?? performance.now()) - started,
-          outcome: outcome.outcome,
-        });
-        return outcome.value;
       } catch (err) {
         if (err instanceof UpstreamToolError) return err.result;
         if (err instanceof RiskboundBlockedError) {

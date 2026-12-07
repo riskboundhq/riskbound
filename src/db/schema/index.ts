@@ -258,7 +258,8 @@ export type EventType =
   | 'sso.settings_changed'
   | 'sso.signed_in'
   | 'run.closed'
-  | 'traces.settings_changed';
+  | 'traces.settings_changed'
+  | 'run.content_read';
 // Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
 // signature. See docs/adr/0007.
 export type SignatureAlgorithm = 'ed25519' | 'ecdsa-p256-sha256';
@@ -300,7 +301,8 @@ export const riskScores = pgTable(
 
 // ---- Traces. See docs/adr/0029.
 
-export type RunStatus = 'open' | 'ok' | 'error';
+// abandoned: closed by Riskbound because the caller never ended it.
+export type RunStatus = 'open' | 'ok' | 'error' | 'abandoned';
 export type StepKind = 'model' | 'retrieval' | 'tool' | 'guardrail' | 'agent' | 'other';
 export type StepSource = 'sdk' | 'gateway';
 
@@ -332,6 +334,9 @@ export const runs = pgTable(
     // also written to the evidence log in a run.closed event.
     digest: text('digest'),
     closedEventSeq: bigint('closed_event_seq', { mode: 'number' }),
+    // When the steps were deleted, after the retention period. The seal
+    // stays in the evidence log.
+    purgedAt: timestamp('purged_at', { withTimezone: true, mode: 'date' }),
     createdAt: createdAt(),
   },
   (t) => [

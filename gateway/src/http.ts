@@ -6,7 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { HEALTH_PATH, type HttpAgent, type ListenConfig } from './config.js';
 import { checkKey, gatewayKeyProblem, type KeyStatus } from './key-check.js';
-import { createGatewayServer, type GatewayOptions } from './proxy.js';
+import { createGatewayServer, endGatewayTrace, type GatewayOptions } from './proxy.js';
 
 // What `listen.agents[].keySha256` holds for a key.
 export function hashKey(key: string): string {
@@ -82,6 +82,7 @@ export async function startHttpGateway(
     if (!session) return;
     sessions.delete(id);
     log(`session closed for agent "${session.agent}": ${why}`);
+    await endGatewayTrace(session.server);
     await session.server.close().catch(() => undefined);
   }
 
@@ -234,6 +235,8 @@ export async function startHttpGateway(
       },
     });
     server.onclose = () => {
+      // Ends the session's run and sends its last steps.
+      void endGatewayTrace(server);
       if (transport.sessionId && sessions.delete(transport.sessionId)) {
         log(`session closed for agent "${entry.agent}"`);
       }
@@ -285,6 +288,8 @@ export async function startHttpGateway(
     sessionCount: () => sessions.size,
     async close() {
       for (const t of timers) clearInterval(t);
+      // Traces first, and waited for: the process may exit right after.
+      await Promise.all([...sessions.values()].map((s) => endGatewayTrace(s.server)));
       await Promise.all([...sessions.values()].map((s) => s.server.close()));
       httpServer.closeAllConnections();
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));

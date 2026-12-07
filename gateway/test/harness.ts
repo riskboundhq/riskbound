@@ -31,6 +31,9 @@ export interface StubOptions {
   polls?: string[];
   // Throw for every request, as if the network were down.
   unreachable?: boolean;
+  // How POST /v1/runs/steps answers. Left out, the stub is a Riskbound
+  // from before traces and answers 404.
+  traces?: 'ok' | number;
 }
 
 const json = (status: number, body: unknown) =>
@@ -117,6 +120,22 @@ export function riskboundStub(options: StubOptions = {}) {
     }
     if (request.method === 'POST' && request.path.endsWith('/result')) {
       return json(200, { ...pending, status: request.body?.status });
+    }
+    if (request.method === 'POST' && request.path === '/v1/runs/steps') {
+      if (options.traces === 'ok') {
+        const body = request.body as {
+          steps: unknown[];
+          end?: unknown;
+          run: { id: string };
+        };
+        return json(202, {
+          accepted: body.steps.length,
+          run: { id: body.run.id, status: body.end ? 'ok' : 'open', digest: null },
+        });
+      }
+      if (typeof options.traces === 'number') {
+        return json(options.traces, { message: 'stub failure' });
+      }
     }
     return json(404, { message: 'not found' });
   }) as typeof fetch;
@@ -238,6 +257,7 @@ export async function startHttpPaymentsServer(options: { token?: string } = {}) 
 export async function harness(
   stub: StubOptions = {},
   configOverrides: Record<string, unknown> = {},
+  gatewayOptions: { traceFlushMs?: number } = {},
 ) {
   const { calls, upstream } = await startPaymentsServer();
   const riskbound = riskboundStub(stub);
@@ -266,6 +286,7 @@ export async function harness(
     fetch: riskbound.fetch,
     log: (m) => logs.push(m),
     onTiming: (t) => timings.push(t),
+    ...gatewayOptions,
   });
 
   const [gatewaySide, agentSide] = InMemoryTransport.createLinkedPair();
@@ -273,7 +294,7 @@ export async function harness(
   const agent = new Client({ name: 'test-agent', version: '1.0.0' });
   await agent.connect(agentSide);
 
-  return { agent, calls, requests: riskbound.requests, logs, timings };
+  return { agent, gateway, calls, requests: riskbound.requests, logs, timings };
 }
 
 export const REFUND = { order_id: 'ord_2291', amount_cents: 48000, currency: 'USD' };

@@ -50,6 +50,10 @@ const schema = z
     // The name of the tenant self-host mode makes. Only read on first run.
     RISKBOUND_TENANT_NAME: z.string().trim().min(1).max(200).default('Self-hosted'),
     // Who signs evidence events. See docs/adr/0007.
+    // How long the steps of a closed run are kept, in days. After that
+    // they are deleted and the run's seal stays in the evidence log. 0
+    // keeps them for ever (docs/adr/0029).
+    TRACE_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(90),
     EVIDENCE_SIGNER: z.enum(['none', 'local', 'kms']).default('none'),
     // For the local signer: an Ed25519 private key, PEM or base64 PKCS#8 DER.
     EVIDENCE_SIGNING_KEY: z.string().min(1).optional(),

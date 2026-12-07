@@ -424,7 +424,9 @@ export interface Usage {
 
 // ---- Runs (traces, ADR 0029). From ../src/modules/traces.
 
-export type RunStatus = "open" | "ok" | "error";
+// "abandoned": the caller never ended the run, so Riskbound closed and sealed
+// it after a day with no new steps.
+export type RunStatus = "open" | "ok" | "error" | "abandoned";
 
 export interface Run {
   id: string;
@@ -437,6 +439,9 @@ export interface Run {
   // Set when the run is closed and sealed into the evidence log.
   digest: string | null;
   closedEventSeq: number | null;
+  // Set when the run's steps were deleted after the retention period. The run
+  // and its seal remain. Missing when the API is older than this dashboard.
+  purgedAt?: string | null;
 }
 
 // GET /v1/runs: a run with what its decisions came to.
@@ -505,8 +510,13 @@ export interface RunVerify {
   runId: string;
   sealed: boolean;
   ok: boolean;
+  // The steps were deleted after the retention period, so there is nothing
+  // left to compare with the seal. Missing when the API is older than this
+  // dashboard: read that as false.
+  purged?: boolean;
   eventSeq?: number;
-  digest?: { sealed: string | null; stored: string | null; recomputed: string };
+  // `recomputed` is null when the run is purged.
+  digest?: { sealed: string | null; stored: string | null; recomputed: string | null };
   problem: string | null;
 }
 

@@ -177,6 +177,21 @@ describe('a run', () => {
     });
   });
 
+  it('ties a decision to a step recorded by another client', async () => {
+    const b = backend();
+    const run = client(b.fetchImpl).run({ agent: 'support-bot' });
+    await run.step('tool', 'refund', async (s) => {
+      // A second client, as the gateway makes for each call.
+      await client(b.fetchImpl).guard('refund', { agent: 'support-bot' })({}, () => 1, {
+        trace: { runId: run.id, stepId: s.id },
+      });
+    });
+    await run.end();
+    const decision = b.sent.find((s) => s.path === '/v1/decisions')!.body;
+    expect(decision).toMatchObject({ run_id: run.id, step_id: b.stepsSent()[0].id });
+    expect(b.stepsSent()).toHaveLength(1);
+  });
+
   it('an ordinary guard sends no run', async () => {
     const b = backend();
     await client(b.fetchImpl).guard('refund', { agent: 'support-bot' })({}, () => 1);

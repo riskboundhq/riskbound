@@ -18,7 +18,7 @@ from ._errors import (
 )
 from ._run import RunContent, RunEnd, RunStatus, Step, StepKind, Trace
 from ._transport import Transport, TransportError, urllib_transport
-from ._types import Decision, FailMode, GuardResult, ReportResultMode
+from ._types import Decision, FailMode, GuardResult, ReportResultMode, TraceLink
 
 # The SDK never decides anything. It asks the backend, then carries out the
 # answer: run, wait for a person, dry run, or stop. It mirrors the
@@ -279,13 +279,17 @@ class Guard:
         dry_run: Optional[Callable[[], D]] = None,
         idempotency_key: Optional[str] = None,
         screen: Optional[Mapping[str, str]] = None,
+        trace: Optional[TraceLink] = None,
     ) -> GuardResult[Union[T, D]]:
-        trace = self._trace
-        if trace is None:
-            return self._decide(params, action, dry_run, idempotency_key, screen, None)
-        with trace.step(None, "tool", self.tool) as step:
+        # A guard made by a run uses the run's own link. Otherwise `trace`
+        # may name a step of a run that is recorded elsewhere.
+        own = self._trace
+        if own is None:
+            link = (trace.run_id, trace.step_id) if trace is not None else None
+            return self._decide(params, action, dry_run, idempotency_key, screen, link)
+        with own.step(None, "tool", self.tool) as step:
             step.set(tool=self.tool)
-            link = (trace.id, step.id)
+            link = (own.id, step.id)
             return self._decide(params, action, dry_run, idempotency_key, screen, link)
 
     def _decide(
@@ -575,6 +579,7 @@ class AsyncGuard:
         dry_run: None = None,
         idempotency_key: Optional[str] = None,
         screen: Optional[Mapping[str, str]] = None,
+        trace: Optional[TraceLink] = None,
     ) -> GuardResult[T]: ...
 
     @overload
@@ -586,6 +591,7 @@ class AsyncGuard:
         dry_run: None = None,
         idempotency_key: Optional[str] = None,
         screen: Optional[Mapping[str, str]] = None,
+        trace: Optional[TraceLink] = None,
     ) -> GuardResult[T]: ...
 
     @overload
@@ -597,6 +603,7 @@ class AsyncGuard:
         dry_run: AsyncAction[Any],
         idempotency_key: Optional[str] = None,
         screen: Optional[Mapping[str, str]] = None,
+        trace: Optional[TraceLink] = None,
     ) -> GuardResult[Any]: ...
 
     async def __call__(
@@ -607,13 +614,17 @@ class AsyncGuard:
         dry_run: Optional[AsyncAction[Any]] = None,
         idempotency_key: Optional[str] = None,
         screen: Optional[Mapping[str, str]] = None,
+        trace: Optional[TraceLink] = None,
     ) -> GuardResult[Any]:
-        trace = self._trace
-        if trace is None:
-            return await self._decide(params, action, dry_run, idempotency_key, screen, None)
-        with trace.step(None, "tool", self.tool) as step:
+        # A guard made by a run uses the run's own link. Otherwise `trace`
+        # may name a step of a run that is recorded elsewhere.
+        own = self._trace
+        if own is None:
+            link = (trace.run_id, trace.step_id) if trace is not None else None
+            return await self._decide(params, action, dry_run, idempotency_key, screen, link)
+        with own.step(None, "tool", self.tool) as step:
             step.set(tool=self.tool)
-            link = (trace.id, step.id)
+            link = (own.id, step.id)
             return await self._decide(params, action, dry_run, idempotency_key, screen, link)
 
     async def _decide(

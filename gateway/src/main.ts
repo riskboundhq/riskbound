@@ -3,7 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ConfigError, loadConfig } from './config.js';
 import { hashKey, startHttpGateway } from './http.js';
 import { checkKey, gatewayKeyProblem } from './key-check.js';
-import { createGatewayServer } from './proxy.js';
+import { createGatewayServer, endGatewayTrace } from './proxy.js';
 import { connectUpstream, describeUpstream } from './upstream.js';
 
 // Everything the gateway says goes to stderr. stdout carries MCP.
@@ -94,7 +94,12 @@ async function main() {
       log,
       onTiming,
     });
-    closeServer = () => server.close();
+    // The trace is ended first, so its last steps are sent before the
+    // process goes.
+    closeServer = async () => {
+      await endGatewayTrace(server);
+      await server.close();
+    };
     server.onclose = () => void shutdown();
     await server.connect(new StdioServerTransport());
     log(`ready: agent "${config.agent}", upstream "${upstreamName}"`);

@@ -59,6 +59,7 @@ export const BASE_TEST_ENV: Env = {
   SLACK_SIGNING_SECRET: SLACK_SECRET,
   SSO_CLIENT_SECRETS: undefined,
   SSO_REDIRECT_URIS: [],
+  TRACE_RETENTION_DAYS: 90,
 };
 
 export const REFUND = (amountMinor: number) => ({

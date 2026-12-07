@@ -67,10 +67,12 @@ export function OutcomeCountsText({ counts }: { counts: Partial<Record<Outcome, 
 }
 
 // How a run or one of its steps ended. "open" is a run still going.
+// "abandoned" is a run the agent never ended, closed by Riskbound.
 const RUN: Record<string, { label: string; tone: Tone }> = {
   open: { label: "Open", tone: "note" },
   ok: { label: "OK", tone: "quiet" },
   error: { label: "Error", tone: "stop" },
+  abandoned: { label: "Not ended", tone: "caution" },
 };
 
 export function RunStatusBadge({ status }: { status: string }) {

@@ -84,6 +84,7 @@ config, or if Riskbound cannot say.
 | `readOnlyTools` | Tools forwarded without a check. Keep it to lookups |
 | `allowedTools` | Optional. The only tools the agent sees and may call. Read-only tools must be listed too. Any other tool is refused by the gateway, without asking Riskbound or calling the tool |
 | `listen` | Optional. Serve MCP over HTTP instead of stdio. See below |
+| `traces` | Optional. Records each tool call as a step of a run. On by default, with hashes only. See below |
 | `tools` | Optional per tool: the name policy sees, and params copied from arguments (dot paths work) |
 
 With no mapping, a tool is checked under its own name and its arguments are
@@ -98,6 +99,33 @@ Then point the agent at the gateway, for example in an MCP client config:
   "env": { "RISKBOUND_API_KEY": "rb_gateway_..." }
 }
 ```
+
+## Traces
+
+The gateway records each tool call as a step of a run: the tool's name, the
+timing, whether it failed, and a hash of what went in and what came out.
+A checked call is tied to the decision Riskbound made for it. Read-only
+calls are recorded too. The agent's code does not change.
+
+These steps are ones Riskbound saw happen, unlike steps an agent reports
+through the SDK. They appear on the Runs page of the dashboard, marked as
+recorded by the gateway.
+
+```json
+{ "traces": { "enabled": true, "content": "none" } }
+```
+
+| `content` | What happens to the arguments and the result of each call |
+|---|---|
+| `none` (default) | Hashed in the gateway. The text never leaves it |
+| `screen` | Also sent to Riskbound, which reads it for secrets, personal data and injected wording, records what it found, and drops it |
+| `store` | Also kept for a reviewer, if your organisation has turned storing on. A text with a secret in it is never kept |
+
+Recording is best effort. If the steps cannot be sent, the gateway logs it
+and tool calls go on exactly as before: every call is still checked, and
+still refused when Riskbound cannot be reached. Against a Riskbound from
+before traces, the gateway turns them off for the session and says so
+once. See `../docs/adr/0029-traces.md`.
 
 ## Front a remote tool server over HTTP
 
