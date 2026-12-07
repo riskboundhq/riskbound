@@ -42,6 +42,14 @@ export type SetupState =
       done: boolean;
     };
 
+// What content screening found in an action (ADR 0027): a code, where it
+// was, and how many. Never the text.
+export interface Finding {
+  code: string;
+  where: string;
+  count: number;
+}
+
 export interface PendingApproval {
   id: string;
   decisionId: string;
@@ -51,6 +59,7 @@ export interface PendingApproval {
   tool: string;
   params: Record<string, unknown>;
   reasons: string[];
+  findings: Finding[];
 }
 
 export interface DecisionRow {
@@ -64,6 +73,7 @@ export interface DecisionRow {
   policyVersion: number | null;
   amountMinor: number | null;
   currency: string | null;
+  findings: Finding[];
   createdAt: string;
   updatedAt: string;
 }

@@ -1,4 +1,5 @@
 import { OutcomeBadge, StatusBadge } from "@/components/badges";
+import { Findings } from "@/components/findings";
 import { Empty } from "@/components/page-header";
 import {
   Table,
@@ -39,6 +40,7 @@ export function DecisionsTable({ rows }: { rows: DecisionRow[] }) {
                 <div className="max-w-64 truncate text-xs text-muted-foreground">
                   {describeParams(d.params)}
                 </div>
+                <Findings items={d.findings} className="mt-1" />
               </TableCell>
               <TableCell className="tabular text-right text-xs whitespace-nowrap">
                 {money(d.amountMinor, d.currency)}

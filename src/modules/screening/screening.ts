@@ -306,3 +306,19 @@ export function screeningRecord(s: Screening): Record<string, unknown> {
     texts: s.texts.map((t) => ({ name: t.name, chars: t.chars, sha256: t.sha256 })),
   };
 }
+
+// The findings in a stored record, for showing to a person. A record made
+// before screening existed, or one that does not have the expected shape,
+// has none.
+export function findingsOf(record: unknown): Finding[] {
+  const list = (record as { findings?: unknown } | null)?.findings;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (f): f is Finding =>
+      typeof f === 'object' &&
+      f !== null &&
+      (FINDING_CODES as readonly string[]).includes((f as Finding).code) &&
+      typeof (f as Finding).where === 'string' &&
+      typeof (f as Finding).count === 'number',
+  );
+}

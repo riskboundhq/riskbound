@@ -74,8 +74,14 @@ test('4. a refund over the limit waits for a person, who approves it in the dash
   const order = `ord_${t.runId}_480`;
 
   // The agent asks and waits. Nothing runs yet.
-  const waiting = refund({ order_id: order, amount_minor: 48000, currency: 'USD' }, () =>
-    p.refund(order, 48000),
+  const waiting = refund(
+    {
+      order_id: order,
+      amount_minor: 48000,
+      currency: 'USD',
+      customer_email: 'sam.lee@example.com',
+    },
+    () => p.refund(order, 48000),
   );
   let settled = false;
   void waiting.then(
@@ -100,10 +106,20 @@ test('4. a refund over the limit waits for a person, who approves it in the dash
 
   // The request is on the approvals page with its amount, and they approve it.
   await page.goto('/approvals');
-  const row = page.getByRole('listitem').filter({ hasText: order });
+  // Each request is a list item, and its details are a list inside it. The
+  // request is the one that holds the Approve button.
+  const row = page
+    .getByRole('listitem')
+    .filter({ hasText: order })
+    .filter({ has: page.getByRole('button', { name: 'Approve' }) });
   await expect(row).toBeVisible();
   await expect(row).toContainText('$480.00');
   await expect(row).toContainText('refund-needs-approval');
+  // Content screening found an email address in the request, and says
+  // where (docs/adr/0027).
+  await expect(row.getByLabel('Found in this action')).toContainText(
+    'Email address in customer_email',
+  );
   await row.getByRole('button', { name: 'Approve' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: order })).toHaveCount(0);
 
