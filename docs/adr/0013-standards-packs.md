@@ -75,6 +75,7 @@ Admin only, like the evidence routes.
 | `GET /v1/standards` | Frameworks, editions, catalog versions, coverage counts, the disclaimer |
 | `GET /v1/standards/:framework?window_days=90` | The report: items, controls with evidence, summary, evidence log status |
 | `GET /v1/standards/:framework/export?window_days=90` | `{ pack, signature }` as a JSON file |
+| `GET /v1/standards/:framework/report?window_days=90` | The same pack as one HTML document for a person (addendum below) |
 
 ### The pack is signed with the evidence key
 
@@ -127,3 +128,31 @@ mapping to help an audit, not a certification or legal advice.
   releases every quarter, so catalogs need a review on each release.
 - The signer's key window is not checked for packs. A pack is checked
   against the keys the auditor passes.
+
+## Addendum, 2026-12-07: the report as a document
+
+A signed pack is JSON. It is the record, and a program can check it. An
+auditor or a buyer's risk team wants something to read. So the same pack
+can be downloaded as a document: `GET /v1/standards/:framework/report`,
+and "Download report" in the dashboard.
+
+- **One HTML file.** Styles are inside it. No scripts, images or fonts, and
+  nothing is fetched. It reads the same on any machine and prints cleanly;
+  "Save as PDF" in a browser makes the PDF. There is no PDF library to
+  keep up to date.
+- **A view, not a second source.** The document is made from a signed pack
+  and prints that pack's SHA-256, key id and signature. A reader who wants
+  proof downloads the pack for the same framework and period and checks it.
+  The document itself is not signed.
+- **The same refusals as the pack.** If signing fails, no document is
+  handed out. If the server signs nothing, the document says in bold that
+  it is not backed by a signed pack.
+- **It says what the pack says.** The disclaimer is at the top. Each item
+  shows its coverage, what the records show, what is still the customer's
+  to do, and where the mapping is unsure. Nothing is rounded up.
+- **Everything from a tenant's records is escaped**, and the API sends it
+  as a download with a content security policy that allows nothing but its
+  own styles.
+
+Not done: a PDF made by the server, a logo or letterhead, and a report
+across several frameworks at once.

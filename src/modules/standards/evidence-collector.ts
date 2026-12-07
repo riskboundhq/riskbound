@@ -51,6 +51,8 @@ const SAMPLE_LIMIT = 5;
 
 export interface TenantEvidence {
   tenantId: string;
+  // The organisation's name, for the title of a report. Not in a pack.
+  tenantName: string | null;
   window: { from: string; to: string };
   events: {
     total: number;
@@ -291,7 +293,7 @@ export class EvidenceCollector {
         .from(events)
         .where(made),
       this.db
-        .select({ killSwitch: tenants.killSwitch })
+        .select({ killSwitch: tenants.killSwitch, name: tenants.name })
         .from(tenants)
         .where(eq(tenants.id, tenantId)),
       this.db
@@ -354,6 +356,7 @@ export class EvidenceCollector {
 
     return {
       tenantId,
+      tenantName: tenant[0]?.name ?? null,
       window: { from: window.from.toISOString(), to: window.to.toISOString() },
       events: {
         total: sum(byType),

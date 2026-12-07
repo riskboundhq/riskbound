@@ -60,4 +60,33 @@ export class StandardsController {
     );
     reply.send(JSON.stringify(signed, null, 2) + '\n');
   }
+
+  // The same pack as a document for a person: one HTML file to read, print
+  // or save as a PDF. No scripts and nothing fetched, and the header says
+  // so to the browser.
+  @Get(':framework/report')
+  async document(
+    @CurrentPrincipal() principal: Principal,
+    @Param('framework') framework: string,
+    @Query(new ZodPipe(windowSchema)) query: z.infer<typeof windowSchema>,
+    @Res() reply: Reply,
+  ) {
+    const doc = await this.standards.exportDocument(
+      principal.tenantId,
+      framework,
+      query.window_days,
+    );
+    reply.setHeader('Content-Type', 'text/html; charset=utf-8');
+    reply.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+    );
+    reply.setHeader('X-Content-Type-Options', 'nosniff');
+    reply.setHeader('Cache-Control', 'no-store');
+    reply.setHeader(
+      'Content-Disposition',
+      `attachment; filename="riskbound-${doc.frameworkId}-report-${doc.generatedAt.slice(0, 10)}.html"`,
+    );
+    reply.send(doc.html);
+  }
 }

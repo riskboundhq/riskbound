@@ -128,6 +128,7 @@ describe('authentication and roles', () => {
       ['GET', '/v1/standards'],
       ['GET', '/v1/standards/nist-ai-rmf'],
       ['GET', '/v1/standards/nist-ai-rmf/export'],
+      ['GET', '/v1/standards/nist-ai-rmf/report'],
       ['GET', '/v1/slack'],
       ['POST', '/v1/slack/settings'],
       ['POST', '/v1/slack/approvers'],
@@ -740,6 +741,26 @@ describe('watch over HTTP', () => {
 });
 
 describe('standards packs over HTTP', () => {
+  it('serves the report as a download that a browser may not script', async () => {
+    const res = await fetch(`${baseUrl}/v1/standards/eu-ai-act/report?window_days=30`, {
+      headers: { authorization: `Bearer ${adminKey}` },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(res.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('content-disposition')).toMatch(
+      /^attachment; filename="riskbound-eu-ai-act-report-\d{4}-\d{2}-\d{2}\.html"$/,
+    );
+    const html = await res.text();
+    expect(html).toMatch(/^<!doctype html>/);
+    expect(html).toContain('SHA-256 of the pack');
+
+    const missing = await http('GET', '/v1/standards/no-such/report', { key: adminKey });
+    expect(missing.status).toBe(404);
+  });
+
   it('lists frameworks and shows coverage with live evidence', async () => {
     const list = await http('GET', '/v1/standards', { key: adminKey });
     expect(list.status).toBe(200);

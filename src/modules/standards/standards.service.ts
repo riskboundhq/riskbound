@@ -15,6 +15,7 @@ import {
   type SignedPack,
   type StandardsReport,
 } from './pack';
+import { renderReportHtml } from './report-html';
 import type { ControlId, Coverage, Framework } from './types';
 
 export const STANDARDS = Symbol('STANDARDS');
@@ -48,6 +49,14 @@ export class StandardsService {
     frameworkId: string,
     windowDays: number,
   ): Promise<StandardsReport> {
+    return (await this.build(tenantId, frameworkId, windowDays)).report;
+  }
+
+  private async build(
+    tenantId: string,
+    frameworkId: string,
+    windowDays: number,
+  ): Promise<{ report: StandardsReport; organisation: string | null }> {
     const framework = findFramework(frameworkId);
     if (!framework) throw new NotFoundError(`framework ${frameworkId}`);
     const to = this.clock();
@@ -87,7 +96,7 @@ export class StandardsService {
     };
     for (const i of items) evidenceCounts[i.evidenceStatus] += 1;
 
-    return {
+    const report: StandardsReport = {
       format: PACK_FORMAT,
       disclaimer: DISCLAIMER,
       framework: frameworkInfo(framework),
@@ -103,6 +112,7 @@ export class StandardsService {
       items,
       evidenceLog: { ...evidence.verify, seals: evidence.seals },
     };
+    return { report, organisation: evidence.tenantName };
   }
 
   // The report, signed with the server's evidence key. If a signer is
@@ -113,8 +123,41 @@ export class StandardsService {
     frameworkId: string,
     windowDays: number,
   ): Promise<SignedPack> {
-    const pack = await this.report(tenantId, frameworkId, windowDays);
-    if (!this.signer) return { pack, signature: null };
+    return (await this.signedPack(tenantId, frameworkId, windowDays)).signed;
+  }
+
+  // The same pack as a document a person can read, print or save as a PDF,
+  // for handing to an auditor. It carries the pack's digest and signature,
+  // so its numbers can be checked against the signed file. Like the pack,
+  // it is not handed out if signing fails.
+  async exportDocument(
+    tenantId: string,
+    frameworkId: string,
+    windowDays: number,
+  ): Promise<{ html: string; frameworkId: string; generatedAt: string }> {
+    const { signed, organisation } = await this.signedPack(
+      tenantId,
+      frameworkId,
+      windowDays,
+    );
+    return {
+      html: renderReportHtml(signed, { organisation }),
+      frameworkId: signed.pack.framework.id,
+      generatedAt: signed.pack.generatedAt,
+    };
+  }
+
+  private async signedPack(
+    tenantId: string,
+    frameworkId: string,
+    windowDays: number,
+  ): Promise<{ signed: SignedPack; organisation: string | null }> {
+    const { report: pack, organisation } = await this.build(
+      tenantId,
+      frameworkId,
+      windowDays,
+    );
+    if (!this.signer) return { signed: { pack, signature: null }, organisation };
     const digest = packDigest(pack);
     try {
       const [signed, key] = await Promise.all([
@@ -122,14 +165,17 @@ export class StandardsService {
         this.signer.publicKey(),
       ]);
       return {
-        pack,
-        signature: {
-          signedMessage: SIGNED_MESSAGE,
-          digestSha256: digest.toString('hex'),
-          algorithm: signed.algorithm,
-          keyId: signed.keyId,
-          signature: signed.signature,
-          publicKeyPem: key.publicKeyPem,
+        organisation,
+        signed: {
+          pack,
+          signature: {
+            signedMessage: SIGNED_MESSAGE,
+            digestSha256: digest.toString('hex'),
+            algorithm: signed.algorithm,
+            keyId: signed.keyId,
+            signature: signed.signature,
+            publicKeyPem: key.publicKeyPem,
+          },
         },
       };
     } catch (err) {

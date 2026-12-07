@@ -299,7 +299,7 @@ AIUC-1. Reads only. Code: `src/modules/standards/`. Design: ADR 0013.
 | One catalog per framework, versioned, with coverage, gaps and unsure notes | `src/modules/standards/frameworks/` |
 | The controls items point to, and how each reads its evidence | `src/modules/standards/controls.ts` |
 | Counts and samples for a tenant and window | `EvidenceCollector` |
-| List, report, signed export | `GET /v1/standards`, `/v1/standards/:framework`, `/v1/standards/:framework/export` |
+| List, report, signed export, document | `GET /v1/standards`, `/v1/standards/:framework`, `/v1/standards/:framework/export`, `/v1/standards/:framework/report` |
 | Check a pack without us | `scripts/verify-standards-pack.ts`, with `--evidence` to tie it to the log |
 | Dashboard | `dashboard/app/(console)/standards` |
 
