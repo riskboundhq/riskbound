@@ -106,6 +106,8 @@ import {
 import { WatchController } from './modules/watch/watch.controller';
 import { WATCH, WatchService } from './modules/watch/watch.service';
 
+const TRACE_PURGE_EVERY_MS = 60 * 60 * 1000;
+
 export const PG_POOL = Symbol('PG_POOL');
 export const REDIS = Symbol('REDIS');
 
@@ -450,7 +452,10 @@ export class AppModule
     @Inject(TELEMETRY) private readonly telemetry: Telemetry | null,
     @Inject(EVENT_LOG) private readonly eventLog: EventLog,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(TRACES) private readonly traces: TracesService,
   ) {}
+
+  private purgeTimer: NodeJS.Timeout | null = null;
 
   // Every request starts with no tenant. The auth guard binds the tenant of
   // the API key, and row-level security keeps the request to it.
@@ -478,9 +483,18 @@ export class AppModule
     }
     // Sealing runs in the background, off the request path.
     this.sealing?.start();
+    // Stored trace text is deleted once it is past its expiry (ADR 0029).
+    // A read never shows expired text, so a late purge exposes nothing.
+    this.purgeTimer = setInterval(() => {
+      this.traces
+        .purgeExpired()
+        .catch((err) => console.error('trace text purge failed', err));
+    }, TRACE_PURGE_EVERY_MS);
+    this.purgeTimer.unref();
   }
 
   async onApplicationShutdown(): Promise<void> {
+    if (this.purgeTimer) clearInterval(this.purgeTimer);
     await this.sealing?.stop();
     await this.pool.end();
     this.redis?.disconnect();

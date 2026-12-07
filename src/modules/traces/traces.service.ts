@@ -1,5 +1,7 @@
-import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 import type { Clock } from '../../common/clock';
+import { sha256 } from '../../common/hash';
+import { rowsOf } from '../../db/rows';
 import {
   ConflictError,
   DomainError,
@@ -9,9 +11,12 @@ import {
 import {
   decisions,
   events,
+  runStepContent,
   runSteps,
   runs,
+  traceSettings,
   type RunStatus,
+  type TraceContentMode,
   type StepKind,
   type StepText,
 } from '../../db/schema';
@@ -19,8 +24,21 @@ import type { Db } from '../../db/types';
 import type { Principal } from '../auth/api-keys.service';
 import type { EventLog } from '../decisions/event-log';
 import type { RateLimiter } from '../limits/rate-limiter';
-import { findingsOf } from '../screening/screening';
-import { cleanAttributes, runDigest, RUN_DIGEST_METHOD, type StoredStep } from './steps';
+import {
+  findingsOf,
+  groupOf,
+  screen,
+  SCREENING_METHOD,
+  type Finding,
+} from '../screening/screening';
+import {
+  cleanAttributes,
+  countCharacters,
+  MAX_STORED_CHARS,
+  runDigest,
+  RUN_DIGEST_METHOD,
+  type StoredStep,
+} from './steps';
 
 export const TRACES = Symbol('TRACES');
 
@@ -46,7 +64,9 @@ export interface StepInput {
   startedAt: Date;
   endedAt: Date;
   attrs?: Record<string, unknown>;
-  io?: StepText[];
+  // `text` is the text itself, sent only when the caller wants it screened
+  // or stored. Without it, only the name, length and hash are known.
+  io?: (StepText & { text?: string })[];
 }
 
 export interface IngestInput {
@@ -54,7 +74,19 @@ export interface IngestInput {
   steps: StepInput[];
   // Closes the run after these steps.
   end?: { status: 'ok' | 'error' };
+  // What to do with any text sent. screen (the default): read it for
+  // secrets, personal data and injected wording, then drop it. store: also
+  // keep it, if the tenant has turned storing on.
+  content?: 'screen' | 'store';
 }
+
+export interface TraceSettings {
+  contentMode: TraceContentMode;
+  contentRetentionDays: number;
+}
+
+const DEFAULT_SETTINGS: TraceSettings = { contentMode: 'none', contentRetentionDays: 7 };
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface IngestResult {
   accepted: number;
@@ -62,6 +94,9 @@ export interface IngestResult {
   rejected: { id: string; reason: string }[];
   // Attributes that were not on the allow-list and were dropped.
   droppedAttributes: number;
+  // What became of the texts that were sent. `withheld` are texts that
+  // would have been stored but carried a secret, so only their hash is kept.
+  texts: { received: number; stored: number; withheld: number };
   run: { id: string; status: RunStatus; digest: string | null };
 }
 
@@ -90,6 +125,12 @@ export class TracesService {
     await this.admit(tenantId, caller);
     const source = caller.role === 'gateway' ? 'gateway' : 'sdk';
     const now = this.clock();
+    // Text is kept only when the caller asks and the tenant has said yes.
+    const settings =
+      input.content === 'store' ? await this.settings(tenantId) : DEFAULT_SETTINGS;
+    const store = input.content === 'store' && settings.contentMode === 'store';
+    const expiresAt = new Date(now.getTime() + settings.contentRetentionDays * DAY_MS);
+    const texts = { received: 0, stored: 0, withheld: 0 };
 
     return this.db.transaction(async (tx) => {
       await tx
@@ -134,6 +175,24 @@ export class TracesService {
           rejected.push({ id: step.id, reason: 'run_full' });
           continue;
         }
+        const sent = (step.io ?? []).filter(
+          (t): t is StepText & { text: string } => t.text !== undefined,
+        );
+        const problem = textProblem(sent);
+        if (problem) {
+          rejected.push({ id: step.id, reason: problem });
+          continue;
+        }
+        // Every text that is sent is screened, kept or not. A text with a
+        // secret in it is never kept.
+        let read: ReturnType<typeof readTexts>;
+        try {
+          read = readTexts(sent);
+        } catch (err) {
+          console.error('trace text screening failed', err);
+          rejected.push({ id: step.id, reason: 'screening_error' });
+          continue;
+        }
         const { attrs, dropped } = cleanAttributes(step.attrs ?? {});
         droppedAttributes += dropped;
         const inserted = await tx
@@ -155,17 +214,39 @@ export class TracesService {
               chars: t.chars,
               sha256: t.sha256,
             })),
+            screening: read.screening,
             source,
             apiKeyId: caller.keyId,
             receivedAt: now,
           })
           .onConflictDoNothing()
           .returning({ id: runSteps.id });
-        if (inserted.length === 0) duplicates++;
-        else {
-          accepted++;
-          room--;
+        if (inserted.length === 0) {
+          duplicates++;
+          continue;
         }
+        accepted++;
+        room--;
+        texts.received += sent.length;
+        if (!store) continue;
+        texts.withheld += read.withSecret.size;
+        const keep = sent.filter((t) => !read.withSecret.has(t.name));
+        if (keep.length === 0) continue;
+        await tx.insert(runStepContent).values(
+          keep.map((t) => ({
+            tenantId,
+            runId: run.id,
+            stepId: step.id,
+            name: t.name,
+            body: t.text,
+            chars: t.chars,
+            sha256: t.sha256,
+            truncated: countCharacters(t.text) < t.chars,
+            expiresAt,
+            createdAt: now,
+          })),
+        );
+        texts.stored += keep.length;
       }
 
       if (accepted > 0) {
@@ -191,6 +272,7 @@ export class TracesService {
         duplicates,
         rejected,
         droppedAttributes,
+        texts,
         run: { id: run.id, status, digest },
       };
     });
@@ -349,6 +431,21 @@ export class TracesService {
     if (!run && made.length === 0) throw new NotFoundError('run');
 
     const steps = run ? await this.stepsOf(this.db, tenantId, runId) : [];
+    // Which texts are still kept. Not the text: that has its own route.
+    const kept = new Set(
+      (
+        await this.db
+          .select({ stepId: runStepContent.stepId, name: runStepContent.name })
+          .from(runStepContent)
+          .where(
+            and(
+              eq(runStepContent.tenantId, tenantId),
+              eq(runStepContent.runId, runId),
+              gt(runStepContent.expiresAt, this.clock()),
+            ),
+          )
+      ).map((c) => `${c.stepId}\n${c.name}`),
+    );
     return {
       run: run ? this.runView(run) : null,
       steps: steps.map((s) => ({
@@ -361,7 +458,8 @@ export class TracesService {
         startedAt: s.startedAt.toISOString(),
         endedAt: s.endedAt.toISOString(),
         attrs: s.attrs,
-        io: s.io,
+        io: s.io.map((t) => ({ ...t, stored: kept.has(`${s.id}\n${t.name}`) })),
+        findings: findingsOf(s.screening),
         source: s.source,
       })),
       decisions: made.map(({ screening, createdAt, ...d }) => ({
@@ -423,6 +521,95 @@ export class TracesService {
     };
   }
 
+  // The text kept for a run, for a person to read. Only what has not passed
+  // its expiry, whether or not the purge has reached it yet.
+  async content(tenantId: string, runId: string) {
+    const rows = await this.db
+      .select()
+      .from(runStepContent)
+      .where(
+        and(
+          eq(runStepContent.tenantId, tenantId),
+          eq(runStepContent.runId, runId),
+          gt(runStepContent.expiresAt, this.clock()),
+        ),
+      )
+      .orderBy(asc(runStepContent.stepId), asc(runStepContent.name));
+    return rows.map((c) => ({
+      stepId: c.stepId,
+      name: c.name,
+      text: c.body,
+      chars: c.chars,
+      truncated: c.truncated,
+      expiresAt: c.expiresAt.toISOString(),
+    }));
+  }
+
+  async settings(tenantId: string): Promise<TraceSettings> {
+    const [row] = await this.db
+      .select()
+      .from(traceSettings)
+      .where(eq(traceSettings.tenantId, tenantId));
+    return row
+      ? { contentMode: row.contentMode, contentRetentionDays: row.contentRetentionDays }
+      : DEFAULT_SETTINGS;
+  }
+
+  // Turns storing text on or off, and sets how long it is kept. Recorded in
+  // the evidence log. Turning it off deletes what was kept, at once.
+  async setSettings(
+    tenantId: string,
+    next: TraceSettings,
+    actor: string,
+  ): Promise<TraceSettings & { deleted: number }> {
+    const now = this.clock();
+    return this.db.transaction(async (tx) => {
+      const [before] = await tx
+        .select()
+        .from(traceSettings)
+        .where(eq(traceSettings.tenantId, tenantId));
+      await tx
+        .insert(traceSettings)
+        .values({ tenantId, ...next, updatedAt: now })
+        .onConflictDoUpdate({
+          target: traceSettings.tenantId,
+          set: { ...next, updatedAt: now },
+        });
+      let deleted = 0;
+      if (next.contentMode === 'none') {
+        deleted = (
+          await tx
+            .delete(runStepContent)
+            .where(eq(runStepContent.tenantId, tenantId))
+            .returning({ name: runStepContent.name })
+        ).length;
+      }
+      await this.eventLog.append(tx, now, {
+        tenantId,
+        type: 'traces.settings_changed',
+        decisionId: null,
+        payload: {
+          actor,
+          content_mode: next.contentMode,
+          content_retention_days: next.contentRetentionDays,
+          previous_content_mode: before?.contentMode ?? DEFAULT_SETTINGS.contentMode,
+          deleted_texts: deleted,
+        },
+      });
+      return { ...next, deleted };
+    });
+  }
+
+  // Deletes stored text past its expiry, for every tenant. Returns how many.
+  async purgeExpired(): Promise<number> {
+    const rows = rowsOf<{ removed: number }>(
+      await this.db.execute(
+        sql`select riskbound_purge_trace_content(${this.clock().toISOString()}::timestamptz) as removed`,
+      ),
+    );
+    return Number(rows[0]?.removed ?? 0);
+  }
+
   private async stepsOf(db: Db, tenantId: string, runId: string): Promise<StoredStep[]> {
     return db
       .select({
@@ -438,6 +625,7 @@ export class TracesService {
         io: runSteps.io,
         source: runSteps.source,
         apiKeyId: runSteps.apiKeyId,
+        screening: runSteps.screening,
       })
       .from(runSteps)
       .where(and(eq(runSteps.tenantId, tenantId), eq(runSteps.runId, runId)))
@@ -476,4 +664,40 @@ export class TracesService {
     );
     if (!within) throw new TooManyRequestsError();
   }
+}
+
+// Why the texts of a step cannot be taken, or null. A text may be cut short
+// by the caller, but never longer than it says, and when it is whole its
+// hash must be the one stated.
+function textProblem(sent: (StepText & { text: string })[]): string | null {
+  for (const t of sent) {
+    const length = countCharacters(t.text);
+    if (length > MAX_STORED_CHARS) return 'text_too_long';
+    if (length > t.chars) return 'text_longer_than_stated';
+    if (length === t.chars && sha256(t.text) !== t.sha256) return 'text_hash_mismatch';
+  }
+  return null;
+}
+
+// Screens the texts of one step. Returns what to record on the step (codes
+// and places, never text) and which texts carry a secret.
+function readTexts(sent: (StepText & { text: string })[]): {
+  screening: Record<string, unknown> | null;
+  withSecret: Set<string>;
+} {
+  if (sent.length === 0) return { screening: null, withSecret: new Set() };
+  const findings: Finding[] = [];
+  const withSecret = new Set<string>();
+  for (const t of sent) {
+    const found = screen({}, { [t.name]: t.text }).findings;
+    findings.push(...found);
+    if (found.some((f) => groupOf(f.code) === 'secrets')) withSecret.add(t.name);
+  }
+  return {
+    screening: {
+      method: SCREENING_METHOD,
+      findings: findings.map((f) => ({ code: f.code, where: f.where, count: f.count })),
+    },
+    withSecret,
+  };
 }

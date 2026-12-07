@@ -1028,7 +1028,7 @@ describe('traces over HTTP', () => {
     expect(Object.values(list[0].decisions)).toEqual([1]);
   });
 
-  it('accepts no text, and keeps reading for admins', async () => {
+  it('drops attributes it does not know, and keeps reading for admins', async () => {
     const body = {
       run: {
         id: crypto.randomUUID(),
@@ -1069,5 +1069,75 @@ describe('traces over HTTP', () => {
     }
     const stored = (await http('GET', `/v1/runs/${body.run.id}`, { key: adminKey })).body;
     expect(JSON.stringify(stored)).not.toContain('the whole prompt');
+  });
+
+  it('keeps text only after an admin turns storing on, and deletes it when turned off', async () => {
+    const draft = 'your refund is on its way';
+    const trace = async () => {
+      const run = sdk().run({ agent: 'support-bot', content: 'store' });
+      await run.step('model', 'draft_reply', (s) => s.io({ output: draft }));
+      await run.end();
+      return run.id;
+    };
+
+    // Off by default: asked to store, nothing is kept.
+    const before = await trace();
+    expect(
+      (await http('GET', `/v1/runs/${before}/content`, { key: adminKey })).body,
+    ).toEqual([]);
+
+    // Only an admin may change or read the setting, or read text.
+    const on = { content_mode: 'store', content_retention_days: 3, actor: 'dana' };
+    expect(
+      (await http('PUT', '/v1/runs/settings', { key: agentKey, body: on })).status,
+    ).toBe(403);
+    expect((await http('GET', '/v1/runs/settings', { key: agentKey })).status).toBe(403);
+    expect(
+      (await http('GET', `/v1/runs/${before}/content`, { key: agentKey })).status,
+    ).toBe(403);
+    expect(
+      (
+        await http('PUT', '/v1/runs/settings', {
+          key: adminKey,
+          body: { ...on, content_retention_days: 31 },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await http('PUT', '/v1/runs/settings', { key: adminKey, body: on })).body,
+    ).toEqual({
+      contentMode: 'store',
+      contentRetentionDays: 3,
+      deleted: 0,
+    });
+    expect((await http('GET', '/v1/runs/settings', { key: adminKey })).body).toEqual({
+      contentMode: 'store',
+      contentRetentionDays: 3,
+    });
+
+    const after = await trace();
+    const kept = (await http('GET', `/v1/runs/${after}/content`, { key: adminKey })).body;
+    expect(kept).toMatchObject([{ name: 'output', text: draft, truncated: false }]);
+    const view = (await http('GET', `/v1/runs/${after}`, { key: adminKey })).body;
+    expect(view.steps[0].io[0]).toMatchObject({ name: 'output', stored: true });
+    expect(JSON.stringify(view)).not.toContain(draft);
+
+    const off = await http('PUT', '/v1/runs/settings', {
+      key: adminKey,
+      body: { content_mode: 'none', actor: 'dana' },
+    });
+    expect(off.body).toMatchObject({ contentMode: 'none', deleted: 1 });
+    expect(
+      (await http('GET', `/v1/runs/${after}/content`, { key: adminKey })).body,
+    ).toEqual([]);
+  });
+
+  it('answers 413, not 500, to a request that is too large', async () => {
+    const res = await http('POST', '/v1/runs/steps', {
+      key: agentKey,
+      body: { run: {}, padding: 'x'.repeat(1_100_000) },
+    });
+    expect(res.status).toBe(413);
+    expect(res.body).toMatchObject({ code: 'request_too_large' });
   });
 });

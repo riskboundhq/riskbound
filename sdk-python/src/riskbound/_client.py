@@ -16,7 +16,7 @@ from ._errors import (
     RiskboundRequestError,
     RiskboundUnavailableError,
 )
-from ._run import RunEnd, RunStatus, Step, StepKind, Trace
+from ._run import RunContent, RunEnd, RunStatus, Step, StepKind, Trace
 from ._transport import Transport, TransportError, urllib_transport
 from ._types import Decision, FailMode, GuardResult, ReportResultMode
 
@@ -189,15 +189,31 @@ class Riskbound:
         """Returns a function that asks Riskbound before running an action."""
         return Guard(self, tool, agent, _check_guard(agent, fail_mode, self._core))
 
-    def run(self, *, agent: str, name: Optional[str] = None, id: Optional[str] = None) -> Run:
+    def run(
+        self,
+        *,
+        agent: str,
+        name: Optional[str] = None,
+        id: Optional[str] = None,
+        content: RunContent = "none",
+    ) -> Run:
         """Starts a trace of one agent run: its steps, tied to its decisions.
 
         A trace is a record. It never changes what a guard decides.
         name: a short label, such as a ticket number. It is stored as
         written, so do not put customer data in it.
         id: a UUID to use for the run. Made up when left out.
+        content: what happens to the texts given to a step's `io`.
+        "none" (the default): each text is hashed here and never leaves.
+        "screen": the text is sent, read for secrets, personal data and
+        injected wording, and dropped.
+        "store": also kept by Riskbound for a reviewer to read, if your
+        organisation has turned storing on. Otherwise it is screened and
+        dropped. A text with a secret in it is never kept.
+        A text longer than 16,000 characters is cut short. Its length and
+        hash are always those of the whole text.
         """
-        return Run(self, agent, name, id)
+        return Run(self, agent, name, id, content)
 
     def _wait_for_approval(self, decision: Decision) -> Decision:
         core = self._core
@@ -339,10 +355,15 @@ class Run:
     """
 
     def __init__(
-        self, client: Riskbound, agent: str, name: Optional[str], run_id: Optional[str]
+        self,
+        client: Riskbound,
+        agent: str,
+        name: Optional[str],
+        run_id: Optional[str],
+        content: RunContent = "none",
     ) -> None:
         self._client = client
-        self._trace = Trace(agent, name, run_id, self._flush_soon)
+        self._trace = Trace(agent, name, run_id, self._flush_soon, content)
         # One request at a time, so steps arrive in the order they were made.
         self._sending = threading.Lock()
         self._ending = threading.Lock()
@@ -465,9 +486,16 @@ class AsyncRiskbound:
     def guard(self, tool: str, *, agent: str, fail_mode: Optional[FailMode] = None) -> AsyncGuard:
         return AsyncGuard(self, tool, agent, _check_guard(agent, fail_mode, self._core))
 
-    def run(self, *, agent: str, name: Optional[str] = None, id: Optional[str] = None) -> AsyncRun:
+    def run(
+        self,
+        *,
+        agent: str,
+        name: Optional[str] = None,
+        id: Optional[str] = None,
+        content: RunContent = "none",
+    ) -> AsyncRun:
         """Starts a trace of one agent run. See Riskbound.run."""
-        return AsyncRun(self, agent, name, id)
+        return AsyncRun(self, agent, name, id, content)
 
     async def _send(self, method: str, path: str, body: Optional[Any] = None) -> Any:
         return await asyncio.to_thread(self._core.send, method, path, body)
@@ -653,10 +681,15 @@ class AsyncRun:
     """
 
     def __init__(
-        self, client: AsyncRiskbound, agent: str, name: Optional[str], run_id: Optional[str]
+        self,
+        client: AsyncRiskbound,
+        agent: str,
+        name: Optional[str],
+        run_id: Optional[str],
+        content: RunContent = "none",
     ) -> None:
         self._client = client
-        self._trace = Trace(agent, name, run_id, self._flush_soon)
+        self._trace = Trace(agent, name, run_id, self._flush_soon, content)
         # Made on first use, inside the event loop. One request at a time,
         # so steps arrive in the order they were made.
         self._sending: Optional[asyncio.Lock] = None

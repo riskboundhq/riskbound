@@ -8,7 +8,7 @@ from ._errors import (
     RiskboundRequestError,
     RiskboundUnavailableError,
 )
-from ._run import RunEnd, RunStatus, Step, StepKind
+from ._run import RunContent, RunEnd, RunStatus, Step, StepKind
 from ._transport import Transport, TransportError, urllib_transport
 from ._types import (
     Decision,
@@ -38,6 +38,7 @@ __all__ = [
     "RiskboundUnavailableError",
     "Run",
     "RunEnd",
+    "RunContent",
     "RunStatus",
     "Step",
     "StepKind",

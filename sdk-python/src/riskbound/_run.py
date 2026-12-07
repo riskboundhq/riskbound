@@ -22,6 +22,8 @@ from typing import Any, Literal, Optional
 
 StepKind = Literal["model", "retrieval", "tool", "guardrail", "agent", "other"]
 RunStatus = Literal["ok", "error"]
+# What happens to the texts given to a step's `io`.
+RunContent = Literal["none", "screen", "store"]
 
 # Steps are sent when this many are waiting, and when the run ends.
 FLUSH_AT = 50
@@ -29,6 +31,12 @@ FLUSH_AT = 50
 MAX_WAITING = 1000
 # Riskbound takes this many steps a call.
 MAX_PER_CALL = 100
+# The most of one text that is sent, in characters. A longer text is cut
+# short. Its length and hash are always those of the whole text.
+MAX_TEXT_CHARS = 16_000
+# The most text in one request, so a request stays well under the API's
+# size limit.
+MAX_TEXT_PER_REQUEST = 200_000
 
 STEPS_PATH = "/v1/runs/steps"
 
@@ -56,6 +64,27 @@ def _new_step_id() -> str:
     return secrets.token_hex(8)
 
 
+def _split(steps: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Splits steps into requests, keeping their order.
+
+    A request holds at most 100 steps and a bounded amount of text.
+    """
+    requests: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    text = 0
+    for step in steps:
+        size = sum(len(item.get("text", "")) for item in step["io"])
+        if current and (len(current) >= MAX_PER_CALL or text + size > MAX_TEXT_PER_REQUEST):
+            requests.append(current)
+            current = []
+            text = 0
+        current.append(step)
+        text += size
+    if current:
+        requests.append(current)
+    return requests
+
+
 class Trace:
     """The steps of one run that are waiting to be sent. Safe across threads."""
 
@@ -65,9 +94,13 @@ class Trace:
         name: Optional[str],
         run_id: Optional[str],
         flush_soon: Callable[[], None],
+        content: RunContent = "none",
     ) -> None:
         if not agent:
             raise ValueError("run: agent is required")
+        if content not in ("none", "screen", "store"):
+            raise ValueError("run: content must be 'none', 'screen' or 'store'")
+        self.content: RunContent = content
         self.id = run_id or str(uuid.uuid4())
         self.agent = agent
         self._header: dict[str, Any] = {
@@ -122,22 +155,19 @@ class Trace:
             self._waiting = []
             self._flush_asked = False
         digest: Optional[str] = None
-        start = 0
-        while start < len(batch) or (start == 0 and end is not None):
-            last = start + MAX_PER_CALL >= len(batch)
-            body: dict[str, Any] = {
-                "run": self._header,
-                "steps": batch[start : start + MAX_PER_CALL],
-            }
-            if end is not None and last:
+        requests = _split(batch)
+        if not requests and end is not None:
+            requests.append([])
+        for i, steps in enumerate(requests):
+            body: dict[str, Any] = {"run": self._header, "steps": steps}
+            if end is not None and i == len(requests) - 1:
                 body["end"] = {"status": end}
+            if self.content != "none":
+                body["content"] = self.content
             answer = send("POST", STEPS_PATH, body)
             run = answer.get("run") if isinstance(answer, dict) else None
             found = run.get("digest") if isinstance(run, dict) else None
             digest = found if isinstance(found, str) else None
-            if last:
-                break
-            start += MAX_PER_CALL
         return digest
 
     def step(
@@ -204,17 +234,19 @@ class Step:
     def io(self, **texts: str) -> None:
         """Texts the step read or wrote, by name.
 
-        Each is hashed here, in your process. Only its name, length and
-        SHA-256 are sent. The text never leaves.
+        Each is hashed here, in your process. Unless the run's `content`
+        says otherwise, only its name, length and SHA-256 are sent, and
+        the text never leaves.
         """
         for text_name, text in texts.items():
-            self._io.append(
-                {
-                    "name": text_name,
-                    "chars": len(text),
-                    "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                }
-            )
+            item: dict[str, Any] = {
+                "name": text_name,
+                "chars": len(text),
+                "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            }
+            if self._trace.content != "none":
+                item["text"] = text[:MAX_TEXT_CHARS]
+            self._io.append(item)
 
     def step(self, kind: StepKind, name: str) -> Step:
         """A step inside this one."""

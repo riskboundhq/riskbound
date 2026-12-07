@@ -127,6 +127,13 @@
       "when": 1796350000000,
       "tag": "0019_traces",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796360000000,
+      "tag": "0020_trace_content",
+      "breakpoints": true
     }
   ]
 }

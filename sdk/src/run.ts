@@ -21,6 +21,12 @@ type Params = Record<string, unknown>;
 const FLUSH_AT = 50;
 // Steps kept while Riskbound cannot be reached. Older ones are dropped.
 const MAX_WAITING = 1000;
+// The most of one text that is sent, in characters. A longer text is cut
+// short. Its length and hash are always those of the whole text.
+const MAX_TEXT_CHARS = 16_000;
+// The most text in one request, so a request stays well under the API's
+// size limit.
+const MAX_TEXT_PER_REQUEST = 200_000;
 
 interface WireStep {
   id: string;
@@ -32,7 +38,7 @@ interface WireStep {
   started_at: string;
   ended_at: string;
   attrs: StepAttributes;
-  io: { name: string; chars: number; sha256: string }[];
+  io: { name: string; chars: number; sha256: string; text?: string }[];
 }
 
 export interface RunEnd {
@@ -94,9 +100,49 @@ function countCharacters(text: string): number {
   return n;
 }
 
+// The first `max` characters of a text, never cutting one in half.
+function firstCharacters(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let n = 0;
+  let i = 0;
+  while (i < text.length && n < max) {
+    const unit = text.charCodeAt(i);
+    i += unit >= 0xd800 && unit <= 0xdbff ? 2 : 1;
+    n++;
+  }
+  return text.slice(0, i);
+}
+
+// Splits steps into requests of at most 100 steps and a bounded amount of
+// text each, keeping their order.
+function split(steps: WireStep[]): WireStep[][] {
+  const requests: WireStep[][] = [];
+  let current: WireStep[] = [];
+  let text = 0;
+  for (const step of steps) {
+    const size = step.io.reduce((n, t) => n + (t.text?.length ?? 0), 0);
+    if (
+      current.length > 0 &&
+      (current.length >= 100 || text + size > MAX_TEXT_PER_REQUEST)
+    ) {
+      requests.push(current);
+      current = [];
+      text = 0;
+    }
+    current.push(step);
+    text += size;
+  }
+  if (current.length > 0) requests.push(current);
+  return requests;
+}
+
 export function createRun(options: RunOptions, deps: RunDeps): Run {
   if (!options.agent) throw new Error('run: agent is required');
   const id = options.id ?? randomUUID();
+  const content = options.content ?? 'none';
+  if (content !== 'none' && content !== 'screen' && content !== 'store') {
+    throw new Error("run: content must be 'none', 'screen' or 'store'");
+  }
   const startedAt = new Date().toISOString();
   let seq = 0;
   let waiting: WireStep[] = [];
@@ -117,20 +163,21 @@ export function createRun(options: RunOptions, deps: RunDeps): Run {
     const result = sending.then(async () => {
       let digest: string | null = null;
       try {
-        // Riskbound takes 100 steps a call.
-        for (let i = 0; i < batch.length || (i === 0 && end); i += 100) {
-          const last = i + 100 >= batch.length;
+        const requests = split(batch);
+        if (requests.length === 0 && end) requests.push([]);
+        for (const [i, steps] of requests.entries()) {
+          const last = i === requests.length - 1;
           const res = await deps.call<{ run: { digest: string | null } }>(
             'POST',
             '/v1/runs/steps',
             {
               run: header(),
-              steps: batch.slice(i, i + 100),
+              steps,
               end: end && last ? { status: end } : undefined,
+              content: content === 'none' ? undefined : content,
             },
           );
           digest = res?.run?.digest ?? null;
-          if (last) break;
         }
       } catch (err) {
         deps.onError(err);
@@ -171,6 +218,9 @@ export function createRun(options: RunOptions, deps: RunDeps): Run {
             name: textName,
             chars: countCharacters(text),
             sha256: createHash('sha256').update(text, 'utf8').digest('hex'),
+            ...(content === 'none'
+              ? {}
+              : { text: firstCharacters(text, MAX_TEXT_CHARS) }),
           });
         }
       },

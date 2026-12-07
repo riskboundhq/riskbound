@@ -21,8 +21,8 @@ from riskbound import (
 from .fake_server import FakeRiskbound, Reply, Server, decision, steps_accepted
 
 # Traces in the SDK: steps are recorded and sent in the background, texts
-# are hashed here and never sent, and a trace never changes what a guard
-# does. The same cases as ../sdk/test/run.spec.ts.
+# are hashed here and sent only when the run asks, and a trace never
+# changes what a guard does. The same cases as ../sdk/test/run.spec.ts.
 
 DIGEST = "d" * 64
 
@@ -265,6 +265,83 @@ def test_keeps_at_most_1000_steps_waiting(server: Server, fake: FakeRiskbound) -
     assert names[-1] == "s1299"
 
 
+# ---- Sending text.
+
+
+def test_sends_the_text_only_when_the_run_asks_and_says_what_to_do_with_it(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    reply = "your refund is on its way"
+    with (
+        client(server).run(agent="support-bot", content="store") as run,
+        run.step("model", "draft") as s,
+    ):
+        s.io(output=reply)
+    [call] = step_calls(fake)
+    assert call["content"] == "store"
+    assert call["steps"][0]["io"] == [
+        {
+            "name": "output",
+            "chars": 25,
+            "sha256": hashlib.sha256(reply.encode("utf-8")).hexdigest(),
+            "text": reply,
+        }
+    ]
+
+    with client(server).run(agent="support-bot") as quiet, quiet.step("model", "draft") as s:
+        s.io(output=reply)
+    plain = step_calls(fake)[-1]
+    assert "content" not in plain
+    assert "text" not in plain["steps"][0]["io"][0]
+
+
+def test_cuts_a_long_text_short_with_the_length_and_hash_of_the_whole(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    long = "\U0001f44d" * 20_000
+    with (
+        client(server).run(agent="support-bot", content="screen") as run,
+        run.step("retrieval", "doc") as s,
+    ):
+        s.io(document=long)
+    [call] = step_calls(fake)
+    assert call["content"] == "screen"
+    [sent] = call["steps"][0]["io"]
+    assert sent["chars"] == 20_000
+    assert sent["sha256"] == hashlib.sha256(long.encode("utf-8")).hexdigest()
+    assert sent["text"] == "\U0001f44d" * 16_000
+
+
+def text_in(call: Any) -> int:
+    return sum(len(item["text"]) for step in call["steps"] for item in step["io"])
+
+
+def test_keeps_each_request_to_a_bounded_amount_of_text(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    with client(server).run(agent="support-bot", content="store") as run:
+        for i in range(40):
+            with run.step("retrieval", f"doc{i}") as s:
+                s.io(document="x" * 16_000)
+
+    calls = step_calls(fake)
+    assert len(calls) > 1
+    assert max(text_in(c) for c in calls) <= 200_000
+    assert sum(text_in(c) for c in calls) == 40 * 16_000
+    assert all(c["content"] == "store" for c in calls)
+    assert [s["name"] for s in steps_sent(fake)] == [f"doc{i}" for i in range(40)]
+    assert [c["end"] for c in calls if "end" in c] == [{"status": "ok"}]
+    assert "end" in calls[-1]
+
+
+def test_refuses_a_content_mode_it_does_not_know(server: Server) -> None:
+    unknown: Any = "everything"
+    with pytest.raises(ValueError, match="content"):
+        client(server).run(agent="support-bot", content=unknown)
+    with pytest.raises(ValueError, match="content"):
+        async_client(server).run(agent="support-bot", content=unknown)
+
+
 def test_a_run_needs_an_agent(server: Server) -> None:
     with pytest.raises(ValueError, match="agent"):
         client(server).run(agent="")
@@ -375,6 +452,48 @@ def test_async_batches_and_ends_once(server: Server, fake: FakeRiskbound) -> Non
     calls = step_calls(fake)
     assert [len(c["steps"]) for c in calls][:3] == [100, 100, 30]
     assert [s["name"] for s in steps_sent(fake)] == [f"s{i}" for i in range(230)]
+    assert [c["end"] for c in calls if "end" in c] == [{"status": "ok"}]
+    assert "end" in calls[-1]
+
+
+def test_async_sends_the_text_only_when_the_run_asks(server: Server, fake: FakeRiskbound) -> None:
+    long = "\U0001f44d" * 20_000
+
+    async def main() -> None:
+        rb = async_client(server)
+        async with (
+            rb.run(agent="support-bot", content="screen") as run,
+            run.step("retrieval", "doc") as s,
+        ):
+            s.io(document=long)
+        async with rb.run(agent="support-bot") as quiet, quiet.step("model", "draft") as s:
+            s.io(output="your refund is on its way")
+
+    asyncio.run(main())
+    asked, plain = step_calls(fake)
+    assert asked["content"] == "screen"
+    [sent] = asked["steps"][0]["io"]
+    assert sent["chars"] == 20_000
+    assert sent["sha256"] == hashlib.sha256(long.encode("utf-8")).hexdigest()
+    assert sent["text"] == "\U0001f44d" * 16_000
+    assert "content" not in plain
+    assert "text" not in plain["steps"][0]["io"][0]
+
+
+def test_async_keeps_each_request_to_a_bounded_amount_of_text(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    async def main() -> None:
+        async with async_client(server).run(agent="support-bot", content="store") as run:
+            for i in range(40):
+                with run.step("retrieval", f"doc{i}") as s:
+                    s.io(document="x" * 16_000)
+
+    asyncio.run(main())
+    calls = step_calls(fake)
+    assert [len(c["steps"]) for c in calls] == [12, 12, 12, 4]
+    assert max(text_in(c) for c in calls) <= 200_000
+    assert [s["name"] for s in steps_sent(fake)] == [f"doc{i}" for i in range(40)]
     assert [c["end"] for c in calls if "end" in c] == [{"status": "ok"}]
     assert "end" in calls[-1]
 

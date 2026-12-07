@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { createTenant } from '../src/db/create-tenant';
 import { rowsOf } from '../src/db/rows';
@@ -104,7 +104,19 @@ async function twoTenants() {
       insert into user_sessions (tenant_id, token_hash, issuer, subject, expires_at)
       values (${tenantId}, ${`hash-${tenantId}`}, 'https://idp.test', 'person',
         '2030-01-01T00:00:00Z')`);
-    // runs and run_steps, through the real path (ADR 0029).
+    // runs, run_steps, trace_settings and run_step_content, through the
+    // real path (ADR 0029).
+    const tracing = new TracesService(
+      t.appDb,
+      t.eventLog,
+      new InMemoryRateLimiter(t.clock),
+      t.clock,
+    );
+    await tracing.setSettings(
+      tenantId,
+      { contentMode: 'store', contentRetentionDays: 7 },
+      'test',
+    );
     await new TracesService(
       t.appDb,
       t.eventLog,
@@ -123,8 +135,17 @@ async function twoTenants() {
             status: 'ok',
             startedAt: t.clock(),
             endedAt: t.clock(),
+            io: [
+              {
+                name: 'input',
+                chars: 5,
+                sha256: createHash('sha256').update('hello').digest('hex'),
+                text: 'hello',
+              },
+            ],
           },
         ],
+        content: 'store',
       },
       { tenantId, keyId: randomUUID(), role: 'agent', agents: [] },
     );

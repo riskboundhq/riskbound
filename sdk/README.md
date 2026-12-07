@@ -96,8 +96,15 @@ await refund({ amount_minor: 4000, currency: "USD" }, doRefund);
 await run.end();
 ```
 
-- **Text never leaves your process.** `s.io` hashes each text here and
-  sends only its name, length and SHA-256.
+- **By default, text never leaves your process.** `s.io` hashes each text
+  here and sends only its name, length and SHA-256.
+- **`content` changes that, per run.** `run({ agent, content: "screen" })`
+  also sends each text to Riskbound, which reads it for secrets, personal
+  data and injected wording, records what it found, and drops it.
+  `content: "store"` also keeps the text for a reviewer, but only if your
+  organisation has turned storing on. A text with a secret in it is never
+  kept, and kept text is deleted after the number of days your
+  organisation chose.
 - **A trace never changes what a guard does.** `run.guard` decides exactly
   as `guard` does. Steps are sent in the background. If they cannot be
   sent, `onError` is called and nothing else changes.

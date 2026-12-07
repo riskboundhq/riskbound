@@ -13,5 +13,8 @@ export default defineConfig({
     clearMocks: true,
     restoreMocks: true,
     testTimeout: 20000,
+    // A beforeAll that starts the whole API runs every migration first.
+    // With all files running at once that can pass the default of 10 s.
+    hookTimeout: 30000,
   },
 });

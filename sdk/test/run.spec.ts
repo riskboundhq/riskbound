@@ -185,6 +185,76 @@ describe('a run', () => {
   });
 });
 
+describe('sending text', () => {
+  it('sends the text only when the run asks, and says what to do with it', async () => {
+    const b = backend();
+    const run = client(b.fetchImpl).run({ agent: 'support-bot', content: 'store' });
+    await run.step('model', 'draft', (s) =>
+      s.io({ output: 'your refund is on its way' }),
+    );
+    await run.end();
+    const call = b.sent.find((s) => s.path === '/v1/runs/steps')!;
+    expect(call.body.content).toBe('store');
+    expect(call.body.steps[0].io[0]).toMatchObject({
+      name: 'output',
+      chars: 25,
+      text: 'your refund is on its way',
+    });
+
+    const plain = backend();
+    const quiet = client(plain.fetchImpl).run({ agent: 'support-bot' });
+    await quiet.step('model', 'draft', (s) =>
+      s.io({ output: 'your refund is on its way' }),
+    );
+    await quiet.end();
+    expect(plain.sent[0]!.body).not.toHaveProperty('content');
+    expect(plain.stepsSent()[0].io[0]).not.toHaveProperty('text');
+  });
+
+  it('cuts a long text short, with the length and hash of the whole', async () => {
+    const b = backend();
+    const run = client(b.fetchImpl).run({ agent: 'support-bot', content: 'screen' });
+    const long = '👍'.repeat(20_000);
+    await run.step('retrieval', 'doc', (s) => s.io({ document: long }));
+    await run.end();
+    const sent = b.stepsSent()[0].io[0];
+    expect(sent.chars).toBe(20_000);
+    expect(sent.sha256).toBe(createHash('sha256').update(long).digest('hex'));
+    expect([...sent.text]).toHaveLength(16_000);
+    expect(sent.text.endsWith('👍')).toBe(true);
+  });
+
+  it('keeps each request to a bounded amount of text', async () => {
+    const b = backend();
+    const run = client(b.fetchImpl).run({ agent: 'support-bot', content: 'store' });
+    for (let i = 0; i < 40; i++) {
+      await run.step('retrieval', `doc${i}`, (s) =>
+        s.io({ document: 'x'.repeat(16_000) }),
+      );
+    }
+    await run.end();
+    const calls = b.sent.filter((s) => s.path === '/v1/runs/steps');
+    expect(calls.length).toBeGreaterThan(1);
+    for (const c of calls) {
+      const text = c.body.steps.reduce(
+        (n: number, s: { io: { text: string }[] }) => n + s.io[0]!.text.length,
+        0,
+      );
+      expect(text).toBeLessThanOrEqual(200_000);
+    }
+    expect(b.stepsSent().map((s) => s.name)).toEqual(
+      Array.from({ length: 40 }, (_, i) => `doc${i}`),
+    );
+    expect(calls.filter((c) => c.body.end)).toHaveLength(1);
+  });
+
+  it('refuses a content mode it does not know', () => {
+    expect(() =>
+      client(backend().fetchImpl).run({ agent: 'a', content: 'everything' as never }),
+    ).toThrow(/content/);
+  });
+});
+
 describe('when traces cannot be sent', () => {
   it('reports it through onError and changes nothing else', async () => {
     const b = backend({ failSteps: true });

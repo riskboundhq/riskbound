@@ -1,3 +1,5 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { JSON_BODY_LIMIT } from '../src/common/body-limit';
 import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -109,7 +111,8 @@ export function useApi(options: {
       .compile();
 
     // rawBody as in main.ts, for the Slack signature check.
-    h.app = moduleRef.createNestApplication({ rawBody: true });
+    h.app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
+    (h.app as NestExpressApplication).useBodyParser('json', { limit: JSON_BODY_LIMIT });
     h.app.useGlobalFilters(new DomainErrorFilter());
     await h.app.listen(0);
     h.baseUrl = `http://127.0.0.1:${(h.app.getHttpServer().address() as AddressInfo).port}`;

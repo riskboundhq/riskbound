@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { cn } from "cn";
 import { OutcomeBadge, RunStatusBadge, StatusBadge } from "@/components/badges";
 import { Findings } from "@/components/findings";
 import { Empty, Loading, PageHeader, SectionTitle } from "@/components/page-header";
 import { ApiError, api } from "@/lib/api";
-import { dateTime, duration, money } from "@/lib/format";
-import type { Run, RunDecision, RunStep, RunVerify, StepKind } from "@/lib/types";
+import { dateTime, day, duration, money } from "@/lib/format";
+import type { Run, RunDecision, RunStep, RunText, RunVerify, StepKind } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Run" };
 
@@ -61,7 +61,11 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
   }
   const { run, steps, decisions } = detail;
   // There is nothing to check when the steps never arrived.
-  const verify = run ? await api.verifyRun(id).catch(() => null) : null;
+  // The seal check and the kept text are asked for together. Either can fail
+  // and the run is still shown.
+  const [verify, kept] = run
+    ? await Promise.all([api.verifyRun(id).catch(() => null), keptText(id)])
+    : [null, null];
 
   const back = (
     <Link href="/runs" className="text-sm text-muted-foreground hover:text-foreground">
@@ -91,6 +95,7 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
   const span = spanOf(run, steps);
   const stepIds = new Set(steps.map((s) => s.id));
   const loose = decisions.filter((d) => d.stepId === null || !stepIds.has(d.stepId));
+  const textFailed = kept === null && steps.some((s) => (s.io ?? []).some((t) => t.stored));
 
   return (
     <>
@@ -133,8 +138,14 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
         </SectionTitle>
         <p className="mb-3 text-sm text-muted-foreground">
           In the order they ran. For each text a step read or wrote, Riskbound holds its name, its
-          length and its SHA-256 hash, not the text itself.
+          length and its SHA-256 hash. It holds the text itself only where this organisation has
+          turned storing on.
         </p>
+        {textFailed && (
+          <p role="alert" className="mb-3 text-sm text-destructive">
+            The text kept for this run could not be loaded just now. Reload the page to try again.
+          </p>
+        )}
         {rows.length === 0 ? (
           <Empty>No steps reported for this run yet.</Empty>
         ) : (
@@ -146,6 +157,7 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
                 depth={depth}
                 span={span}
                 decisions={decisions.filter((d) => d.stepId === step.id)}
+                kept={kept}
               />
             ))}
           </ol>
@@ -166,6 +178,21 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
     </>
   );
 }
+
+// The text still kept for the run, by step and name. Null when it could not
+// be read.
+async function keptText(id: string): Promise<Map<string, RunText> | null> {
+  try {
+    const texts = await api.runContent(id);
+    return new Map(texts.map((t) => [textKey(t.stepId, t.name), t]));
+  } catch (err) {
+    // A redirect to sign in must still go through.
+    unstable_rethrow(err);
+    return null;
+  }
+}
+
+const textKey = (stepId: string, name: string) => `${stepId}\n${name}`;
 
 const ms = (from: string, to: string) => new Date(to).getTime() - new Date(from).getTime();
 
@@ -296,11 +323,13 @@ function StepRow({
   depth,
   span,
   decisions,
+  kept,
 }: {
   step: RunStep;
   depth: number;
   span: { start: number; length: number };
   decisions: RunDecision[];
+  kept: Map<string, RunText> | null;
 }) {
   const took = ms(step.startedAt, step.endedAt);
   const offset = new Date(step.startedAt).getTime() - span.start;
@@ -347,17 +376,26 @@ function StepRow({
         {(step.io ?? []).length > 0 && (
           <ul aria-label="Texts" className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
             {step.io.map((t) => (
-              <li
-                key={`${t.name}:${t.sha256}`}
-                title={`SHA-256 ${t.sha256}. The text is not held.`}
-              >
-                <span className="font-mono text-foreground/90">{t.name}</span>,{" "}
-                {t.chars.toLocaleString("en-US")} character{t.chars === 1 ? "" : "s"},{" "}
-                <span className="font-mono">sha256 {t.sha256.slice(0, 8)}…</span>
+              <li key={`${t.name}:${t.sha256}`}>
+                <p
+                  title={`SHA-256 ${t.sha256}. ${t.stored ? "The text is kept for a time." : "The text is not held."}`}
+                >
+                  <span className="font-mono text-foreground/90">{t.name}</span>,{" "}
+                  {t.chars.toLocaleString("en-US")} character{t.chars === 1 ? "" : "s"},{" "}
+                  <span className="font-mono">sha256 {t.sha256.slice(0, 8)}…</span>
+                </p>
+                {t.stored && <KeptText text={kept?.get(textKey(step.id, t.name))} failed={!kept} />}
               </li>
             ))}
           </ul>
         )}
+
+        <Findings
+          items={step.findings}
+          className="mt-1.5"
+          label="Found in this step"
+          note="This shows the kind and the place, not the words that matched."
+        />
 
         <p className="mt-1.5 text-xs text-muted-foreground/70">
           {step.source === "gateway" ? "Recorded by the gateway" : "Reported by the agent"}
@@ -381,6 +419,31 @@ function StepRow({
         </p>
       </div>
     </li>
+  );
+}
+
+// The text of one thing a step read or wrote, where it is kept. Shown as
+// plain text: React escapes it, so nothing in it can run.
+function KeptText({ text, failed }: { text: RunText | undefined; failed: boolean }) {
+  if (!text) {
+    return (
+      <p className="mt-0.5 mb-1.5 text-muted-foreground/70">
+        {failed ? "The text could not be loaded." : "The text is no longer kept."}
+      </p>
+    );
+  }
+  return (
+    <div className="mt-1 mb-2">
+      <pre
+        tabIndex={0}
+        className="max-h-64 overflow-auto rounded-md border border-border bg-card px-3 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-foreground/90"
+      >
+        {text.text}
+      </pre>
+      <p className="mt-1 text-muted-foreground/70">
+        Kept until {day(text.expiresAt)}.{text.truncated && " Cut to the first 16,000 characters."}
+      </p>
+    </div>
   );
 }
 

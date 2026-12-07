@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { OutcomeCountsText, RunStatusBadge, StatusText } from "@/components/badges";
-import { Empty, Loading, PageHeader } from "@/components/page-header";
+import { Empty, Loading, PageHeader, SectionTitle } from "@/components/page-header";
+import { TraceSettingsControl } from "@/components/trace-settings";
 import {
   Table,
   TableBody,
@@ -13,7 +15,7 @@ import {
 } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { dateTime, duration } from "@/lib/format";
-import type { RunRow } from "@/lib/types";
+import type { RunRow, TraceSettings } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Runs" };
 
@@ -29,8 +31,32 @@ export default function RunsPage({ searchParams }: PageProps<"/runs">) {
       <Suspense fallback={<Loading rows={8} />}>
         <List searchParams={searchParams} />
       </Suspense>
+      <section className="pt-2">
+        <SectionTitle>Text in traces</SectionTitle>
+        <Suspense fallback={<Loading rows={1} />}>
+          <Storing />
+        </Suspense>
+      </section>
     </div>
   );
+}
+
+// Whether the text of traces is kept, with the control to change it. The
+// list above still shows when this cannot be read.
+async function Storing() {
+  let settings: TraceSettings;
+  try {
+    settings = await api.traceSettings();
+  } catch (err) {
+    // A redirect to sign in must still go through.
+    unstable_rethrow(err);
+    return (
+      <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+        This setting could not be loaded just now. Reload the page to try again.
+      </p>
+    );
+  }
+  return <TraceSettingsControl settings={settings} />;
 }
 
 async function List({ searchParams }: { searchParams: PageProps<"/runs">["searchParams"] }) {

@@ -90,8 +90,8 @@ recorded as an error, and the exception is raised again unchanged.
 With `AsyncRiskbound`, write `async with rb.run(...) as run:`,
 `async with run.step(...) as s:` and `await run.end()`.
 
-- **Text never leaves your process.** `s.io` hashes each text here and
-  sends only its name, length and SHA-256.
+- **Text never leaves your process, unless you ask.** `s.io` hashes each
+  text here and sends only its name, length and SHA-256.
 - **A trace never changes what a guard does.** `run.guard` decides exactly
   as `guard` does, and each call is recorded as a tool step. Steps are sent
   in the background: on a daemon thread for `Riskbound`, as a task for
@@ -101,6 +101,20 @@ With `AsyncRiskbound`, write `async with rb.run(...) as run:`,
   steps are sent, and so does leaving the block. `run.flush()` sends what
   is waiting without closing the run.
 - `name` is stored as written. Do not put customer data in it.
+
+To send the texts as well, start the run with `content`:
+`rb.run(agent="support-bot", content="screen")`.
+
+- `"none"`, the default: texts are hashed here and never sent.
+- `"screen"`: each text is sent, read for secrets, personal data and
+  injected wording, and dropped.
+- `"store"`: each text is also kept for a reviewer to read, but only if
+  your organisation has turned storing on. Otherwise it is screened and
+  dropped.
+
+A text with a secret in it is never kept, and stored text expires. A text
+longer than 16,000 characters is cut short when sent. Its length and hash
+are always those of the whole text.
 
 See `../docs/adr/0029-traces.md`.
 
