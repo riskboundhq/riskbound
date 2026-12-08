@@ -112,6 +112,8 @@ jobs:
           CLOUD_FREE_ACTIONS: ${{ vars.CLOUD_FREE_ACTIONS }}
           # Optional. Where usage alerts are sent (docs/adr/0025).
           USAGE_ALERT_WEBHOOK_URL: ${{ vars.USAGE_ALERT_WEBHOOK_URL }}
+          ALERT_WEBHOOK_URL: ${{ vars.ALERT_WEBHOOK_URL }}
+          ALERT_WEBHOOK_SECRET: ${{ secrets.ALERT_WEBHOOK_SECRET }}
           # Optional. The operator's key, for the waitlist and invites (docs/adr/0023).
           RISKBOUND_OPERATOR_KEY: ${{ secrets.RISKBOUND_OPERATOR_KEY }}
         run: |
@@ -164,6 +166,8 @@ jobs:
             echo "WAITLIST=$WAITLIST"
             echo "CLOUD_FREE_ACTIONS=$CLOUD_FREE_ACTIONS"
             echo "USAGE_ALERT_WEBHOOK_URL=$USAGE_ALERT_WEBHOOK_URL"
+            echo "ALERT_WEBHOOK_URL=$ALERT_WEBHOOK_URL"
+            echo "ALERT_WEBHOOK_SECRET=$ALERT_WEBHOOK_SECRET"
             echo "RISKBOUND_OPERATOR_KEY=$RISKBOUND_OPERATOR_KEY"
             echo "SSO_CLIENT_SECRETS='$SSO_CLIENT_SECRETS'"
             echo "SSO_REDIRECT_URIS=$SSO_REDIRECT_URIS"

@@ -12,6 +12,7 @@ import { runWithTenant } from '../src/db/tenant-scope';
 import type { Db } from '../src/db/types';
 import type { INestApplication } from '@nestjs/common';
 import { AGENTS, type AgentsService } from '../src/modules/agents/agents.service';
+import { ALERTS, type AlertsService } from '../src/modules/alerts/alerts.service';
 import { API_KEYS, type ApiKeysService } from '../src/modules/auth/api-keys.service';
 import { slackSignature } from '../src/modules/slack/slack-signature';
 import { httpCall, REFUND, sdkFor, SLACK_SECRET, useApi } from './api-harness';
@@ -1147,5 +1148,107 @@ describe('traces over HTTP', () => {
     });
     expect(res.status).toBe(413);
     expect(res.body).toMatchObject({ code: 'request_too_large' });
+  });
+});
+
+describe('alerts over HTTP', () => {
+  it('lists, tunes and resolves alerts with an admin key, and nothing with an agent key', async () => {
+    for (const [method, path] of [
+      ['GET', '/v1/alerts'],
+      ['GET', '/v1/alerts/rules'],
+    ] as const) {
+      expect((await http(method, path, { key: agentKey })).status).toBe(403);
+      expect((await http(method, path)).status).toBe(401);
+    }
+
+    const rules = await http('GET', '/v1/alerts/rules', { key: adminKey });
+    expect(rules.status).toBe(200);
+    expect(rules.body.rules).toMatchObject({
+      blocked_repeatedly: { enabled: true, threshold: 5, window_minutes: 10 },
+      secret_found: { enabled: true },
+      unusual_action: { enabled: true, threshold: 80 },
+    });
+    expect(rules.body.rules.secret_found).toEqual({ enabled: true });
+
+    // Tighter, so two blocks are enough.
+    const tuned = await http('PUT', '/v1/alerts/rules', {
+      key: adminKey,
+      body: {
+        rules: { blocked_repeatedly: { enabled: true, threshold: 2, window_minutes: 5 } },
+        actor: 'dana',
+      },
+    });
+    expect(tuned.status).toBe(200);
+    expect(tuned.body.rules.blocked_repeatedly).toEqual({
+      enabled: true,
+      threshold: 2,
+      window_minutes: 5,
+    });
+
+    // Out of range, an unknown kind and an unknown field are all refused.
+    for (const bad of [
+      { blocked_repeatedly: { enabled: true, threshold: 1 } },
+      { made_up: { enabled: true } },
+      { secret_found: { enabled: true, colour: 'red' } },
+      { secret_found: { enabled: 'yes' } },
+    ]) {
+      const res = await http('PUT', '/v1/alerts/rules', {
+        key: adminKey,
+        body: { rules: bad, actor: 'dana' },
+      });
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
+
+    const riskbound = sdk();
+    const refund = riskbound.guard('refund', { agent: 'support-bot' });
+    for (let i = 0; i < 2; i++) {
+      await expect(refund(REFUND(90_000), () => 'no')).rejects.toBeInstanceOf(
+        RiskboundBlockedError,
+      );
+    }
+    await app.get<AlertsService>(ALERTS).settled();
+
+    const listed = await http('GET', '/v1/alerts?status=open', { key: adminKey });
+    expect(listed.status).toBe(200);
+    const mine = listed.body.alerts.filter(
+      (a: { kind: string }) => a.kind === 'blocked_repeatedly',
+    );
+    expect(mine).toMatchObject([
+      { agent: 'support-bot', status: 'open', detail: { threshold: 2 } },
+    ]);
+    expect(listed.body.open).toBeGreaterThanOrEqual(1);
+    // Counts and codes only: the amount and the order are not in an alert.
+    expect(JSON.stringify(mine)).not.toContain('90000');
+    expect(JSON.stringify(mine)).not.toContain('ord_1');
+
+    const id: string = mine[0].id;
+    expect(
+      (
+        await http('POST', `/v1/alerts/${id}/resolve`, {
+          key: agentKey,
+          body: { actor: 'x' },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await http('POST', '/v1/alerts/not-an-id/resolve', {
+          key: adminKey,
+          body: { actor: 'x' },
+        })
+      ).status,
+    ).toBe(400);
+    const resolved = await http('POST', `/v1/alerts/${id}/resolve`, {
+      key: adminKey,
+      body: { actor: 'dana' },
+    });
+    expect(resolved.status).toBe(200);
+    expect(resolved.body).toMatchObject({ id, status: 'resolved', resolvedBy: 'dana' });
+
+    // Back to the defaults for the tests that follow.
+    await http('PUT', '/v1/alerts/rules', {
+      key: adminKey,
+      body: { rules: {}, actor: 'dana' },
+    });
   });
 });

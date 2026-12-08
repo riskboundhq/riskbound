@@ -4,35 +4,38 @@ import { NextResponse } from "next/server";
 import { serverEnv } from "./env";
 import { readSession } from "./session";
 import type {
-  Usage,
   Agent,
   AgentInventory,
+  Alert,
+  AlertList,
+  AlertRules,
   BehaviourOverview,
+  ChainCheck,
+  CreatedKey,
+  DecisionRow,
+  Edition,
   FailureReport,
   FrameworkList,
   KeyView,
-  SetupState,
-  StandardsReport,
+  Outcome,
+  PendingApproval,
+  PolicyDetail,
+  PolicyVersion,
   RiskScore,
   RunDetail,
   RunRow,
   RunText,
   RunVerify,
   SavedScore,
-  ChainCheck,
-  CreatedKey,
-  DecisionRow,
-  Edition,
-  Outcome,
-  PendingApproval,
-  PolicyDetail,
-  PolicyVersion,
+  SetupState,
   SigningKeys,
   SimulateResult,
+  StandardsReport,
   Tenant,
   TraceContentMode,
   TraceSettings,
   TraceSettingsSaved,
+  Usage,
   VerifyReport,
 } from "./types";
 
@@ -255,6 +258,27 @@ export const api = {
     callApi<TraceSettingsSaved>("/v1/runs/settings", {
       method: "PUT",
       body: { content_mode: mode, content_retention_days: days, actor },
+    }),
+  // Open alerts first in time order, then the recently resolved.
+  alerts: async () => {
+    const [open, resolved] = await Promise.all([
+      callApi<AlertList>("/v1/alerts?status=open&limit=100"),
+      callApi<AlertList>("/v1/alerts?status=resolved&limit=20"),
+    ]);
+    return { open: open.alerts, openCount: open.open, resolved: resolved.alerts };
+  },
+  alertRules: async () => (await callApi<{ rules: AlertRules }>("/v1/alerts/rules")).rules,
+  setAlertRules: async (rules: Partial<AlertRules>, actor: string) =>
+    (
+      await callApi<{ rules: AlertRules }>("/v1/alerts/rules", {
+        method: "PUT",
+        body: { rules, actor },
+      })
+    ).rules,
+  resolveAlert: (id: string, actor: string) =>
+    callApi<Alert>(`/v1/alerts/${encodeURIComponent(id)}/resolve`, {
+      method: "POST",
+      body: { actor },
     }),
   agents: () => callApi<Agent[]>("/v1/agents"),
   policies: () => callApi<PolicyVersion[]>("/v1/policies"),

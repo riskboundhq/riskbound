@@ -35,6 +35,9 @@ which one, and name the file and line.
   (ADR 0012), or a gateway key acting for an agent it is not bound to.
 - **The kill switch or a limit read after the policy,** or skipped on one
   path. They come first.
+- **An alert that can change, slow or fail a decision.** Alerts are raised
+  after the answer, outside the decision's transaction, and are never
+  awaited by it (ADR 0030). The same goes for traces and result reports.
 - **A caller overwriting what Riskbound adds to the policy context:**
   `tool`, `agent`, `spent_today_minor`, `behaviour`, `screening`.
 
@@ -77,6 +80,8 @@ which one, and name the file and line.
 - **A key, token or password in a log line, an error message, an event, a
   trace or an API answer.** Keys are shown once, when made, and stored as
   hashes.
+- **Params or text in an alert.** An alert holds counts, codes and ids. It
+  goes to a channel or an inbox.
 - **Screened text being stored.** Screening records what it found, where
   and how many times. Never the text (ADR 0027).
 - **Trace text kept without both switches on:** the organisation's setting

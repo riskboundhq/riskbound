@@ -1,6 +1,7 @@
 import { Controller, Get, HttpCode, Inject, Post, Res, UseGuards } from '@nestjs/common';
 import { ConflictError } from '../../common/errors';
 import { EDITION, EnterpriseFeatureError, type EditionInfo } from '../../edition/edition';
+import { ALERTS, AlertsService } from '../alerts/alerts.service';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
 import type { Principal } from '../auth/api-keys.service';
 import { EVIDENCE, EvidenceService } from './evidence.service';
@@ -19,13 +20,21 @@ export class EvidenceController {
     @Inject(EVIDENCE) private readonly evidence: EvidenceService,
     @Inject(EVIDENCE_SEALING) private readonly sealing: EvidenceSealing | null,
     @Inject(EDITION) private readonly edition: EditionInfo,
+    @Inject(ALERTS) private readonly alerts: AlertsService,
   ) {}
 
   // Recomputes the chain, checks every signature and its key's period, and
   // compares the log with its seals.
   @Get('verify')
-  verify(@CurrentPrincipal() principal: Principal) {
-    return this.evidence.verify(principal.tenantId);
+  async verify(@CurrentPrincipal() principal: Principal) {
+    const report = await this.evidence.verify(principal.tenantId);
+    if (!report.ok) {
+      this.alerts.evidenceCheckFailed(principal.tenantId, {
+        broken_at_seq: report.brokenAtSeq ?? null,
+        problem: report.problem ?? null,
+      });
+    }
+    return report;
   }
 
   // The keys that signed the tenant's events, with their periods and the

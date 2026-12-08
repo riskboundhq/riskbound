@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
+import type { AlertsService } from '../alerts/alerts.service';
 import type { Clock } from '../../common/clock';
 import { NotFoundError } from '../../common/errors';
 import {
@@ -90,6 +91,8 @@ export class WatchService {
     private readonly policies: PolicyStore,
     private readonly grouper: FailureGrouper,
     private readonly clock: Clock,
+    // Told when a score is saved (docs/adr/0030).
+    private readonly alerts?: AlertsService,
   ) {}
 
   // Every registered agent, and every agent name a decision used, with its
@@ -168,6 +171,7 @@ export class WatchService {
         })),
       )
       .returning({ id: riskScores.id, agentKey: riskScores.agentKey });
+    for (const s of scores) this.alerts?.riskScored(tenantId, s.agent, s.overall);
     return rows.map((r, i) => {
       const score = scores[i]!;
       return {

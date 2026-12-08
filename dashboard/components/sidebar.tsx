@@ -4,6 +4,7 @@ import { cn } from "cn";
 import {
   Activity,
   BadgeCheck,
+  Bell,
   Bot,
   FileCheck2,
   Fingerprint,
@@ -39,6 +40,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
     links: [
       { href: "/", label: "Overview", icon: LayoutDashboard },
       { href: "/approvals", label: "Approvals", icon: Inbox },
+      { href: "/alerts", label: "Alerts", icon: Bell },
       { href: "/decisions", label: "Decisions", icon: ListChecks },
       { href: "/runs", label: "Runs", icon: ListTree },
     ],

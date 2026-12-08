@@ -140,6 +140,8 @@ Per environment (different values in each; the script sets the first four):
 | `REDIS_PASSWORD` | secret | `openssl rand -hex 32` |
 | `EVIDENCE_SIGNING_KEY` | secret | From `npx ts-node scripts/evidence-keygen.ts`, run on your own machine. Keep the public key it prints |
 | `SLACK_WEBHOOK_URL` | secret | Optional |
+| `ALERT_WEBHOOK_URL` | variable | Optional. Where a raised alert is posted as JSON (ADR 0030). The receiver turns it into an email, a page or a ticket |
+| `ALERT_WEBHOOK_SECRET` | secret | Optional. Sent as a bearer token with each alert, so the receiver can tell it is from this server. At least 16 characters |
 | `SLACK_BOT_TOKEN` | secret | Optional. Slack buttons; set with `SLACK_SIGNING_SECRET` (ADR 0011) |
 | `SLACK_SIGNING_SECRET` | secret | Optional. From the Slack app's Basic Information page |
 | `SSO_CLIENT_SECRETS` | secret | Optional. SSO client secrets for the dashboard, one line of JSON, name to secret, no single quotes. A tenant's SSO settings name the secret (ADR 0016) |

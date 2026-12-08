@@ -5,7 +5,16 @@ import { redirect } from "next/navigation";
 import { ApiError, api, callWithKey } from "@/lib/api";
 import { clearSession, readSession, writeSession } from "@/lib/session";
 import { STARTER_POLICY } from "@/lib/policy-template";
-import type { Agent, KeyRole, SimulateResult, Tenant, TraceContentMode } from "@/lib/types";
+import {
+  ALERT_KINDS,
+  type Agent,
+  type AlertRule,
+  type AlertRules,
+  type KeyRole,
+  type SimulateResult,
+  type Tenant,
+  type TraceContentMode,
+} from "@/lib/types";
 
 // Every action re-checks the session itself. Actions can be called directly
 // with a POST, so the page that shows the button proves nothing.
@@ -139,6 +148,53 @@ export async function saveTraceSettings(
       deleted: saved.deleted ?? 0,
     },
   };
+}
+
+// Closes an alert. The same thing happening again opens a new one.
+export async function resolveAlert(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const id = String(form.get("id") ?? "");
+  try {
+    await api.resolveAlert(id, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export interface AlertRulesState {
+  error?: string;
+  saved?: boolean;
+}
+
+// Saves every alert rule at once, from the rules form. A checkbox that is
+// not ticked is not sent, so a kind with no "on" field is turned off. The
+// backend checks the numbers and refuses one out of range.
+export async function saveAlertRules(
+  _prev: AlertRulesState,
+  form: FormData,
+): Promise<AlertRulesState> {
+  const by = await actor();
+  const rules: Partial<AlertRules> = {};
+  for (const kind of ALERT_KINDS) {
+    const rule: AlertRule = { enabled: form.get(`${kind}.enabled`) === "on" };
+    for (const field of ["threshold", "window_minutes"] as const) {
+      const raw = form.get(`${kind}.${field}`);
+      if (raw === null || raw === "") continue;
+      const n = Number(raw);
+      if (!Number.isSafeInteger(n)) return { error: "Numbers must be whole numbers." };
+      rule[field] = n;
+    }
+    rules[kind] = rule;
+  }
+  try {
+    await api.setAlertRules(rules, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return { saved: true };
 }
 
 export interface SimulateState {

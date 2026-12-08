@@ -27,6 +27,17 @@ import {
   EditionController,
   EnterpriseOnlyController,
 } from './edition/edition.controller';
+import { AlertsController } from './modules/alerts/alerts.controller';
+import { ALERTS, AlertsService } from './modules/alerts/alerts.service';
+import {
+  ALERT_NOTIFIER,
+  AllAlertNotifiers,
+  LogAlertNotifier,
+  SlackAlertNotifier,
+  SlackWebhookAlertNotifier,
+  WebhookAlertNotifier,
+  type AlertNotifier,
+} from './modules/alerts/notifier';
 import { AgentsController } from './modules/agents/agents.controller';
 import { AGENTS, AgentsService } from './modules/agents/agents.service';
 import { ApprovalsController } from './modules/approvals/approvals.controller';
@@ -119,6 +130,7 @@ const CONTROLLERS = [
   DecisionsController,
   ApprovalsController,
   AgentsController,
+  AlertsController,
   PolicyController,
   EvidenceController,
   AuthController,
@@ -182,6 +194,32 @@ const PROVIDERS: Provider[] = [
         : new LogNotifier();
       return slackApi ? new SlackInteractiveNotifier(db, slackApi, plain) : plain;
     },
+  },
+  {
+    // Where a raised alert goes (docs/adr/0030): the organisation's Slack
+    // channel when Slack is set up, else the server's Slack webhook; the
+    // operator's alert webhook when set; and always the log.
+    provide: ALERT_NOTIFIER,
+    inject: [ENV, DB, SLACK_API],
+    useFactory: (env: Env, db: Db, slackApi: SlackApi | null): AlertNotifier => {
+      const notifiers: AlertNotifier[] = [new LogAlertNotifier()];
+      if (slackApi) notifiers.push(new SlackAlertNotifier(db, slackApi));
+      else if (env.SLACK_WEBHOOK_URL) {
+        notifiers.push(new SlackWebhookAlertNotifier(env.SLACK_WEBHOOK_URL));
+      }
+      if (env.ALERT_WEBHOOK_URL) {
+        notifiers.push(
+          new WebhookAlertNotifier(env.ALERT_WEBHOOK_URL, env.ALERT_WEBHOOK_SECRET),
+        );
+      }
+      return new AllAlertNotifiers(notifiers);
+    },
+  },
+  {
+    provide: ALERTS,
+    inject: [DB, CLOCK, EVENT_LOG, ALERT_NOTIFIER],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog, notifier: AlertNotifier) =>
+      new AlertsService(db, clock, eventLog, notifier),
   },
   {
     provide: SLACK,
@@ -306,9 +344,9 @@ const PROVIDERS: Provider[] = [
   },
   {
     provide: AGENTS,
-    inject: [DB, CLOCK, EVENT_LOG],
-    useFactory: (db: Db, clock: Clock, eventLog: EventLog) =>
-      new AgentsService(db, clock, eventLog),
+    inject: [DB, CLOCK, EVENT_LOG, ALERTS],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog, alerts: AlertsService) =>
+      new AgentsService(db, clock, eventLog, alerts),
   },
   {
     provide: APPROVALS,
@@ -333,6 +371,7 @@ const PROVIDERS: Provider[] = [
       ENV,
       EVENT_LOG,
       BEHAVIOUR,
+      ALERTS,
     ],
     useFactory: (
       db: Db,
@@ -343,6 +382,7 @@ const PROVIDERS: Provider[] = [
       env: Env,
       eventLog: EventLog,
       behaviour: BehaviourService,
+      alerts: AlertsService,
     ) =>
       new DecisionsService({
         db,
@@ -353,6 +393,7 @@ const PROVIDERS: Provider[] = [
         approvalTtlSeconds: env.APPROVAL_TTL_SECONDS,
         eventLog,
         behaviour,
+        alerts,
       }),
   },
   // The deterministic grouper. A model-based grouper would be another
@@ -360,9 +401,14 @@ const PROVIDERS: Provider[] = [
   { provide: FAILURE_GROUPER, useFactory: () => new DeterministicFailureGrouper() },
   {
     provide: WATCH,
-    inject: [DB, POLICY_STORE, FAILURE_GROUPER, CLOCK],
-    useFactory: (db: Db, policies: PolicyStore, grouper: FailureGrouper, clock: Clock) =>
-      new WatchService(db, policies, grouper, clock),
+    inject: [DB, POLICY_STORE, FAILURE_GROUPER, CLOCK, ALERTS],
+    useFactory: (
+      db: Db,
+      policies: PolicyStore,
+      grouper: FailureGrouper,
+      clock: Clock,
+      alerts: AlertsService,
+    ) => new WatchService(db, policies, grouper, clock, alerts),
   },
   {
     // Standards packs (Phase 5). Reads only, and signs packs with the

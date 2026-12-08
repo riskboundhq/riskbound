@@ -37,6 +37,19 @@ const schema = z
     // Where to send a usage alert when a tenant nears or reaches its
     // allowance (docs/adr/0025). Called with the operator key as a bearer
     // token. Unset means no alerts.
+    // Where an alert is posted as JSON when it is raised (docs/adr/0030),
+    // with ALERT_WEBHOOK_SECRET as a bearer token if set. Unset means alerts
+    // go to Slack when it is set up, and always show in the dashboard.
+    ALERT_WEBHOOK_URL: z
+      .string()
+      .url()
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    ALERT_WEBHOOK_SECRET: z
+      .string()
+      .min(16)
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
     USAGE_ALERT_WEBHOOK_URL: z
       .string()
       .url()
