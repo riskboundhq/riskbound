@@ -1,7 +1,7 @@
 name: Release
 
 # On a version tag (v0.1.0 and so on): builds the self-host images for amd64
-# and arm64 and pushes them to GHCR, builds the riskbound CLI and its
+# and arm64, each on a runner of its own kind, and pushes them to GHCR, builds the riskbound CLI and its
 # standalone binaries, and makes a GitHub Release with install.sh, the
 # binaries and SHA256SUMS. See cli/README.md and the README's self-hosting
 # section.
@@ -27,14 +27,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Each image is built once per processor, on a runner of that kind. Building
+  # arm64 under emulation on an amd64 runner crashed and hung in `npm ci`.
+  # Each build is pushed as <version>-<arch>; image-manifests joins the two.
   images:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: true
       matrix:
+        arch: [amd64, arm64]
+        name: [api, gateway, dashboard]
         include:
           # The API and dashboard images hold ee/ too, under its commercial
           # licence. It runs only with RISKBOUND_EE=1 (docs/adr/0018).
@@ -64,30 +70,56 @@ jobs:
       - name: Copy the Enterprise pages into the dashboard
         if: matrix.name == 'dashboard'
         run: node dashboard/scripts/ee-overlay.mjs
-      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push ${{ matrix.name }}
+      - name: Build and push ${{ matrix.name }} for ${{ matrix.arch }}
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/${{ matrix.arch }}
           push: true
-          tags: |
-            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
-            ${{ steps.meta.outputs.image }}:latest
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}-${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=${{ matrix.licenses }}
-          cache-from: type=gha,scope=release-${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=release-${{ matrix.name }}
+          cache-from: type=gha,scope=release-${{ matrix.name }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=release-${{ matrix.name }}-${{ matrix.arch }}
+
+  # Joins the two builds of each image under the version and latest, so one
+  # name serves both processors.
+  image-manifests:
+    needs: [images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        name: [api, gateway, dashboard]
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Join amd64 and arm64 for ${{ matrix.name }}
+        run: |
+          owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          image="ghcr.io/$owner/riskbound-${{ matrix.name }}"
+          version="${GITHUB_REF_NAME#v}"
+          docker buildx imagetools create \
+            -t "$image:$version" -t "$image:latest" \
+            "$image:$version-amd64" "$image:$version-arm64"
+          docker buildx imagetools inspect "$image:$version"
 
   cli:
     runs-on: ubuntu-latest
@@ -126,7 +158,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [images, cli]
+    needs: [image-manifests, cli]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -187,6 +219,12 @@ jobs:
       # npm attaches provenance only for public repositories.
       - name: Publish
         run: |
+          # A release that is run again skips a version that is already out.
+          name="$(node -p "require('./package.json').name")"
+          if npm view "$name@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "$name ${GITHUB_REF_NAME#v} is already on npm"
+            exit 0
+          fi
           if [ "${{ github.event.repository.private }}" = "true" ]; then
             npm publish --access public --provenance=false
           else
@@ -203,7 +241,7 @@ jobs:
   # so it is published only with a release that also pushed those images.
   cli-npm:
     if: vars.PUBLISH_CLI == 'true'
-    needs: [images]
+    needs: [image-manifests]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -226,6 +264,12 @@ jobs:
       # prepack builds dist/riskbound.mjs.
       - name: Publish
         run: |
+          # A release that is run again skips a version that is already out.
+          name="$(node -p "require('./package.json').name")"
+          if npm view "$name@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "$name ${GITHUB_REF_NAME#v} is already on npm"
+            exit 0
+          fi
           if [ "${{ github.event.repository.private }}" = "true" ]; then
             npm publish --access public --provenance=false
           else
@@ -259,3 +303,5 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: sdk-python/dist
+          # A release that is run again skips a version that is already out.
+          skip-existing: true
