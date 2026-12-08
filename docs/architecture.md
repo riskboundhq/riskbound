@@ -200,11 +200,12 @@ The two sides are chosen apart, so all four pairs work.
 - The gateway answers the agent when the tool returns and reports the result
   to Riskbound after, in the background.
 
-Measured on a laptop against a local Postgres and API (2026-12-01, 20 small
-refunds after warm-up, median): the check added 5.3 ms per call over stdio
-and 5.4 ms over HTTP. Before the result report moved to the background it
-added about 8 ms. What is left is the decision round trip. These are local
-numbers, not production numbers.
+Measured on a laptop against the production images (2026-12-09, 2,000
+calls after warm-up, one caller at a time): the check added a median of
+about 8 ms to a tool call over HTTP, and 10 to 12 ms at the 95th percentile.
+It grows when many agents of one organisation act at once. The method, the
+full results and what they do not show are in `benchmark.md`. These are not
+production numbers.
 
 ## Coding agents
 

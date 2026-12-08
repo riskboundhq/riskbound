@@ -10,6 +10,7 @@
   "scripts": {
     "e2e": "tsx src/run.ts",
     "test": "playwright test",
+    "bench": "tsx src/bench.ts",
     "stack:up": "tsx src/run.ts --up",
     "stack:down": "tsx src/run.ts --down",
     "typecheck": "tsc --noEmit"
