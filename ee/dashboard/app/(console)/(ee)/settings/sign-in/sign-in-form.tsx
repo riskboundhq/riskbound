@@ -387,7 +387,8 @@ function Fields({
             className="max-w-xs"
           />
         </Field>
-        <div className="grid gap-5 md:grid-cols-3">
+        {/* One group on each line, so a long name must not wrap into two. */}
+        <div className="grid gap-5">
           <Field id="sso-role-admin" label="Groups that give admin">
             <Textarea
               id="sso-role-admin"
@@ -397,6 +398,8 @@ function Fields({
               rows={2}
               spellCheck={false}
               placeholder="riskbound-admins"
+              wrap="off"
+              className="overflow-x-auto font-mono text-xs"
             />
           </Field>
           <Field id="sso-role-approver" label="Groups that give approver">
@@ -408,6 +411,8 @@ function Fields({
               rows={2}
               spellCheck={false}
               placeholder="riskbound-approvers"
+              wrap="off"
+              className="overflow-x-auto font-mono text-xs"
             />
           </Field>
           <Field id="sso-role-viewer" label="Groups that give viewer">
@@ -419,6 +424,8 @@ function Fields({
               rows={2}
               spellCheck={false}
               placeholder="riskbound-viewers"
+              wrap="off"
+              className="overflow-x-auto font-mono text-xs"
             />
           </Field>
         </div>
