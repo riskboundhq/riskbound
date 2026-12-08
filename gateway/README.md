@@ -292,17 +292,19 @@ result to Riskbound after that, in the background (the SDK's
 `reportResult: "background"`). A failed report is logged and never changes
 the agent's result.
 
-Measured on a laptop against a local Postgres and API (2026-12-01, 20 small
-refunds after warm-up, median):
+Measured on a laptop against the production images (2026-12-09, 2,000 calls
+after warm-up, HTTP mode, a tool that answers at once):
 
-| Path | Without the check | With the check | Added |
-|---|---|---|---|
-| stdio | 0.2 ms (direct to the tool) | 5.4 ms | 5.3 ms |
-| HTTP | 0.7 ms (read-only call) | 6.1 ms | 5.4 ms |
+| Callers at once | Without the check, median | With the check, median | Added, median | Added, 95th |
+|---|---|---|---|---|
+| 1 | 1.3 ms | 8.8 ms | 7.4 ms | 10.1 ms |
+| 4 | 1.4 ms | 14.8 ms | 13.4 ms | 17.1 ms |
+| 16 | 3.6 ms | 65.0 ms | 61.5 ms | 87.1 ms |
 
-Before the report moved to the background, the check added about 8 ms. The
-rest is the decision round trip. Measure again on your own setup; these are
-not production numbers.
+The added time is the decision round trip, and it grows when many agents of
+one organisation act at once. `../docs/benchmark.md` has the method and what
+these numbers do not show. They are not production numbers: measure on your
+own setup with `cd e2e && npm run bench`.
 
 ## Not built yet
 

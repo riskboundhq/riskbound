@@ -39,6 +39,9 @@ Options:
 | `npm run e2e -- --grep gateway` | Arguments after `--` go to `playwright test` |
 | `npm run stack:up`, then `npm test` | Start the stack once, run the tests as often as you like |
 
+`npm run bench` uses the same stack to time a check through the SDK and
+the gateway. See `../docs/benchmark.md`.
+
 A failed run prints the API's last logs, and the gateway's if a gateway
 test failed. Traces and screenshots of failed browser steps are in
 `test-results/`.
