@@ -1,2 +1,6 @@
 # GitHub adds a link to SECURITY.md to the issue chooser on its own.
 blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/riskboundhq/riskbound/discussions
+    about: How to use Riskbound, ideas, and anything that is not a bug.

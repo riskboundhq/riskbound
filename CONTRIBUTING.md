@@ -190,6 +190,14 @@ running: add in one release, remove in a later one.
 Plain, short sentences in code comments, docs and UI text. No em-dash
 characters.
 
+## Change notes
+
+If someone who runs Riskbound would notice your change, add a small file to
+`.changes/` that says what changed, in a sentence or two.
+`.changes/README.md` has the format. These notes become `CHANGELOG.md` and
+the text of the GitHub release, so nobody has to rebuild the story from
+commits later. Refactors, tests and CI changes need no note.
+
 ## Pull requests
 
 - Keep a pull request to one change. Small ones get reviewed faster.
@@ -197,3 +205,10 @@ characters.
 - Say what you tested and how.
 - Update the docs in the same pull request when behaviour changes.
 - A maintainer reviews and merges. We may ask for changes; that is normal.
+  `REVIEW.md` says what a reviewer looks for first, so you can check your
+  own change against it before you open the pull request.
+
+## Questions
+
+Ask in [Discussions](https://github.com/riskboundhq/riskbound/discussions).
+Issues are for bugs and agreed changes.

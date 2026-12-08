@@ -1,0 +1,86 @@
+# Changelog
+
+What each release of Riskbound changed, newest first. Sections from 0.8.2 on
+are built from the change notes in `.changes/` (see `.changes/README.md`).
+Earlier ones were written by hand.
+
+<!-- releases -->
+
+## 0.8.1 (2026-12-08)
+
+The standards packs now count traces as evidence, and an Enterprise admin can set up single sign-on in the dashboard.
+
+- Standards packs count traces. A new control reads how many runs were recorded and sealed, how many steps the gateway saw itself, and whether text is kept. The EU AI Act, ISO/IEC 42001 and AIUC-1 packs map it where they ask for logs of what a system did.
+- A pack shows what the records show. It is not a certification, and steps an agent reported itself are still the agent's own account.
+- Enterprise: a settings page for single sign-on. An admin sets up OpenID Connect or SAML and says which groups are viewers, approvers and admins. The page holds no secret, only the name of one kept on the server.
+- Requiring single sign-on is a separate switch that asks first. Saving settings that would leave nobody as an admin asks too.
+- Group names are entered one on each line, so a directory name with commas in it stays one group.
+- This is 0.8.1 because the 0.8.0 release did not finish: only the SDKs went out under that number, and they are the same code.
+
+## 0.7.0 (2026-12-08)
+
+Traces no longer need a change to agent code, opening kept text leaves a record, and Enterprise sign-in works with SAML.
+
+- The gateway records every tool call as a step of a trace: the tool, the timing, whether it failed, and a fingerprint of what went in and came out. The agent's code does not change. These are steps Riskbound saw happen, and are marked so, next to steps an agent reports itself.
+- Recording never affects a call. If the steps cannot be sent, tool calls go on as before, still checked.
+- Opening the text kept for a trace is written to the signed evidence log, with who opened it. The entry holds no text.
+- A run nobody ended is closed after a day and sealed. The steps of old runs are deleted after 90 days by default; each run's seal stays.
+- Enterprise: sign in with SAML 2.0 as well as OpenID Connect, with the same viewer, approver and admin roles. Sign-in must start at the dashboard, and a response nobody asked for is refused.
+
+## 0.6.0 (2026-12-07)
+
+A reviewer can read what an agent read and wrote, if your organisation turns that on. People who sign in with single sign-on now have roles.
+
+- Traces can keep text. It is off by default. Text is kept only when an admin has turned storing on and the agent's SDK asks for it. Either alone keeps nothing.
+- Every text that is sent is screened. A text with a secret in it is never kept. Kept text is deleted after 1 to 30 days, and turning storing off deletes it at once.
+- A middle setting, screen, reads a text for secrets, personal data and injected wording, records what it found on the step, and drops the text.
+- Each change to the setting is in the signed evidence log, with who made it. Reading kept text is not recorded yet.
+- Enterprise: people who sign in with single sign-on are viewers, approvers or admins, from the groups your identity provider sends. A person no group gives a role may not sign in. Admin keys work as before.
+- The API accepts requests up to 1 MB, and says so plainly when one is larger.
+
+## 0.5.0 (2026-12-07)
+
+Riskbound can now record the steps that led to an action, hand an auditor a document, and sit in front of a tool server at a URL.
+
+- Traces. A run records the steps an agent took, such as model calls, searches and tool calls, and ties them to the decisions made along the way. Ending a run seals it in the signed evidence log.
+- Traces hold no prompt or document text. For each text, Riskbound keeps its name, its length and a hash, made on your side. Steps reported by the SDK are the agent's own account and are labelled so.
+- A standards pack can be downloaded as a report to read, print or save as a PDF. It shows coverage, gaps and what the records show for each item, and carries the signed pack's digest.
+- The MCP gateway can front a tool server at a URL, over https, as well as one it starts itself. Credentials come from the gateway's environment, never from the config file.
+- Both SDKs gain a run() call. A trace never changes what a guard decides.
+
+## 0.4.0 (2026-12-07)
+
+Riskbound now reads what an action carries, not only what it does, and tells the policy.
+
+- Content screening reads the text of every action for secrets, personal data and wording that tries to take over a model. A caller can send extra text to be screened too, such as a model's reply before it goes out.
+- Screening never decides. It reports what it found to the policy, and a rule you write decides. Nothing changes until a policy has such a rule.
+- The signed record holds what was found, where and how many times, never the text.
+- Screening uses fixed patterns, so it finds known forms only. A plain password, a name or reworded injection passes.
+- The approvals page and the decision log show what screening found, so the person deciding can see why a rule sent an action to them.
+- Screening is a control in the standards evidence, mapped to items in the OWASP Top 10 for Agentic Applications and MITRE ATLAS. Coverage of those items stays partial.
+
+## 0.3.0 (2026-12-03)
+
+Riskbound learns what is normal for each agent, and anyone can now create an organisation on Riskbound Cloud.
+
+- A behaviour model learns each agent's normal from its own accepted actions and describes every new action against it: a tool it never uses, an amount far above its usual, an odd hour, a burst. It never decides; a policy rule does.
+- The model is statistics, not a trained network. Every number in it can be shown to a person and recomputed from the decision log.
+- Self-serve sign-up for Riskbound Cloud, with a free monthly allowance of checked actions and an email before the allowance runs out.
+- When the allowance is used up, Riskbound stops checking and says so, and the action does not run. An unchecked action never looks checked.
+- The dashboard shows this month's usage and sends security headers on every page.
+
+## 0.2.1 (2026-12-02)
+
+A small release on the day of the launch.
+
+- The docs no longer say the packages are yet to be published. No change to how anything works.
+
+## 0.2.0 (2026-12-02)
+
+Riskbound is open source under Apache 2.0, with the SDKs on npm and PyPI.
+
+- Control. A policy check before each sensitive agent action, with four outcomes: allow, ask a person, dry run or block. Approvals, rate limits, spending caps, and a kill switch per agent and for everything.
+- Evidence. An append-only, hash-chained log of every decision, signed, that an outside party can verify without us.
+- Watch. An inventory of agents, an explainable risk score for each, and failures grouped by cause.
+- Standards packs. Evidence mapped to NIST AI RMF, ISO/IEC 42001, the EU AI Act, the OWASP Top 10 for Agentic Applications, MITRE ATLAS and AIUC-1, as signed files.
+- SDKs for TypeScript and Python, an MCP gateway that checks tool calls with no change to agent code, a dashboard and a CLI.

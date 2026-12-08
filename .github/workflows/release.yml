@@ -178,10 +178,23 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/* \
-            --title "Riskbound $GITHUB_REF_NAME" \
-            --generate-notes \
-            --verify-tag
+          # The notes are this version's section of CHANGELOG.md, written
+          # from the change notes (.changes/README.md). GitHub's list of
+          # pull requests goes under it. A tag with no section still
+          # releases, with that list alone.
+          if node scripts/changes.mjs notes "${GITHUB_REF_NAME#v}" > notes.md; then
+            gh release create "$GITHUB_REF_NAME" out/* \
+              --title "Riskbound $GITHUB_REF_NAME" \
+              --notes-file notes.md \
+              --generate-notes \
+              --verify-tag
+          else
+            echo "::warning::CHANGELOG.md has no section for ${GITHUB_REF_NAME#v}. Run scripts/changes.mjs release before the tag."
+            gh release create "$GITHUB_REF_NAME" out/* \
+              --title "Riskbound $GITHUB_REF_NAME" \
+              --generate-notes \
+              --verify-tag
+          fi
 
   # The SDKs, on npm (@riskbound/sdk) and PyPI (riskbound), versioned from
   # the tag. Off until the repository variable PUBLISH_SDKS is "true", so a

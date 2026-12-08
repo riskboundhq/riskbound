@@ -58,6 +58,16 @@ first public release (ADR 0019). Use Riskbound, `riskbound` and
   calling work done, here and in `sdk/` if the SDK or the wire contract changed.
   A wire contract change also needs `sdk-python/` (see its CLAUDE.md).
 
+## Reviews and release notes
+
+`REVIEW.md` says what a review must not miss here. Read it before reviewing
+a change, and check your own change against it. A change a user would
+notice needs a note in `.changes/` (see `.changes/README.md`); they become
+`CHANGELOG.md` at release time, with `node scripts/changes.mjs release
+<version>` just before the tag. `rules/riskbound.md` is for other people's
+coding agents: keep it in step with `sdk/README.md`, `sdk-python/README.md`
+and `policies/README.md`.
+
 ## Writing style
 
 Plain, short sentences in comments and docs. No em-dash characters.
