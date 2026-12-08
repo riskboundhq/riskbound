@@ -6,6 +6,24 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.9.0 (2026-12-08)
+
+### Added
+
+- Alerts. Riskbound now tells a person when an agent is blocked again and again, an action carries a secret or injected wording, an action is far from the agent's normal, a risk score is high, the kill switch is on, or an evidence check fails. One alert is raised and stays open until someone resolves it. An alert never changes what an agent may do.
+- A raised alert shows on the new Alerts page in the dashboard, goes to Slack when Slack is set up, and is posted as JSON to `ALERT_WEBHOOK_URL` when you set one. Riskbound sends no email itself; the webhook's receiver can.
+- Rules for coding agents in `rules/`: one file to give Claude Code, Cursor or another assistant so it writes guards and Cedar policies for Riskbound correctly.
+- A benchmark of how long a check takes through the SDK and the gateway: `npm run bench` in `e2e/`, with the method and results in `docs/benchmark.md`. The published numbers are from a laptop, not a production server.
+- A changelog in the repository. `CHANGELOG.md` lists what each release changed, and the GitHub release carries the same text.
+
+### Fixed
+
+- On the single sign-on settings page, a long group name stays on one line. It used to wrap, which made one group look like two.
+
+### Security
+
+- The code is scanned with CodeQL, and the API, gateway and dashboard images are scanned for known vulnerabilities, on every change and once a week. The scans report; they do not yet block a merge.
+
 ## 0.8.1 (2026-12-08)
 
 The standards packs now count traces as evidence, and an Enterprise admin can set up single sign-on in the dashboard.
