@@ -48,6 +48,11 @@ those actions. An agent asks before it acts and gets one of four answers:
 Every answer is written to an append-only, hash-chained, signed log, so
 someone outside your team can check what happened.
 
+Riskbound also tells a person when something needs a look: an agent
+blocked again and again, a secret in an action, an action far from the
+agent's normal. An alert is raised once, goes to Slack or a webhook, and
+stays open until someone resolves it ([ADR 0030](docs/adr/0030-alerts.md)).
+
 ```mermaid
 flowchart LR
     A["AI agent"] -->|"asks before acting"| B{"Riskbound<br/>policy · approvals · limits"}
@@ -71,8 +76,8 @@ of them:
 
 ## The dashboard
 
-Approvals, the decision log, agents, risk scores, the kill switch and the
-evidence chain, in one place. The screenshots show demo data.
+Approvals, alerts, the decision log, agents, risk scores, the kill switch
+and the evidence chain, in one place. The screenshots show demo data.
 
 <p align="center">
   <img src="docs/assets/dashboard-overview.webp" alt="The dashboard overview: kill switch, approvals waiting, the last 24 hours and the evidence chain" width="100%">

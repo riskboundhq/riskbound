@@ -259,7 +259,8 @@ export type EventType =
   | 'sso.signed_in'
   | 'run.closed'
   | 'traces.settings_changed'
-  | 'run.content_read';
+  | 'run.content_read'
+  | 'alerts.settings_changed';
 // Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
 // signature. See docs/adr/0007.
 export type SignatureAlgorithm = 'ed25519' | 'ecdsa-p256-sha256';
@@ -478,6 +479,78 @@ export const gatewayKeyAgents = pgTable(
   (t) => [
     uniqueIndex('gateway_key_agents_key_agent_uq').on(t.apiKeyId, t.agentKey),
     index('gateway_key_agents_tenant_key_idx').on(t.tenantId, t.apiKeyId),
+  ],
+);
+
+// ---- Alerts. See docs/adr/0030.
+
+// What an alert is about. Each kind has one rule, which an organisation can
+// turn off or tune.
+export const ALERT_KINDS = [
+  'blocked_repeatedly',
+  'secret_found',
+  'injection_found',
+  'unusual_action',
+  'risk_score_high',
+  'kill_switch_on',
+  'evidence_check_failed',
+] as const;
+export type AlertKind = (typeof ALERT_KINDS)[number];
+export type AlertStatus = 'open' | 'resolved';
+
+// One rule as stored. A kind that takes no number ignores `threshold`, and
+// only blocked_repeatedly reads `windowMinutes`.
+export interface AlertRule {
+  enabled: boolean;
+  threshold?: number;
+  windowMinutes?: number;
+}
+
+// An organisation's own rules. No row means the defaults.
+export const alertSettings = pgTable('alert_settings', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  rules: jsonb('rules').$type<Partial<Record<AlertKind, AlertRule>>>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+});
+
+// Something a person should look at. A read model, not evidence: every
+// alert can be traced to decisions and events, which are. At most one open
+// alert for each kind and agent; a repeat adds to its count. agent_key is
+// the empty string for an alert about the whole organisation.
+export const alerts = pgTable(
+  'alerts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    kind: text('kind').$type<AlertKind>().notNull(),
+    agentKey: text('agent_key').notNull().default(''),
+    status: text('status').$type<AlertStatus>().notNull().default('open'),
+    summary: text('summary').notNull(),
+    // Counts, codes and ids. Never params or text.
+    detail: jsonb('detail').$type<Record<string, unknown>>().notNull(),
+    // The decision that raised it first, when one did.
+    decisionId: uuid('decision_id'),
+    occurrences: integer('occurrences').notNull().default(1),
+    firstSeenAt: timestamp('first_seen_at', {
+      withTimezone: true,
+      mode: 'date',
+    }).notNull(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true, mode: 'date' }).notNull(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true, mode: 'date' }),
+    resolvedBy: text('resolved_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('alerts_open_uq')
+      .on(t.tenantId, t.kind, t.agentKey)
+      .where(sql`${t.status} = 'open'`),
+    index('alerts_tenant_seen_idx').on(t.tenantId, t.lastSeenAt),
   ],
 );
 

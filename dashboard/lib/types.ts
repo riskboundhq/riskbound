@@ -546,3 +546,48 @@ export interface TraceSettings {
 export interface TraceSettingsSaved extends TraceSettings {
   deleted: number;
 }
+
+// ---- Alerts (docs/adr/0030).
+
+export const ALERT_KINDS = [
+  "blocked_repeatedly",
+  "secret_found",
+  "injection_found",
+  "unusual_action",
+  "risk_score_high",
+  "kill_switch_on",
+  "evidence_check_failed",
+] as const;
+export type AlertKind = (typeof ALERT_KINDS)[number];
+
+// One alert. `agent` is null for an alert about the whole organisation.
+// `detail` holds counts, codes and ids, never the params of an action.
+export interface Alert {
+  id: string;
+  kind: AlertKind;
+  agent: string | null;
+  status: "open" | "resolved";
+  summary: string;
+  detail: Record<string, unknown>;
+  decisionId: string | null;
+  occurrences: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+}
+
+// GET /v1/alerts. `open` counts every open alert, not only those listed.
+export interface AlertList {
+  open: number;
+  alerts: Alert[];
+}
+
+// A number is present only for a kind that reads one.
+export interface AlertRule {
+  enabled: boolean;
+  threshold?: number;
+  window_minutes?: number;
+}
+
+export type AlertRules = Record<AlertKind, AlertRule>;

@@ -27,4 +27,7 @@ APIs differ from older versions. The docs are in `node_modules/next/dist/docs/`.
   copies them into `(ee)` route groups and `lib/ee/` (git ignores both). Edit
   the source in `ee/dashboard`. Community files never import from `lib/ee/` or
   an `(ee)` folder: the dashboard must build without them (docs/adr/0018).
+- The Alerts page (`app/(console)/alerts`) lists alerts and holds the rules
+  form. The ranges in `components/alert-rules.tsx` match
+  `src/modules/alerts/alerts.service.ts`; change both together.
 - Plain, short sentences in UI text and docs. No em-dash characters.

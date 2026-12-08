@@ -9,6 +9,8 @@ import * as schema from '../src/db/schema';
 import { currentTenantId } from '../src/db/tenant-scope';
 import type { Db } from '../src/db/types';
 import { AgentsService } from '../src/modules/agents/agents.service';
+import { AlertsService } from '../src/modules/alerts/alerts.service';
+import type { AlertNotifier, RaisedAlert } from '../src/modules/alerts/notifier';
 import { ApprovalsService } from '../src/modules/approvals/approvals.service';
 import type {
   ApprovalNotifier,
@@ -123,6 +125,20 @@ export class RecordingNotifier implements ApprovalNotifier {
   }
 }
 
+// Records each alert people would have been told about.
+export class RecordingAlertNotifier implements AlertNotifier {
+  readonly sent: RaisedAlert[] = [];
+  failNext = false;
+
+  async notify(alert: RaisedAlert): Promise<void> {
+    if (this.failNext) {
+      this.failNext = false;
+      throw new Error('alert notifier is down');
+    }
+    this.sent.push(alert);
+  }
+}
+
 // Records what would have gone to Slack.
 export class FakeSlackApi implements SlackApi {
   readonly posted: SlackMessage[] = [];
@@ -186,7 +202,9 @@ export async function setup(
   defaultTenant = tenantId;
 
   const policies = new PolicyStore(appDb, clock, eventLog);
-  const agents = new AgentsService(appDb, clock, eventLog);
+  const alertNotifier = new RecordingAlertNotifier();
+  const alerts = new AlertsService(appDb, clock, eventLog, alertNotifier);
+  const agents = new AgentsService(appDb, clock, eventLog, alerts);
   const approvals = new ApprovalsService(appDb, clock, eventLog);
   // Registered before the first event, as the app does at startup.
   const signingKeys = new SigningKeyStore(appDb);
@@ -205,6 +223,7 @@ export async function setup(
     approvalTtlSeconds: 900,
     eventLog,
     behaviour,
+    alerts,
   });
 
   const watch = new WatchService(
@@ -212,6 +231,7 @@ export async function setup(
     policies,
     new DeterministicFailureGrouper(),
     clock,
+    alerts,
   );
 
   await agents.register(tenantId, {
@@ -265,6 +285,8 @@ export async function setup(
     signingKeys,
     watch,
     behaviour,
+    alerts,
+    alertNotifier,
   };
 }
 

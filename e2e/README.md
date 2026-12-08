@@ -57,6 +57,7 @@ test failed. Traces and screenshots of failed browser steps are in
 | `core.spec.ts` 4 | A $480 refund waits. A person signs in to the dashboard, sees it on Approvals and approves it. The SDK call then runs the action once, and the evidence names the person |
 | `core.spec.ts` 4b | The dashboard's Keys page lists the agent key, makes a key and shows it once, and revokes it after a confirm. The revoked key gets 401 |
 | `core.spec.ts` 5 | A $900 refund is blocked and the action never runs |
+| `core.spec.ts` 5b | Four blocked refunds raise one alert, with no order or amount in it. A person sees it on the Alerts page and resolves it, then changes a rule there |
 | `core.spec.ts` 6 | The kill switch blocks every action, even allowed ones. Releasing it lets work go on |
 | `core.spec.ts` 7 | `GET /v1/events/verify` is clean, and the export passes `scripts/verify-evidence.ts --require-signed` with the public key the run made. One changed amount makes it fail |
 | `gateway.spec.ts` | The gateway container in HTTP mode, in front of a stand-in tool server (`tool-server/payments.mjs`). No key or a wrong key gets 401. $40 reaches the tool, $900 does not, $480 is held until approved, the kill switch stops it. The tool server itself reports what reached it |

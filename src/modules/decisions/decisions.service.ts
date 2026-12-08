@@ -20,6 +20,7 @@ import type { Db } from '../../db/types';
 import type { ApprovalNotifier } from '../approvals/notifier';
 import type { BehaviourService } from '../behaviour/behaviour.service';
 import { unavailable, type Assessment } from '../behaviour/profile';
+import type { AlertsService } from '../alerts/alerts.service';
 import type { RateLimiter } from '../limits/rate-limiter';
 import { spentTodayMinor } from '../limits/spend';
 import {
@@ -98,6 +99,9 @@ export interface DecisionsDeps {
   // for the policy to read (docs/adr/0021). Optional: without it, every
   // decision says the model was not available.
   behaviour?: BehaviourService;
+  // Told about each decision after it is answered, so it can raise an
+  // alert (docs/adr/0030). It never changes or delays a decision.
+  alerts?: AlertsService;
 }
 
 const block = (reason: string, policyVersion: number | null = null): Verdict => ({
@@ -321,6 +325,18 @@ export class DecisionsService {
         })
         .catch((err) => console.error('approval notification failed', err));
     }
+
+    // Not awaited, and it cannot throw: the answer is already made.
+    this.deps.alerts?.decisionSeen(tenantId, {
+      decisionId: created.decisionId,
+      agent: input.agent,
+      agentId: agent?.id ?? null,
+      tool: input.tool,
+      outcome: verdict.outcome,
+      reasons: verdict.reasons,
+      behaviour: { learned: behaviour.learned, score: behaviour.score },
+      findings: screening?.findings.map((f) => f.code) ?? [],
+    });
 
     return this.view(created.decisionId, tenantId, caller);
   }

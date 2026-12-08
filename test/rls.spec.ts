@@ -107,6 +107,10 @@ async function twoTenants() {
     await t.appDb.execute(sql`
       insert into saml_assertions (tenant_id, key, expires_at)
       values (${tenantId}, ${`assertion-${tenantId}`}, '2030-01-01T00:00:00Z')`);
+    // alert_settings and alerts, through the real path (ADR 0030).
+    await t.alerts.setRules(tenantId, { secret_found: { enabled: true } }, 'test');
+    t.alerts.evidenceCheckFailed(tenantId, { problem: 'test' });
+    await t.alerts.settled();
     // runs, run_steps, trace_settings and run_step_content, through the
     // real path (ADR 0029).
     const tracing = new TracesService(

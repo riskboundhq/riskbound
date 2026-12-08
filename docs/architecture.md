@@ -302,6 +302,26 @@ Watch reads the decision log and never changes it. Code:
 The dashboard shows them on Watch (inventory), Watch / agent (score with its
 breakdown, and the behaviour model) and Failures.
 
+### Alerts
+
+An alert tells a person that something needs a look: an agent blocked
+again and again, a secret or injected wording in an action, an action far
+from the agent's normal, a high risk score, the kill switch, a failed
+evidence check. Code: `src/modules/alerts/`. See ADR 0030.
+
+| Piece | Route | Notes |
+|---|---|---|
+| Alerts | `GET /v1/alerts?status=open` | Open and resolved alerts. Counts, codes and ids, never params or text |
+| Resolve | `POST /v1/alerts/:id/resolve` | An approver or an admin. The same thing happening again opens a new alert |
+| Rules | `GET`, `PUT /v1/alerts/rules` | One rule for each kind, on by default. A change is an `alerts.settings_changed` event |
+
+An alert never decides. It is raised after the answer is given, outside
+the decision's transaction, and nothing it does can change, slow or fail a
+decision. At most one alert is open for each kind and agent; a repeat adds
+to its count and tells nobody again. A raised alert goes to the dashboard,
+to Slack when it is set up, and to `ALERT_WEBHOOK_URL` when the operator
+set one. Alerts are a read model, not evidence.
+
 ## Standards packs (Phase 5)
 
 Maps Riskbound controls and a tenant's records to NIST AI RMF, ISO/IEC 42001,

@@ -3,6 +3,7 @@ import type { Clock } from '../../common/clock';
 import { ConflictError, NotFoundError } from '../../common/errors';
 import { agents, tenants, type AgentStatus } from '../../db/schema';
 import type { Db } from '../../db/types';
+import type { AlertsService } from '../alerts/alerts.service';
 import type { EventLog } from '../decisions/event-log';
 
 export const AGENTS = Symbol('AGENTS');
@@ -21,6 +22,8 @@ export class AgentsService {
     private readonly db: Db,
     private readonly clock: Clock,
     private readonly eventLog: EventLog,
+    // Told when the kill switch changes (docs/adr/0030).
+    private readonly alerts?: AlertsService,
   ) {}
 
   async register(tenantId: string, input: RegisterAgentInput) {
@@ -97,7 +100,7 @@ export class AgentsService {
 
   async setKillSwitch(tenantId: string, on: boolean, actor: string, reason?: string) {
     const now = this.clock();
-    return this.db.transaction(async (tx) => {
+    const result = await this.db.transaction(async (tx) => {
       const [tenant] = await tx
         .select()
         .from(tenants)
@@ -118,5 +121,8 @@ export class AgentsService {
       });
       return { killSwitch: on };
     });
+    // After the change is committed, and never part of it.
+    this.alerts?.killSwitchChanged(tenantId, on, actor);
+    return result;
   }
 }
