@@ -38,6 +38,8 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
+      # The change notes that become the release notes (.changes/README.md).
+      - run: node scripts/changes.mjs check
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck

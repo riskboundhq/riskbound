@@ -2,8 +2,11 @@
 
 The Python SDK. It asks Riskbound before an AI agent acts, then carries out
 the answer. It matches the TypeScript SDK in `../sdk` in behaviour and on the
-wire. It has no runtime dependencies, needs Python 3.10 or later, and is not
-published yet.
+wire. It has no runtime dependencies and needs Python 3.10 or later.
+
+```sh
+pip install riskbound
+```
 
 ```python
 import os

@@ -160,6 +160,9 @@ After the stack is running, two places get you to a guarded agent fast:
   Riskbound with one command, `riskbound hook install claude-code`. Its shell
   commands, file reads and edits and web requests are then checked before
   they run.
+- [`rules/`](rules/): one file of rules to give Claude Code, Cursor or
+  another coding assistant, so it writes guards and Cedar policies for
+  Riskbound correctly.
 
 ## What is in this repo
 
@@ -175,6 +178,7 @@ After the stack is running, two places get you to a guarded agent fast:
 | `docs/` | Architecture, first use case, threat model and decision records |
 | `docs-site/` | The public documentation site, built from the Markdown in this repo. Its own Next.js app, static export. See `docs-site/README.md` |
 | `policies/` | Ready-made Cedar policy templates for common sensitive actions, each with tests |
+| `rules/` | Rules for AI coding assistants that write code against Riskbound |
 | `examples/` | Small runnable agents with Riskbound around a refund: SDKs, MCP gateway, OpenAI Agents, LangGraph |
 | `ee/` | Enterprise features: SSO for the dashboard, KMS signing, sealing to S3 Object Lock, Insure. Commercial licence, not Apache. Off unless the server has a valid licence in `RISKBOUND_LICENSE` |
 
@@ -407,7 +411,12 @@ cd sdk-python && uv venv .venv && uv pip install -e '.[dev]' && .venv/bin/pytest
 
 Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md) and the
 [code of conduct](CODE_OF_CONDUCT.md). Report a vulnerability as
-[`SECURITY.md`](SECURITY.md) describes, not in a public issue.
+[`SECURITY.md`](SECURITY.md) describes, not in a public issue. Questions go
+to [Discussions](https://github.com/riskboundhq/riskbound/discussions).
+
+[`CHANGELOG.md`](CHANGELOG.md) lists what each release changed. The code is
+scanned with CodeQL, and the images for known vulnerabilities, on every
+change (`.github/workflows/security.yml`).
 
 ## Licence
 
