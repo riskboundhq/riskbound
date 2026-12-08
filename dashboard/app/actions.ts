@@ -11,6 +11,7 @@ import {
   type AlertRule,
   type AlertRules,
   type KeyRole,
+  type ReplayResult,
   type SimulateResult,
   type Tenant,
   type TraceContentMode,
@@ -195,6 +196,36 @@ export async function saveAlertRules(
   }
   refresh();
   return { saved: true };
+}
+
+export interface ReplayState {
+  error?: string;
+  result?: ReplayResult;
+}
+
+// Replays a draft, or a stored version, against the actions of the last
+// days. Reads the decision log and records nothing.
+export async function replayPolicy(_prev: ReplayState, form: FormData): Promise<ReplayState> {
+  await actor();
+  const days = Number(form.get("days") ?? 7);
+  if (!Number.isSafeInteger(days) || days < 1 || days > 90) {
+    return { error: "Days must be a whole number from 1 to 90." };
+  }
+  const agent = String(form.get("agent") ?? "").trim() || undefined;
+  const tool = String(form.get("tool") ?? "").trim() || undefined;
+  const version = form.get("version");
+  const source = String(form.get("source") ?? "");
+  if (version === null && !source.trim()) return { error: "There is no policy text to replay." };
+  try {
+    const result = await api.replayPolicy(
+      version === null
+        ? { source, days, agent, tool }
+        : { version: Number(version), days, agent, tool },
+    );
+    return { result };
+  } catch (err) {
+    return { error: message(err) };
+  }
 }
 
 export interface SimulateState {

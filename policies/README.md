@@ -169,6 +169,18 @@ jq -Rs '{source: ., agent: "support-bot", tool: "send_payment",
       -H "authorization: Bearer $RISKBOUND_ADMIN_KEY" -H 'content-type: application/json' -d @-
 ```
 
+Once agents are running, replay answers the wider question: what would
+this file have decided for everything they asked for lately? It reads the
+decision log and records nothing (`docs/adr/0031`):
+
+```bash
+riskbound policy replay policies/payments/payments.cedar --days 30
+```
+
+It prints how many decisions would change and how, such as `12 allow ->
+ask_human`, with the rule behind each. Run it before you make a changed
+policy live.
+
 ## Test a template
 
 `test/policy-templates.spec.ts` runs every `cases.json` through the real

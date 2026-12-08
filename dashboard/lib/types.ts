@@ -591,3 +591,33 @@ export interface AlertRule {
 }
 
 export type AlertRules = Record<AlertKind, AlertRule>;
+
+// ---- Policy replay (docs/adr/0031). POST /v1/policies/replay.
+
+export interface ReplayChange {
+  decisionId: string;
+  at: string;
+  agent: string;
+  tool: string;
+  amountMinor: number | null;
+  currency: string | null;
+  was: PolicyResult & { policyVersion: number | null };
+  now: PolicyResult;
+}
+
+export interface ReplayResult {
+  candidate: { kind: "draft" } | { kind: "version"; version: number };
+  window: { from: string; to: string; days: number };
+  found: number;
+  capped: boolean;
+  replayed: number;
+  beforePolicy: number;
+  notReached: number;
+  unchanged: number;
+  changed: number;
+  errors: number;
+  transitions: { from: Outcome; to: Outcome; count: number }[];
+  rules: { rule: string; count: number }[];
+  examples: ReplayChange[];
+  notes: string[];
+}

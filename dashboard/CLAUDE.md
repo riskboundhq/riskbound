@@ -30,4 +30,6 @@ APIs differ from older versions. The docs are in `node_modules/next/dist/docs/`.
 - The Alerts page (`app/(console)/alerts`) lists alerts and holds the rules
   form. The ranges in `components/alert-rules.tsx` match
   `src/modules/alerts/alerts.service.ts`; change both together.
+- `components/policy-replay.tsx` is the replay panel, under the policy
+  editor and on a stored version's page (docs/adr/0031). It only reads.
 - Plain, short sentences in UI text and docs. No em-dash characters.

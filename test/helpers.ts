@@ -31,6 +31,7 @@ import {
 import { SigningKeyStore } from '../src/modules/evidence/signing-keys';
 import { InMemoryRateLimiter } from '../src/modules/limits/rate-limiter';
 import { PolicyStore } from '../src/modules/policy/policy.store';
+import { PolicyReplayService } from '../src/modules/policy/replay';
 import type {
   SlackApi,
   SlackMessage,
@@ -214,10 +215,12 @@ export async function setup(
   const gatewayKeys = new GatewayKeysService(appDb, clock, eventLog);
   const notifier = new RecordingNotifier();
   const behaviour = new BehaviourService({ db: appDb, clock });
+  const limiter = new InMemoryRateLimiter(clock);
+  const replay = new PolicyReplayService(appDb, policies, limiter, clock);
   const decisions = new DecisionsService({
     db: appDb,
     policies,
-    limiter: new InMemoryRateLimiter(clock),
+    limiter,
     notifier,
     clock,
     approvalTtlSeconds: 900,
@@ -287,6 +290,7 @@ export async function setup(
     behaviour,
     alerts,
     alertNotifier,
+    replay,
   };
 }
 

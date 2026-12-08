@@ -21,6 +21,7 @@ import type {
   PendingApproval,
   PolicyDetail,
   PolicyVersion,
+  ReplayResult,
   RiskScore,
   RunDetail,
   RunRow,
@@ -280,6 +281,15 @@ export const api = {
       method: "POST",
       body: { actor },
     }),
+  // What a draft or a stored version would have decided for past actions.
+  // Reads only.
+  replayPolicy: (body: {
+    source?: string;
+    version?: number;
+    days: number;
+    agent?: string;
+    tool?: string;
+  }) => callApi<ReplayResult>("/v1/policies/replay", { method: "POST", body }),
   agents: () => callApi<Agent[]>("/v1/agents"),
   policies: () => callApi<PolicyVersion[]>("/v1/policies"),
   policy: (version: number) => callApi<PolicyDetail>(`/v1/policies/${version}`),

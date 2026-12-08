@@ -1,6 +1,6 @@
 # Riskbound: rules for coding agents
 
-For Riskbound 0.8. Give this file to a coding assistant that is adding
+For Riskbound 0.10. Give this file to a coding assistant that is adding
 Riskbound to an agent, so it writes the guard and the policy correctly.
 
 Riskbound checks an AI agent's action before it runs. A policy decides one
@@ -196,6 +196,13 @@ riskbound policy push refunds.cedar --note "refund limits"
   { "name": "refund $480", "tool": "refund", "params": { "amount_minor": 48000 }, "expect": "ask_human" },
   { "name": "refund $900", "tool": "refund", "params": { "amount_minor": 90000 }, "expect": "block" }
 ]
+```
+
+Before changing a policy that is already live, replay the new file against
+what really happened and read what would change:
+
+```sh
+riskbound policy replay refunds.cedar --days 30
 ```
 
 Write a case on each side of every limit. `policy push` makes the policy

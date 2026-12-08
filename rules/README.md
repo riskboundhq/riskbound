@@ -5,7 +5,7 @@ the assistant puts the action inside the guard, keeps limits in the policy
 and writes Cedar that Riskbound accepts. Without it, assistants tend to
 guess at the API.
 
-It is written for Riskbound 0.8 and is updated with each release that
+It is written for Riskbound 0.10 and is updated with each release that
 changes the SDKs or the policy model.
 
 ## Add it to your project

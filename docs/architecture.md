@@ -67,6 +67,18 @@ Order matters. Cheap, absolute checks run first, and every step fails closed.
    text.
 9. **Approval.** For `ask_human`, an approval is opened and a notifier is told.
 
+### Trying a policy before it is live
+
+Two routes answer "what would this policy do" and record nothing:
+
+- `POST /v1/policies/simulate`: one request you write, against a draft and
+  the live policy.
+- `POST /v1/policies/replay`: a draft or a stored version against the
+  decisions of the last days, each with the context it had then. It reports
+  what would have been decided differently. It gives way after every
+  evaluation and stops at a time limit, so it cannot stall live decisions
+  (ADR 0031). Code: `src/modules/policy/replay.ts`.
+
 ## How four outcomes come out of Cedar
 
 Cedar answers allow or deny for one action. Riskbound asks up to three

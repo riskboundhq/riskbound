@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { savePolicy, simulatePolicy, type ActionState, type SimulateState } from "@/app/actions";
 import { OutcomeBadge } from "@/components/badges";
+import { PolicyReplay } from "@/components/policy-replay";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -200,6 +201,10 @@ export function PolicyEditor({
           </div>
         )}
       </section>
+
+      <div className="xl:col-span-2">
+        <PolicyReplay source={source} agents={agents} />
+      </div>
     </div>
   );
 }
