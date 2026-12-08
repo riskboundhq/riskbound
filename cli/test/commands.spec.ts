@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../src/cli.ts';
-import { keysCreate, keysList, policyPush, policyTest } from '../src/commands/api-commands.ts';
+import { keysCreate, keysList, policyPush, policyReplay, policyTest } from '../src/commands/api-commands.ts';
 import { down, init, uninstall, up } from '../src/commands/stack.ts';
 import { verify } from '../src/commands/verify.ts';
 import { layoutOf, readCredentials, writeCredentials } from '../src/install.ts';
@@ -257,6 +257,68 @@ describe('policy', () => {
     expect(await policyTest(f.ctx, { dir: f.dir, file: 'p.cedar', cases: 'cases.json' })).toBe(true);
     expect(f.requests).toHaveLength(2);
     expect(f.requests[1]!.body).toMatchObject({ spent_today_minor: 5 });
+  });
+
+  const replayed = (changed: number) => ({
+    window: { days: 7 },
+    found: 12,
+    capped: false,
+    replayed: 10,
+    beforePolicy: 2,
+    notReached: 0,
+    changed,
+    errors: 0,
+    transitions: changed ? [{ from: 'allow', to: 'ask_human', count: changed }] : [],
+    rules: changed ? [{ rule: 'refund-needs-approval', count: changed }] : [],
+    examples: changed
+      ? [
+          {
+            decisionId: 'd-1',
+            at: '2026-12-08T10:00:00.000Z',
+            agent: 'support-bot',
+            tool: 'refund',
+            was: { outcome: 'allow' },
+            now: { outcome: 'ask_human', reasons: ['refund-needs-approval'] },
+          },
+        ]
+      : [],
+    notes: ['Limits, the kill switch and paused agents are not replayed.'],
+  });
+
+  it('replay sends the file and says what would change', async () => {
+    const f = await withPolicy([{ method: 'POST', path: '/v1/policies/replay', status: 200, body: replayed(3) }]);
+    const ok = await policyReplay(f.ctx, { dir: f.dir, file: 'p.cedar', days: '30', agent: 'support-bot' });
+    expect(ok).toBe(true);
+    expect(f.requests[0]!.body).toEqual({
+      source: 'permit (principal, action, resource);',
+      days: 30,
+      agent: 'support-bot',
+    });
+    const out = f.out.join('\n');
+    expect(out).toContain('Replayed 10 decisions from the last 30 days: 3 would be decided differently.');
+    expect(out).toContain('allow -> ask_human');
+    expect(out).toContain('By rule: refund-needs-approval 3');
+    expect(out).toContain('support-bot  refund  allow -> ask_human (refund-needs-approval)  d-1');
+    expect(out).toContain('2 decisions answered before the policy was asked: left out.');
+    expect(out).toContain('Limits, the kill switch and paused agents are not replayed.');
+  });
+
+  it('replay with --fail-on-change fails only when something would change', async () => {
+    const changed = await withPolicy([{ method: 'POST', path: '/v1/policies/replay', status: 200, body: replayed(1) }]);
+    expect(await policyReplay(changed.ctx, { dir: changed.dir, file: 'p.cedar', failOnChange: true })).toBe(false);
+    const same = await withPolicy([{ method: 'POST', path: '/v1/policies/replay', status: 200, body: replayed(0) }]);
+    expect(await policyReplay(same.ctx, { dir: same.dir, file: 'p.cedar', failOnChange: true })).toBe(true);
+    expect(same.out.join('\n')).toContain('none would change.');
+    expect(same.requests[0]!.body).toMatchObject({ days: 7 });
+  });
+
+  it('replay prints JSON with --json, and refuses bad days', async () => {
+    const f = await withPolicy([{ method: 'POST', path: '/v1/policies/replay', status: 200, body: replayed(2) }]);
+    await policyReplay(f.ctx, { dir: f.dir, file: 'p.cedar', json: true });
+    // The setup printed lines before it; the JSON is the last thing out.
+    expect(JSON.parse(f.out.at(-1)!)).toMatchObject({ changed: 2, replayed: 10 });
+    await expect(policyReplay(f.ctx, { dir: f.dir, file: 'p.cedar', days: '0' })).rejects.toThrow(/--days/);
+    await expect(policyReplay(f.ctx, { dir: f.dir, file: 'p.cedar', days: '91' })).rejects.toThrow(/--days/);
   });
 
   it('test refuses bad input before calling the API', async () => {

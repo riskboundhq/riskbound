@@ -268,6 +268,92 @@ export async function policyTest(
 }
 
 // Stores the file as a new policy version and, unless --draft, makes it live.
+interface Replay {
+  window: { days: number };
+  found: number;
+  capped: boolean;
+  replayed: number;
+  beforePolicy: number;
+  notReached: number;
+  changed: number;
+  errors: number;
+  transitions: Array<{ from: string; to: string; count: number }>;
+  rules: Array<{ rule: string; count: number }>;
+  examples: Array<{
+    decisionId: string;
+    at: string;
+    agent: string;
+    tool: string;
+    was: { outcome: string };
+    now: { outcome: string; reasons: string[] };
+  }>;
+  notes: string[];
+}
+
+// Replays a policy file against the actions agents really asked for, and
+// says what it would have changed. Nothing is stored and nothing goes live.
+// Returns false when --fail-on-change is set and something would change, so
+// a pipeline can stop a policy that changes more than its author meant.
+export async function policyReplay(
+  ctx: Context,
+  opts: {
+    dir: string;
+    file: string;
+    days?: string;
+    agent?: string;
+    tool?: string;
+    json?: boolean;
+    failOnChange?: boolean;
+  },
+): Promise<boolean> {
+  const source = readPolicy(ctx, opts.file);
+  const days = opts.days === undefined ? 7 : Number(opts.days);
+  if (!Number.isInteger(days) || days < 1 || days > 90) {
+    throw new CliError('--days must be a whole number from 1 to 90.', 2);
+  }
+  const r = await apiFor(ctx, opts.dir).request<Replay>('POST', '/v1/policies/replay', {
+    source,
+    days,
+    ...(opts.agent ? { agent: opts.agent } : {}),
+    ...(opts.tool ? { tool: opts.tool } : {}),
+  });
+  const ok = !(opts.failOnChange && r.changed > 0);
+  if (opts.json) {
+    ctx.io.out(JSON.stringify(r, null, 2));
+    return ok;
+  }
+
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  ctx.io.out(
+    `Replayed ${plural(r.replayed, 'decision')} from the last ${plural(days, 'day')}: ` +
+      (r.changed === 0 ? 'none would change.' : `${r.changed} would be decided differently.`),
+  );
+  for (const t of r.transitions) ctx.io.out(`  ${String(t.count).padStart(5)}  ${t.from} -> ${t.to}`);
+  if (r.rules.length) {
+    ctx.io.out(`By rule: ${r.rules.map((x) => `${x.rule} ${x.count}`).join(', ')}`);
+  }
+  if (r.errors > 0) {
+    ctx.io.out(
+      `${r.errors} could not be evaluated, usually because a rule reads a param the action did not send. Each would be blocked.`,
+    );
+  }
+  if (r.examples.length) {
+    ctx.io.out('');
+    for (const e of r.examples.slice(0, 10)) {
+      ctx.io.out(
+        `  ${e.at}  ${e.agent}  ${e.tool}  ${e.was.outcome} -> ${e.now.outcome} (${e.now.reasons.join(', ')})  ${e.decisionId}`,
+      );
+    }
+    if (r.changed > 10) ctx.io.out(`  and ${r.changed - 10} more. Use --json for up to 50.`);
+    ctx.io.out('');
+  }
+  if (r.beforePolicy > 0) {
+    ctx.io.out(`${plural(r.beforePolicy, 'decision')} answered before the policy was asked: left out.`);
+  }
+  for (const note of r.notes) ctx.io.out(note);
+  return ok;
+}
+
 export async function policyPush(
   ctx: Context,
   opts: { dir: string; file: string; note?: string; draft?: boolean },

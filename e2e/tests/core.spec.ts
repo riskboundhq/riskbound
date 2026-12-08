@@ -391,6 +391,86 @@ test('5b. an agent blocked again and again raises one alert, which a person reso
   });
 });
 
+test('5c. a stricter policy is replayed against what really happened, before it goes live', async ({
+  page,
+}) => {
+  test.skip(
+    (await admin.raw('POST', '/v1/policies/replay', {})).status === 404,
+    'No policy replay on this server',
+  );
+
+  // The refund rule with the first line moved from $100 down to $10. The
+  // $40 refund from flow 3 was allowed, and would now wait for a person.
+  const stricter = `
+@id("refund-small")
+permit (principal, action == Action::"act", resource == Tool::"refund")
+when { context.amount_minor <= 1000 };
+
+@id("refund-needs-approval")
+permit (principal, action == Action::"act_with_approval", resource == Tool::"refund")
+when { context.amount_minor <= 50000 };
+
+@id("refund-hard-cap")
+forbid (principal, action, resource == Tool::"refund")
+when { context.amount_minor > 50000 };
+
+@id("lookup-always")
+permit (principal, action == Action::"act", resource == Tool::"lookup_order");
+`;
+  const before = await admin.get('/v1/events/verify');
+
+  const replay = await admin.post('/v1/policies/replay', {
+    source: stricter,
+    days: 1,
+    agent: t.agent,
+  });
+  expect(replay.replayed).toBeGreaterThan(0);
+  expect(replay.transitions).toContainEqual({
+    from: 'allow',
+    to: 'ask_human',
+    count: expect.any(Number),
+  });
+  expect(replay.rules.map((r: { rule: string }) => r.rule)).toContain(
+    'refund-needs-approval',
+  );
+  // The live policy against its own decisions changes nothing.
+  const live = (await admin.get('/v1/policies')).find(
+    (p: { active: boolean }) => p.active,
+  );
+  const same = await admin.post('/v1/policies/replay', {
+    version: live.version,
+    days: 1,
+  });
+  expect(same.changed).toBe(0);
+
+  // Stored, not live. A person replays it on its page before deciding.
+  const stored = await admin.post('/v1/policies', {
+    source: stricter,
+    note: 'e2e replay',
+  });
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Admin');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.goto(`/policies/${stored.version}`);
+  const panel = page.getByTestId('policy-replay');
+  await panel.getByLabel('Last').selectOption('1');
+  await panel.getByRole('button', { name: 'Replay' }).click();
+  await expect(panel.getByTestId('replay-summary')).toContainText(
+    'would have been decided differently',
+  );
+  await expect(panel.getByTestId('replay-result')).toContainText('refund-needs-approval');
+
+  // Nothing was recorded and nothing went live.
+  const after = await admin.get('/v1/events/verify');
+  expect(after.checked).toBe(before.checked);
+  const stillLive = (await admin.get('/v1/policies')).find(
+    (p: { active: boolean }) => p.active,
+  );
+  expect(stillLive.version).toBe(live.version);
+});
+
 test('6. the kill switch stops everything, and releasing it lets work go on', async () => {
   const p = payments();
   const sdk = agentSdk();

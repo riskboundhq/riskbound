@@ -316,6 +316,7 @@ An `agent` key can ask for decisions. An `admin` key can do everything. A
 | `GET /v1/policies` | admin | List versions |
 | `GET /v1/policies/:version` | admin | One version with its text |
 | `POST /v1/policies/simulate` | admin | What a draft and the live policy would decide for one request. Records nothing |
+| `POST /v1/policies/replay` | admin | What a draft, or a stored version, would have decided for the actions of the last days, next to what was decided then. Records nothing (ADR 0031) |
 | `POST /v1/policies/:version/activate` | admin | Make a version live |
 | `GET /v1/events/verify` | admin | Recompute the evidence chain, check every signature against its key and the period that key was in use, and compare the log with its seals. Reports unsigned events from before signing and events not sealed yet |
 | `GET /v1/events/export` | admin | The tenant's evidence log as JSON lines, with every key id, public key and key period its events need, and every seal. Check it with `scripts/verify-evidence.ts`, passing seal objects from the bucket with `--seal` |

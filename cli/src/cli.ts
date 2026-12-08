@@ -1,5 +1,5 @@
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import { apiFor, keysCreate, keysList, policyPush, policyTest } from './commands/api-commands.ts';
+import { apiFor, keysCreate, keysList, policyPush, policyReplay, policyTest } from './commands/api-commands.ts';
 import {
   ensureCodingPolicy,
   HOOK_AGENT,
@@ -43,6 +43,11 @@ Use it
                 [--spent-today <minor>] [--expect <outcome>]
   policy test <file> --cases <cases.json>
                         Try a Cedar policy with the simulator. Nothing goes live
+  policy replay <file> [--days <n>] [--agent <name>] [--tool <tool>]
+                [--json] [--fail-on-change]
+                        See what a policy would have decided for past actions.
+                        Nothing is stored. --fail-on-change exits 1 if any
+                        decision would differ
   policy push <file> [--note <text>] [--draft]
                         Store a policy as a new version and make it live
   verify <export> [--public-key <pem>]... [--seal <file>]... [--require-signed] [--json]
@@ -288,6 +293,29 @@ export async function runCli(argv: string[], ctx: Context): Promise<number> {
         });
         return ok ? 0 : 1;
       }
+      if (sub === 'replay') {
+        const { values, positionals } = parse(args, {
+          days: { type: 'string' },
+          agent: { type: 'string' },
+          tool: { type: 'string' },
+          'fail-on-change': { type: 'boolean' },
+          json: { type: 'boolean' },
+        });
+        if (values.help) return help(ctx);
+        const file = positionals[0];
+        if (!file) throw new CliError('Usage: riskbound policy replay <file> [--days <n>] [--agent <name>] [--tool <tool>]', 2);
+        noExtra(positionals, 1, 'riskbound policy replay <file> ...');
+        const ok = await policyReplay(ctx, {
+          dir: dirOf(values),
+          file,
+          days: str(values.days),
+          agent: str(values.agent),
+          tool: str(values.tool),
+          json: values.json === true,
+          failOnChange: values['fail-on-change'] === true,
+        });
+        return ok ? 0 : 1;
+      }
       if (sub === 'push') {
         const { values, positionals } = parse(args, {
           note: { type: 'string' },
@@ -300,7 +328,7 @@ export async function runCli(argv: string[], ctx: Context): Promise<number> {
         await policyPush(ctx, { dir: dirOf(values), file, note: str(values.note), draft: values.draft === true });
         return 0;
       }
-      throw new CliError('Usage: riskbound policy test <file> ..., or riskbound policy push <file>', 2);
+      throw new CliError('Usage: riskbound policy test <file> ..., riskbound policy replay <file>, or riskbound policy push <file>', 2);
     }
     case 'verify': {
       const { values, positionals } = parse(rest, {

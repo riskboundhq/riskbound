@@ -1252,3 +1252,71 @@ describe('alerts over HTTP', () => {
     });
   });
 });
+
+describe('policy replay over HTTP', () => {
+  it('replays a draft and a stored version, and refuses bad requests', async () => {
+    // Its own agent, with no daily cap, so the tests before this one
+    // cannot have spent it.
+    await http('POST', '/v1/agents', {
+      key: adminKey,
+      body: { key: 'replay-bot', name: 'Replay bot' },
+    });
+    const riskbound = sdk();
+    const refund = riskbound.guard('refund', { agent: 'replay-bot' });
+    await refund({ ...REFUND(7000), order_id: 'ord_replay' }, () => 'done');
+
+    const tighter = REFUND_POLICY.replace(
+      'context.amount_minor <= 10000',
+      'context.amount_minor <= 5000',
+    );
+    const draft = await http('POST', '/v1/policies/replay', {
+      key: adminKey,
+      body: { source: tighter, days: 1, tool: 'refund', agent: 'replay-bot' },
+    });
+    expect(draft.status).toBe(200);
+    expect(draft.body.candidate).toEqual({ kind: 'draft' });
+    expect(draft.body.changed).toBeGreaterThanOrEqual(1);
+    expect(draft.body.transitions).toContainEqual({
+      from: 'allow',
+      to: 'ask_human',
+      count: expect.any(Number),
+    });
+    // Ids and amounts, not the params of the action.
+    expect(JSON.stringify(draft.body)).not.toContain('ord_replay');
+
+    const stored = await http('POST', '/v1/policies', {
+      key: adminKey,
+      body: { source: tighter, note: 'replay test' },
+    });
+    const byVersion = await http('POST', '/v1/policies/replay', {
+      key: adminKey,
+      body: { version: stored.body.version },
+    });
+    expect(byVersion.status).toBe(200);
+    expect(byVersion.body.candidate).toEqual({
+      kind: 'version',
+      version: stored.body.version,
+    });
+    expect(byVersion.body.window.days).toBe(7);
+
+    for (const [body, status] of [
+      [{ days: 7 }, 400],
+      [{ source: tighter, version: 1 }, 400],
+      [{ source: tighter, days: 0 }, 400],
+      [{ source: tighter, days: 91 }, 400],
+      [{ source: 'permit (principal, action' }, 400],
+      [{ version: 9999 }, 404],
+    ] as const) {
+      const res = await http('POST', '/v1/policies/replay', { key: adminKey, body });
+      expect(res.status, JSON.stringify(body)).toBe(status);
+    }
+    expect(
+      (
+        await http('POST', '/v1/policies/replay', {
+          key: agentKey,
+          body: { source: tighter },
+        })
+      ).status,
+    ).toBe(403);
+  });
+});

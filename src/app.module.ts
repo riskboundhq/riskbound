@@ -85,6 +85,7 @@ import {
 } from './modules/limits/rate-limiter';
 import { PolicyController } from './modules/policy/policy.controller';
 import { POLICY_STORE, PolicyStore } from './modules/policy/policy.store';
+import { POLICY_REPLAY, PolicyReplayService } from './modules/policy/replay';
 import { FetchSlackApi, SLACK_API, type SlackApi } from './modules/slack/slack-api';
 import {
   SlackController,
@@ -341,6 +342,13 @@ const PROVIDERS: Provider[] = [
     inject: [DB, CLOCK, EVENT_LOG],
     useFactory: (db: Db, clock: Clock, eventLog: EventLog) =>
       new PolicyStore(db, clock, eventLog),
+  },
+  {
+    // Policy replay (docs/adr/0031). Reads only.
+    provide: POLICY_REPLAY,
+    inject: [DB, POLICY_STORE, RATE_LIMITER, CLOCK],
+    useFactory: (db: Db, policies: PolicyStore, limiter: RateLimiter, clock: Clock) =>
+      new PolicyReplayService(db, policies, limiter, clock),
   },
   {
     provide: AGENTS,

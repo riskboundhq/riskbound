@@ -82,6 +82,7 @@ riskbound policy push refunds.cedar
 | `keys list [--json]` | Every key of the tenant: admin, agent and gateway |
 | `policy test <file> --tool <tool> [--params <json>] [--expect <outcome>]` | Tries a Cedar file with the simulator. Nothing is stored |
 | `policy test <file> --cases <cases.json>` | Tries a list of cases. Exits 1 if one does not get its `expect` |
+| `policy replay <file> [--days <n>] [--agent <name>] [--tool <tool>] [--json] [--fail-on-change]` | Says what a Cedar file would have decided for the actions of the last days, next to what was decided then. Nothing is stored. With `--fail-on-change` it exits 1 if any decision would differ |
 | `policy push <file> [--note <text>] [--draft]` | Stores the file as a new version and makes it live, unless `--draft` |
 | `verify <export> [--public-key <pem>]... [--seal <file>]... [--require-signed]` | Checks an evidence export offline: the hash chain, signatures and seals |
 | `hook install claude-code [--scope user\|project] [--agent <name>] [--add-rules]` | Makes an agent key and adds the Riskbound hook to Claude Code's settings, so its commands, file reads and edits and web requests are checked before they run. See `docs/coding-agents.md` |

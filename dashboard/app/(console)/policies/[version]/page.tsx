@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { MakeLive } from "@/components/make-live";
+import { PolicyReplay } from "@/components/policy-replay";
 import { Loading, PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { ApiError, api, requireSession } from "@/lib/api";
@@ -35,6 +36,7 @@ async function Detail({ params }: { params: PageProps<"/policies/[version]">["pa
   // Making a version live is for admins. Nobody else is shown the control.
   const admin = can((await requireSession()).role, "admin");
   const live = policy.active || !admin ? null : await api.livePolicy();
+  const agents = policy.active ? [] : await api.agents();
 
   return (
     <>
@@ -66,6 +68,11 @@ async function Detail({ params }: { params: PageProps<"/policies/[version]">["pa
           {admin ? "Start a new version from this" : "Try requests against this"}
         </Link>
       </div>
+
+      {/* Before a stored version goes live: what it would have changed. */}
+      {!policy.active && (
+        <PolicyReplay version={policy.version} agents={agents.map((a) => a.key)} />
+      )}
 
       {/* The text goes in <code>: browsers drop a newline that directly follows
           <pre>, which would make the page differ from what the server sent. */}

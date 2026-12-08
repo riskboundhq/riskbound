@@ -260,6 +260,7 @@ export class DecisionsService {
             screening: screeningStored,
             runId: input.runId ?? null,
             stepId: input.stepId ?? null,
+            dryRunSupported: input.dryRunSupported ?? false,
             createdAt: now,
             updatedAt: now,
           })

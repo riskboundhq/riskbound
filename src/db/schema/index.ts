@@ -136,6 +136,10 @@ export const decisions = pgTable(
     // the run's steps ever arrive.
     runId: uuid('run_id'),
     stepId: text('step_id'),
+    // Whether the caller said it could do a dry run. Kept so a policy can
+    // be replayed against this decision later (docs/adr/0031). Null for
+    // decisions made before it was recorded.
+    dryRunSupported: boolean('dry_run_supported'),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
       .notNull()

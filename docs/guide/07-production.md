@@ -205,6 +205,9 @@ then passes both keys to the verify script (page 6).
 
 - [ ] Policy is live, and you tried each rule with **Check this request**
       or `POST /v1/policies/simulate`.
+- [ ] Later, before each change to a live policy: you replayed the new
+      policy against past actions (**Replay** under the policy editor, or
+      `riskbound policy replay <file>`) and read what would change.
 - [ ] The agent's limits (daily spend cap, rate) are set.
 - [ ] The agent has an agent key. The admin key is not in agent code.
 - [ ] Your code handles `RiskboundBlockedError` and
