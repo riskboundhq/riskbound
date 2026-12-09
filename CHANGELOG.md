@@ -6,6 +6,13 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.15.0 (2026-12-09)
+
+### Added
+
+- The Approvals page has an Email section where the server can send email: an admin turns the approval email on or off and names up to five addresses. The same setting is `GET` and `PUT /v1/approvals/email`. A change is in the evidence log, without the addresses.
+- On a hosted service, an action that waits for a person is emailed to the organisation: the agent, the action, the rule, the amount and when the request runs out, with a link to the Approvals page. It carries no other detail of the action, and nobody can approve from the email. At most 20 an hour. A self-hosted server with no mail receiver behaves as before.
+
 ## 0.14.0 (2026-12-09)
 
 ### Added
