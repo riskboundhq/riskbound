@@ -324,9 +324,59 @@ About $20 to $40 a month for the instance (2 or 4 GB plan), a few dollars
 for snapshots, nothing for the static IP while attached. GHCR is free for
 this use.
 
+## Signing with KMS
+
+By default the evidence is signed with a key in the server's `.env`. Anyone
+with root on the server, or with the deploy secrets, can read that key and
+sign with it. With `EVIDENCE_SIGNER=kms` the key is in AWS KMS instead. Its
+private half cannot be read out by anyone, the server holds an identity that
+may only sign with that one key, and AWS records every use of it. This is
+Enterprise (a licence in `RISKBOUND_LICENSE`).
+
+Set it up once for each environment, from your own machine:
+
+```bash
+AWS_PROFILE=<your profile> sh deploy/setup-kms.sh production
+```
+
+The script makes the key (Ed25519, sign only), an IAM user that may sign
+with it and read its public half, and puts that user's access key straight
+into the GitHub environment. It prints no secret, and it changes nothing
+about signing yet. Then switch over and deploy:
+
+```bash
+gh variable set EVIDENCE_SIGNER --env production --body kms
+```
+
+```bash
+gh workflow run deploy.yml -f environment=production
+```
+
+What the switch changes:
+
+- **Old evidence keeps verifying.** The new key is registered when the API
+  starts, and events signed before the switch are checked with the key that
+  was in use then (ADR 0007, key rotation). Give the new public key, saved
+  in `~/.riskbound/`, to anyone who checks exports offline.
+- **Every write waits for one call to KMS.** That is a few milliseconds when
+  the key is in the server's region, added to every decision, approval and
+  result. One organisation's writes go one at a time, so it also lowers how
+  many an organisation can make a second (ADR 0007).
+- **KMS becomes part of being up.** If KMS cannot be reached, nothing can be
+  decided or approved until it can, and agents that fail closed are held.
+  A call to KMS is given up after 2 seconds.
+- **Cost.** $1 a month for the key and about $0.15 for every 10,000
+  signatures (AWS's price list, December 2026). An action is usually two
+  events, so about $0.03 for every 1,000 checked actions.
+- **Going back** is the same two commands with `local`.
+
+The identity on the server can still ask KMS to sign. What it cannot do is
+take the key away, and every signature it asks for is in AWS's own log.
+Sealing (ADR 0009) is what makes history impossible to rewrite.
+
 ## Known gaps
 
 - One machine: no standby. ADR 0008.
-- The evidence key is in `.env`, not KMS. ADR 0008.
+- The evidence key is in `.env` unless KMS signing is turned on (above).
 - A rollback is a redeploy, about as long as a deploy.
 - Logs stay in Docker on the box. No alerting yet.
