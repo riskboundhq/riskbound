@@ -111,6 +111,11 @@ import {
   OperatorController,
 } from './modules/waitlist/invites.controller';
 import { INVITES, InvitesService } from './modules/waitlist/invites.service';
+import { OperatorSignInController } from './modules/operator-signin/operator-signin.controller';
+import {
+  OPERATOR_SIGNIN,
+  OperatorSignInService,
+} from './modules/operator-signin/operator-signin.service';
 import { RUN_CONTROL, RunControlService } from './modules/limits/run';
 import { RunControlController } from './modules/limits/run.controller';
 import { TracesController } from './modules/traces/traces.controller';
@@ -153,6 +158,7 @@ const CONTROLLERS = [
   RunControlController,
   UsageController,
   OperatorController,
+  OperatorSignInController,
   InvitesController,
   WatchController,
   SlackController,
@@ -409,6 +415,19 @@ const PROVIDERS: Provider[] = [
     inject: [DB, CLOCK, ENV],
     useFactory: (db: Db, clock: Clock, env: Env) =>
       new InvitesService(db, clock, env.WAITLIST, env.RISKBOUND_OPERATOR_KEY),
+  },
+  {
+    // The operator's console signs people in with passkeys (ADR 0036). On
+    // only where the rest of the operator's routes are.
+    provide: OPERATOR_SIGNIN,
+    inject: [DB, CLOCK, RATE_LIMITER, ENV],
+    useFactory: (db: Db, clock: Clock, limiter: RateLimiter, env: Env) =>
+      new OperatorSignInService(
+        db,
+        clock,
+        limiter,
+        env.WAITLIST && Boolean(env.RISKBOUND_OPERATOR_KEY),
+      ),
   },
   {
     provide: WAITLIST,
