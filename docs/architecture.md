@@ -52,6 +52,9 @@ Order matters. Cheap, absolute checks run first, and every step fails closed.
    killed agent: `block`.
 3. **Kill switch.** A tenant-wide switch blocks every agent at once.
 4. **Limits.** Per-agent rate limit and daily spending cap. Over either: `block`.
+   The day's spend is read from running totals the database keeps for each
+   agent and minute, so the cost does not grow with the agent's history
+   (ADR 0032).
 5. **Behaviour.** The behaviour model compares the action with the agent's
    learned normal and adds `context.behaviour` (ADR 0021). It never decides
    and never blocks; if it cannot read the history it says so.

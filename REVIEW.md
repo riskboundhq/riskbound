@@ -119,6 +119,10 @@ Not blocking by themselves, but look for them in every pull request.
   there is paid on every action. Ask whether it can run after the answer,
   as the result report and trace steps do. A change that could move the
   numbers should come with a run of `npm run bench`.
+- **A read on the decision path that grows with history.** A check must
+  cost the same for an agent's first action and its ten-thousandth. Sums
+  and counts over `decisions` belong in the running totals (ADR 0032), not
+  in a query on each check.
 - **Long work on the API's one process.** A loop that evaluates many
   policies, or anything else that takes more than a few milliseconds
   without giving way, stalls every live decision. Policy replay gives way

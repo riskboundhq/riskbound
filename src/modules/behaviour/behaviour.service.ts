@@ -1,7 +1,7 @@
-import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { NotFoundError } from '../../common/errors';
 import type { Db } from '../../db/types';
-import { agents, decisions, type DecisionStatus } from '../../db/schema';
+import { agentMinutes, agents, decisions, type DecisionStatus } from '../../db/schema';
 import {
   assess,
   buildProfile,
@@ -210,20 +210,32 @@ export class BehaviourService {
     };
   }
 
-  // Every attempt counts toward a burst, accepted or not.
+  // Every attempt counts toward a burst, accepted or not. Whole minutes come
+  // from the running totals (docs/adr/0032). The part of a minute at the
+  // start of the window is counted from the decisions themselves, so the
+  // answer is exact and never reads more than a minute of them.
   private async countSince(
     tenantId: string,
     agentId: string,
     since: Date,
   ): Promise<number> {
+    const firstWholeMinute = new Date(Math.ceil(since.getTime() / 60_000) * 60_000);
+    // One statement, so the count costs one trip to the database.
+    const part = sql`(
+      select count(*) from ${decisions}
+      where ${decisions.tenantId} = ${tenantId}
+        and ${decisions.agentId} = ${agentId}
+        and ${decisions.createdAt} >= ${since.toISOString()}::timestamptz
+        and ${decisions.createdAt} < ${firstWholeMinute.toISOString()}::timestamptz
+    )`;
     const [row] = await this.deps.db
-      .select({ n: count() })
-      .from(decisions)
+      .select({ n: sql<string>`coalesce(sum(${agentMinutes.attempts}), 0) + ${part}` })
+      .from(agentMinutes)
       .where(
         and(
-          eq(decisions.tenantId, tenantId),
-          eq(decisions.agentId, agentId),
-          gte(decisions.createdAt, since),
+          eq(agentMinutes.tenantId, tenantId),
+          eq(agentMinutes.agentId, agentId),
+          gte(agentMinutes.minute, firstWholeMinute),
         ),
       );
     return Number(row?.n ?? 0);
