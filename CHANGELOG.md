@@ -6,6 +6,23 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.14.0 (2026-12-09)
+
+### Added
+
+- An agent key can be bound to its agent: `POST /v1/keys` takes `agents`. A bound key can ask, report and trace for those agents only, and cannot read another agent's decisions. A key made without `agents` may still name any agent, as before.
+- An organisation can refuse agent keys that are bound to no agent: `PUT /v1/keys/binding-rule`, or the Keys page. Off by default. Turning it on stops every unbound agent key at once, and the page says how many that is first.
+- The signed record of a decision now says whether the agent's name was proven by the key (`key_bound`), and the record of a new key names its agents.
+
+### Changed
+
+- `riskbound keys create` and `riskbound quickstart` bind the key they make to its agent, and `keys list` shows which agent each key is for. Against a server older than 0.14 the key is made as before and the CLI says so.
+- The Keys form asks which agent a key is for, the list shows it, and the first-run step binds its key. A key bound to no agent is marked.
+
+### Fixed
+
+- The coding-agent hook no longer lets an action run under `RISKBOUND_FAIL_OPEN=1` when Riskbound refuses its key (401 or 403). Failing open is for when Riskbound cannot be reached, not for when it has said no.
+
 ## 0.13.0 (2026-12-09)
 
 ### Added
