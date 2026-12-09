@@ -105,14 +105,28 @@ riskbound up
 ```
 
 `up` prints the dashboard URL and the first admin key, and saves the key to
-`~/.riskbound/credentials`. Then make a key for your agent and try a policy:
+`~/.riskbound/credentials`. Then see it decide:
 
 ```bash
-riskbound keys create --agent support-bot
+riskbound quickstart
 ```
 
+`quickstart` makes a starter refund policy live, registers a sample agent
+with a key, and checks three refunds as that agent. They are real checks, in
+the decision log and the evidence:
+
+```
+     $40.00    allowed             refund-small
+     $480.00   waits for a person  refund-needs-approval
+     $900.00   blocked             refund-hard-cap
+```
+
+The second one is waiting in the dashboard at `http://localhost:3210/approvals`.
+`quickstart` ends by printing the two lines your own agent needs:
+
 ```bash
-riskbound policy test refunds.cedar --tool refund --params '{"amount_minor": 4000}'
+export RISKBOUND_URL=http://localhost:8200
+export RISKBOUND_API_KEY=rb_agent_...
 ```
 
 `sh install.sh` from a checkout does the same. The installer takes `--dry-run`. Without the
@@ -127,17 +141,21 @@ import { createRiskbound, RiskboundBlockedError } from "@riskbound/sdk";
 
 const riskbound = createRiskbound({
   apiKey: process.env.RISKBOUND_API_KEY!,
-  baseUrl: "http://localhost:8200",
+  baseUrl: process.env.RISKBOUND_URL ?? "http://localhost:8200",
 });
+
+// Your real action. Here it only says what it would do.
+const payRefund = async (order: string, cents: number) => `refunded ${cents} on ${order}`;
 
 const refund = riskbound.guard("refund", { agent: "support-bot" });
 
 try {
   const result = await refund(
-    { order_id: "ord_2291", amount_minor: 48000, currency: "USD" },
-    () => payments.refund("ord_2291", 48000),
+    { order_id: "ord_2291", amount_minor: 4000, currency: "USD" },
+    () => payRefund("ord_2291", 4000),
   );
   // result.outcome is "allow" or "ask_human"; result.value is what the action returned.
+  console.log(result.outcome, result.value);
 } catch (err) {
   if (err instanceof RiskboundBlockedError) {
     // err.reasons says why: a policy id, "spend_cap", "kill_switch", ...

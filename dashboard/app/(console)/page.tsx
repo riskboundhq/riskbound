@@ -2,10 +2,11 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { ApprovalsList } from "@/components/approvals-list";
 import { DecisionsTable } from "@/components/decisions-table";
+import { GetStarted } from "@/components/get-started";
 import { KillSwitchControl } from "@/components/kill-switch";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Loading, PageHeader, SectionTitle, Tile } from "@/components/page-header";
-import { api, requireSession, setupState } from "@/lib/api";
+import { api, requireSession } from "@/lib/api";
 import { can } from "@/lib/roles";
 
 export default function OverviewPage() {
@@ -19,7 +20,7 @@ export default function OverviewPage() {
       </PageHeader>
 
       <Suspense fallback={null}>
-        <SetupNote />
+        <GetStarted />
       </Suspense>
 
       <Suspense fallback={<Loading rows={2} />}>
@@ -152,20 +153,6 @@ async function Recent() {
 }
 
 // A self-hosted install that is not set up yet points to the first-run page.
-async function SetupNote() {
-  const state = await setupState();
-  if (state?.mode !== "self_host" || state.done) return null;
-  return (
-    <p role="status" className="rounded-md border border-amber-400/40 px-3 py-2 text-sm">
-      Setup is not finished: agents cannot act until there is an agent key and a live policy.{" "}
-      <Link href="/setup" className="underline underline-offset-4">
-        Finish first-run setup
-      </Link>
-      .
-    </p>
-  );
-}
-
 // Checked actions this month, and how much of the allowance is used when
 // the server sets one (a hosted service). Nothing on an older backend.
 async function UsageNote() {

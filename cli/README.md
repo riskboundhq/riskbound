@@ -36,20 +36,49 @@ migrations, starts everything, waits until it is healthy, and prints:
 ```
 Riskbound is running.
   Dashboard  http://localhost:3210
-  API        http://localhost:8000
+  API        http://localhost:8200
 
   Admin key  rb_admin_...
   Saved to ~/.riskbound/credentials (mode 600). It is not shown again.
 ```
 
-Sign in to the dashboard with that key. Then give your agent a key of its own:
+Sign in to the dashboard with that key. Then see it decide:
 
 ```bash
-riskbound keys create --agent support-bot
+riskbound quickstart
 ```
 
-And try a policy before it goes live. With `refunds.cedar` from
-`docs/use-case-refunds.md`:
+```
+1. Made the starter refund policy live: up to $100 runs, up to $500 waits
+   for a person, more is blocked.
+2. Registered the agent support-bot ($2,000 a day, 30 actions a minute) and made its key.
+3. Checked three sample refunds as the agent:
+
+     $40.00    allowed             refund-small
+     $480.00   waits for a person  refund-needs-approval
+     $900.00   blocked             refund-hard-cap
+
+One is waiting for a person. Approve or refuse it in the dashboard:
+  http://localhost:3210/approvals
+
+Put the same check in your own agent:
+
+  export RISKBOUND_URL=http://localhost:8200
+  export RISKBOUND_API_KEY=rb_agent_...
+```
+
+The three checks are real: they are in the decision log and in the evidence.
+A policy that is already live is left as it is, and running `quickstart`
+again makes another key and three more checks.
+
+To give another agent a key of its own:
+
+```bash
+riskbound keys create --agent billing-bot
+```
+
+And to try a policy of your own before it goes live, save the rules from
+`docs/use-case-refunds.md` as `refunds.cedar`, change them, and run:
 
 ```bash
 riskbound policy test refunds.cedar --tool refund --params '{"amount_minor": 48000}'
@@ -76,6 +105,7 @@ riskbound policy push refunds.cedar
 | `logs [service] [-f] [--tail <n>]` | Logs of `api`, `dashboard`, `gateway`, `postgres` or `redis` |
 | `upgrade [--version <tag>]` | New compose file, newer images, migrations, restart |
 | `uninstall [--yes]` | Deletes the containers, the data volumes and the install folder. Asks first |
+| `quickstart [--agent <name>]` | Makes a starter refund policy live if no policy is, registers a sample agent with a key, and checks three sample refunds as that agent: one allowed, one held, one blocked. Prints the two variables an agent needs |
 | `keys create --agent <name>` | Registers the agent if it is new and makes an agent key. Shown once |
 | `keys list [--json]` | Every key of the tenant: admin, agent and gateway |
 | `policy test <file> --tool <tool> [--params <json>] [--expect <outcome>]` | Tries a Cedar file with the simulator. Nothing is stored |
@@ -91,8 +121,12 @@ Every command takes `--dir <path>` to pick the install. Without it: the
 `RISKBOUND_HOME` variable, then `./riskbound/` if `init --here` made one, then
 `~/.riskbound/`.
 
-`keys` and `policy` use `RISKBOUND_API_URL` and `RISKBOUND_ADMIN_KEY` when both
-are set, so they also work against a Riskbound server elsewhere.
+`quickstart`, `keys` and `policy` use `RISKBOUND_URL` and `RISKBOUND_ADMIN_KEY`
+when both are set, so they also work against a Riskbound server elsewhere.
+`RISKBOUND_API_URL`, the older name for `RISKBOUND_URL`, still works.
+
+The API listens on port 8200 in a new install. An install made before 0.13
+keeps port 8000: its port is in `config.json`.
 
 A cases file for `policy test`:
 

@@ -159,6 +159,27 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # The command-line tool. The release builds and tests it from a tag; this
+  # runs the same checks on a pull request, so a release cannot be the first
+  # place a CLI test fails.
+  cli:
+    runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cli/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
   gateway:
     runs-on: ubuntu-latest
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}

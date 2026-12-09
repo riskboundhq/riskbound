@@ -20,7 +20,9 @@ npm run dev        # http://localhost:3210
 Sign in with an admin API key and your name. A backend in self-host mode
 prints one on its first start, and the login page then links to the
 first-run page, `/setup`, which makes an agent key and loads a starter
-policy. `npm run db:seed:dev` in the backend also prints one. With
+policy. The Overview shows the same first steps to any organisation, hosted
+or self-hosted, until its first action has been checked: add an agent with
+its key, make a starter policy live, and put the check in the agent's code. `npm run db:seed:dev` in the backend also prints one. With
 Enterprise, you can also sign in with SSO (below). The Keys page makes, lists and revokes keys.
 
 ## How sign-in works

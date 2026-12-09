@@ -7,8 +7,15 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { api, hasFeature, hasRoute, serverEdition, type Api } from '../src/api';
-import { REPO_DIR, RUN_DIR } from '../src/stack';
-import { apiUrl, evidencePublicKeyFile, tenant, type Tenant } from '../src/target';
+import { createRiskbound } from '@riskbound/sdk';
+import { createTenant, REPO_DIR, RUN_DIR } from '../src/stack';
+import {
+  apiUrl,
+  evidencePublicKeyFile,
+  isLocal,
+  tenant,
+  type Tenant,
+} from '../src/target';
 
 let t: Tenant;
 let admin: Api;
@@ -29,7 +36,9 @@ test('standards packs: list, report and a signed export that checks out', async 
   test.skip(!(await hasRoute(admin, '/v1/standards')), 'No /v1/standards on this server');
 
   const list = await admin.get('/v1/standards');
-  const frameworks: Array<{ id: string }> = Array.isArray(list) ? list : (list.frameworks ?? []);
+  const frameworks: Array<{ id: string }> = Array.isArray(list)
+    ? list
+    : (list.frameworks ?? []);
   expect(frameworks.length).toBeGreaterThan(0);
   const id = frameworks[0]!.id;
 
@@ -38,7 +47,10 @@ test('standards packs: list, report and a signed export that checks out', async 
   // An unknown framework is a 404, not an empty pass.
   expect((await admin.raw('GET', '/v1/standards/no-such-framework')).status).toBe(404);
 
-  const exported = await admin.raw('GET', `/v1/standards/${encodeURIComponent(id)}/export`);
+  const exported = await admin.raw(
+    'GET',
+    `/v1/standards/${encodeURIComponent(id)}/export`,
+  );
   expect(exported.status).toBe(200);
   const signed = exported.body as { pack?: unknown; signature?: unknown };
   expect(signed.pack).toBeTruthy();
@@ -117,6 +129,104 @@ test('SSO: settings are readable and a sign-in for an unknown tenant fails close
   // required. The core flow 4 already does this through the browser.
 });
 
+test('first run: a new organisation gets from nothing to a checked action in the dashboard', async ({
+  page,
+}) => {
+  test.skip(!isLocal, "Making an organisation is a person's job on a shared server");
+  // A new organisation with nothing in it: no agent, no key, no policy.
+  const name = `E2E First Run ${t.runId}`;
+  const made = createTenant([name]);
+  expect(made.code, made.stderr).toBe(0);
+  const adminKey = /Admin key: (\S+)/.exec(made.stdout)![1]!;
+  const fresh = api(adminKey);
+  await page.context().clearCookies();
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Newcomer');
+  await page.getByLabel('Admin API key').fill(adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  // The Overview says what to do, and nothing is done yet.
+  const box = page.getByTestId('get-started');
+  await expect(box).toBeVisible();
+  await expect(page.getByTestId('first-run-1')).toContainText('to do');
+  await expect(page.getByTestId('first-run-2')).toContainText('to do');
+
+  // Step 1: the agent and its key, shown once.
+  await page
+    .getByTestId('first-run-1')
+    .getByRole('button', { name: 'Make agent key' })
+    .click();
+  const agentKey = (await page.getByTestId('new-key').textContent())!.trim();
+  expect(agentKey).toMatch(/^rb_agent_/);
+  const agents: Array<{ key: string }> = await fresh.get('/v1/agents');
+  expect(agents.map((a) => a.key)).toEqual(['support-bot']);
+
+  // Step 2: the starter policy, live, and what it answers for three samples.
+  await page
+    .getByTestId('first-run-2')
+    .getByRole('button', { name: 'Load starter policy' })
+    .click();
+  await expect(page.getByTestId('first-run-2')).toContainText('done');
+  await page.getByRole('button', { name: 'Try three sample refunds' }).click();
+  const samples = page.getByTestId('sample-checks');
+  await expect(samples).toContainText('refund-small');
+  await expect(samples).toContainText('refund-needs-approval');
+  await expect(samples).toContainText('refund-hard-cap');
+  // The samples were only tried: nothing was recorded.
+  expect(await fresh.get('/v1/decisions?limit=5')).toEqual([]);
+
+  // Step 3 names the address agent code should use.
+  await expect(page.getByTestId('first-run-exports')).toContainText(
+    `RISKBOUND_URL=${apiUrl}`,
+  );
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/first-run.png`,
+      fullPage: true,
+    });
+  }
+
+  // The agent's own code, with the key from step 1.
+  const refund = createRiskbound({ apiKey: agentKey, baseUrl: apiUrl }).guard('refund', {
+    agent: 'support-bot',
+  });
+  const result = await refund(
+    { order_id: 'first', amount_minor: 4000, currency: 'USD' },
+    () => 'done',
+  );
+  expect(result).toMatchObject({ ran: true, outcome: 'allow' });
+
+  // With one action checked, the box is gone and the decision is listed.
+  await page.reload();
+  await expect(page.getByText('refund-small').first()).toBeVisible();
+  await expect(page.getByTestId('get-started')).toHaveCount(0);
+
+  // A second agent, from the Agents page.
+  await page.goto('/agents');
+  await page.getByTestId('add-agent').getByRole('button', { name: 'Add agent' }).click();
+  await page.getByLabel('Name in code').fill('billing-bot');
+  await page.getByLabel('Daily spending cap (USD)').fill('250');
+  await page.getByLabel('Actions a minute').fill('20');
+  await page.getByRole('button', { name: 'Add agent' }).last().click();
+  await expect(page.getByTestId('agent-added')).toContainText('billing-bot');
+  const after: Array<{
+    key: string;
+    dailySpendCapMinor: number | null;
+    ratePerMinute: number | null;
+  }> = await fresh.get('/v1/agents');
+  expect(after.find((a) => a.key === 'billing-bot')).toMatchObject({
+    dailySpendCapMinor: 25_000,
+    ratePerMinute: 20,
+  });
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/agents-add.png`,
+      fullPage: true,
+    });
+  }
+});
+
 test('SSO: an admin sets up sign-in on the settings page', async ({ page }) => {
   test.skip(
     !(await hasFeature(admin, 'sso', '/v1/sso')),
@@ -177,14 +287,19 @@ test('Community: Enterprise routes answer 402 with a clear message', async () =>
   for (const path of ['/v1/insure/exposure', '/v1/insure/pack', '/v1/sso']) {
     const res = await admin.raw('GET', path);
     expect(res.status, path).toBe(402);
-    expect((res.body as { message?: string }).message).toMatch(/part of Riskbound Enterprise/);
+    expect((res.body as { message?: string }).message).toMatch(
+      /part of Riskbound Enterprise/,
+    );
   }
   const seal = await admin.raw('POST', '/v1/events/seal');
   expect(seal.status).toBe(402);
 });
 
 test('gateway keys: only a gateway key may claim a decision came through the gateway', async () => {
-  test.skip(!(await hasRoute(admin, '/v1/gateway-keys')), 'No /v1/gateway-keys on this server');
+  test.skip(
+    !(await hasRoute(admin, '/v1/gateway-keys')),
+    'No /v1/gateway-keys on this server',
+  );
 
   // The admin key says it is the gateway. It is not, so it is blocked and
   // recorded.

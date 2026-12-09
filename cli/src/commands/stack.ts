@@ -62,7 +62,9 @@ export async function init(ctx: Context, opts: InitOptions): Promise<Install> {
     imageOwner: (opts.owner ?? ctx.env.RISKBOUND_IMAGE_OWNER ?? DEFAULT_IMAGE_OWNER).toLowerCase(),
     imageTag: opts.imageTag ?? ctx.env.RISKBOUND_VERSION ?? ctx.version,
     projectName: projectNameFor(dir, ctx.home),
-    apiPort: opts.apiPort ?? 8000,
+    // The port every SDK sample and guide uses. An install made before 0.13
+    // keeps the port in its config.json (8000).
+    apiPort: opts.apiPort ?? 8200,
     dashboardPort: opts.dashboardPort ?? 3210,
     gatewayPort: opts.gatewayPort ?? 8310,
     gateway: false,
@@ -205,7 +207,7 @@ async function start(ctx: Context, install: Install, opts: { pull: boolean }): P
   }
   if (fresh) {
     ctx.io.out('');
-    ctx.io.out('Next: riskbound keys create --agent support-bot');
+    ctx.io.out('Next: riskbound quickstart');
   }
 }
 

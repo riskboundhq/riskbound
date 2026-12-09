@@ -10,3 +10,21 @@ export function serverEnv() {
   }
   return { apiUrl: apiUrl.replace(/\/+$/, ""), secret };
 }
+
+// The address agent code uses to reach the API, for the first-run steps.
+// RISKBOUND_PUBLIC_API_URL says it outright. Without it, RISKBOUND_API_URL
+// is used when it looks like an address the outside can reach. In a compose
+// stack that address is a service name such as http://api:8000, which means
+// nothing outside it, so then there is none to show.
+export function publicApiUrl(): string | null {
+  const stated = process.env.RISKBOUND_PUBLIC_API_URL?.trim().replace(/\/+$/, "");
+  if (stated) return stated;
+  const internal = process.env.RISKBOUND_API_URL?.trim().replace(/\/+$/, "");
+  if (!internal) return null;
+  try {
+    const host = new URL(internal).hostname;
+    return host.includes(".") || host === "localhost" ? internal : null;
+  } catch {
+    return null;
+  }
+}
