@@ -220,6 +220,7 @@ export class PolicyReplayService {
             spentTodayMinor: spent.get(row.id) ?? 0,
             behaviour: behaviourOf(row.behaviour),
             screening: screeningOf(row.screening, row.params),
+            run: row.runSeen,
           }),
         });
       } catch {

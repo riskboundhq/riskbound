@@ -82,6 +82,7 @@ curl -s -X POST "$RISKBOUND_URL/v1/agents" \
 | `name` | A name people read in the dashboard |
 | `daily_spend_cap_minor` | Most the agent may spend in a day, in cents. `200000` is $2,000. It counts the `amount_minor` param |
 | `rate_per_minute` | Most actions per minute |
+| `run_max_actions`, `run_max_spend_minor`, `run_max_minutes` | Optional. The budget for one run of the agent: checked actions, spend in cents, and minutes since the run's first action. Counts only actions that name their run, as `run.guard` and the gateway do |
 
 **Amounts are always whole numbers in minor units**, such as cents. $480.00
 is `48000`. Riskbound rejects fractions.

@@ -15,6 +15,7 @@ import {
   type DecisionStatus,
   type DecisionVia,
   type Outcome,
+  type RunSeen,
 } from '../../db/schema';
 import type { Db } from '../../db/types';
 import type { ApprovalNotifier } from '../approvals/notifier';
@@ -22,6 +23,7 @@ import type { BehaviourService } from '../behaviour/behaviour.service';
 import { unavailable, type Assessment } from '../behaviour/profile';
 import type { AlertsService } from '../alerts/alerts.service';
 import type { RateLimiter } from '../limits/rate-limiter';
+import { overBudget, runState } from '../limits/run';
 import { spentTodayMinor } from '../limits/spend';
 import {
   buildPolicyContext,
@@ -56,7 +58,8 @@ export interface DecideInput {
   // output, say. It is read and hashed, never stored (docs/adr/0027).
   screen?: Record<string, string>;
   // The run and step this action belongs to, when the caller keeps a trace
-  // (docs/adr/0029). Recorded, never read by the pipeline.
+  // (docs/adr/0029). The run id is also what a run budget and a run stop
+  // go by (docs/adr/0033). The step id is recorded and never read.
   runId?: string;
   stepId?: string;
 }
@@ -214,11 +217,15 @@ export class DecisionsService {
       console.error('content screening failed', err);
     }
 
+    // Filled in by evaluate when the action names a run: what the run had
+    // used before this action.
+    const seen: { run: RunSeen | null } = { run: null };
     const verdict = untrustedGatewayClaim
       ? block('via_not_trusted')
       : !screening
         ? block('screening_error')
         : await this.evaluate({
+            seen,
             tenantId,
             killSwitch: tenant.killSwitch,
             agent,
@@ -260,6 +267,7 @@ export class DecisionsService {
             screening: screeningStored,
             runId: input.runId ?? null,
             stepId: input.stepId ?? null,
+            runSeen: seen.run,
             dryRunSupported: input.dryRunSupported ?? false,
             createdAt: now,
             updatedAt: now,
@@ -296,7 +304,11 @@ export class DecisionsService {
             behaviour: behaviourRecord,
             screening: screeningStored,
             ...(input.runId
-              ? { run_id: input.runId, step_id: input.stepId ?? null }
+              ? {
+                  run_id: input.runId,
+                  step_id: input.stepId ?? null,
+                  ...(seen.run ? { run: seen.run } : {}),
+                }
               : {}),
           },
         });
@@ -337,6 +349,7 @@ export class DecisionsService {
       reasons: verdict.reasons,
       behaviour: { learned: behaviour.learned, score: behaviour.score },
       findings: screening?.findings.map((f) => f.code) ?? [],
+      runId: input.runId ?? null,
     });
 
     return this.view(created.decisionId, tenantId, caller);
@@ -455,6 +468,7 @@ export class DecisionsService {
   }
 
   private async evaluate(args: {
+    seen: { run: RunSeen | null };
     tenantId: string;
     killSwitch: boolean;
     agent: typeof agents.$inferSelect | undefined;
@@ -474,6 +488,12 @@ export class DecisionsService {
 
     let spentToday = 0;
     try {
+      // A stopped run is refused before it uses any of the agent's rate.
+      if (input.runId) {
+        const run = await runState(db, tenantId, input.runId, agent.id, now);
+        if (run.stopped) return block('run_stopped');
+        args.seen.run = run.seen;
+      }
       if (agent.ratePerMinute !== null) {
         const within = await limiter.hit(
           `rl:${tenantId}:${agent.id}`,
@@ -490,6 +510,8 @@ export class DecisionsService {
       ) {
         return block('spend_cap');
       }
+      const over = args.seen.run && overBudget(agent, args.seen.run, amountMinor);
+      if (over) return block(over);
     } catch (err) {
       console.error('limit check failed', err);
       return block('limit_error');
@@ -514,6 +536,7 @@ export class DecisionsService {
           spentTodayMinor: spentToday,
           behaviour,
           screening,
+          run: args.seen.run,
         }),
         dryRunSupported: input.dryRunSupported ?? false,
       });

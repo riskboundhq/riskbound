@@ -32,6 +32,11 @@ export const CONTROL_REASONS = new Set([
   'agent_killed',
   'rate_limited',
   'spend_cap',
+  // A run's budget or a stopped run (ADR 0033).
+  'run_stopped',
+  'run_action_cap',
+  'run_spend_cap',
+  'run_time_cap',
   'no_active_policy',
   // A key that is not a gateway key said it was the gateway (ADR 0012).
   'via_not_trusted',

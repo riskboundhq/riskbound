@@ -95,11 +95,15 @@ With `AsyncRiskbound`, write `async with rb.run(...) as run:`,
 
 - **Text never leaves your process, unless you ask.** `s.io` hashes each
   text here and sends only its name, length and SHA-256.
-- **A trace never changes what a guard does.** `run.guard` decides exactly
-  as `guard` does, and each call is recorded as a tool step. Steps are sent
-  in the background: on a daemon thread for `Riskbound`, as a task for
-  `AsyncRiskbound`. If they cannot be sent, `on_error` is called and
-  nothing else changes.
+- **Steps never change what a guard does.** Each `run.guard` call is
+  recorded as a tool step. Steps are sent in the background: on a daemon
+  thread for `Riskbound`, as a task for `AsyncRiskbound`. If they cannot be
+  sent, `on_error` is called and nothing else changes.
+- **`run.guard` tells Riskbound which run the action is in.** So the
+  agent's budget for one run applies, and a person can stop this run
+  without stopping the agent. A guard in a run over its budget is blocked
+  with `run_action_cap`, `run_spend_cap` or `run_time_cap`, and one in a
+  stopped run with `run_stopped`. Begin a new run to go on.
 - **A decision can join a run that another client records.** Pass
   `trace=TraceLink(run.id, step.id)` to an ordinary guard call. The decision
   is tied to that step and no new step is recorded. `run.guard` does this

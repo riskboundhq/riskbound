@@ -87,8 +87,31 @@ export interface Agent {
   status: "active" | "paused" | "killed";
   dailySpendCapMinor: number | null;
   ratePerMinute: number | null;
+  // The budget for one run of the agent. Null means no limit. Missing on a
+  // backend from before run budgets.
+  runMaxActions?: number | null;
+  runMaxSpendMinor?: number | null;
+  runMaxMinutes?: number | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// What a run has used so far, by agent, and whether a person stopped it.
+export interface RunControl {
+  runId: string;
+  stopped: { at: string; by: string; reason: string | null } | null;
+  agents: {
+    agent: string;
+    actions: number;
+    spentMinor: number;
+    firstAt: string;
+    lastAt: string;
+    budget: {
+      maxActions: number | null;
+      maxSpendMinor: number | null;
+      maxMinutes: number | null;
+    };
+  }[];
 }
 
 export interface PolicyVersion {
@@ -557,6 +580,7 @@ export const ALERT_KINDS = [
   "risk_score_high",
   "kill_switch_on",
   "evidence_check_failed",
+  "run_limit_reached",
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 

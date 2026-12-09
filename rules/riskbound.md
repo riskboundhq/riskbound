@@ -178,8 +178,8 @@ when { context.amount_minor > 50000 };
 - **No rule means block.** A tool no policy names is blocked.
 - **No floats.** Compare whole numbers.
 - Riskbound adds `context.tool`, `context.agent`,
-  `context.spent_today_minor`, `context.behaviour` and
-  `context.screening`. A call cannot overwrite them. Their keys are in
+  `context.spent_today_minor`, `context.behaviour`,
+  `context.screening` and `context.run`. A call cannot overwrite them. Their keys are in
   `policies/README.md`.
 - Start from a template in `policies/` when one fits.
 

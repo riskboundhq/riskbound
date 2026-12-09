@@ -30,6 +30,14 @@ const simulateSchema = z.object({
   params: z.record(z.unknown()).default({}),
   dry_run_supported: z.boolean().default(false),
   spent_today_minor: z.number().int().nonnegative().default(0),
+  // What the run has used so far, to try a rule that reads context.run.
+  run: z
+    .object({
+      actions: z.number().int().nonnegative().default(0),
+      spent_minor: z.number().int().nonnegative().default(0),
+      minutes: z.number().int().nonnegative().default(0),
+    })
+    .optional(),
 });
 
 const replaySchema = z
@@ -83,6 +91,7 @@ export class PolicyController {
       params: body.params,
       dryRunSupported: body.dry_run_supported,
       spentTodayMinor: body.spent_today_minor,
+      run: body.run,
     });
   }
 

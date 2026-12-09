@@ -98,7 +98,9 @@ a path that fails closed.
 | `GET /v1/runs`, `GET /v1/runs/:id` | admin | Runs, and one run with its steps and decisions |
 | `GET /v1/runs/:id/verify` | admin | Checks a closed run against the evidence log |
 
-`POST /v1/decisions` takes an optional `run_id` and `step_id`.
+`POST /v1/decisions` takes an optional `run_id` and `step_id`. Since ADR
+0033 the pipeline reads the run id, for a run's budget and stop. It still
+never reads a step.
 
 - Run and step ids are made by the caller, so steps can be sent in batches
   and sent again safely: a step that is already stored is left as it was.
