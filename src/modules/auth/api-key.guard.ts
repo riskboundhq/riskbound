@@ -9,6 +9,7 @@ import {
   createParamDecorator,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { ForbiddenError } from '../../common/errors';
 import type { ApiKeyRole } from '../../db/schema';
 import { bindRequestTenant } from '../../db/tenant-scope';
 import {
@@ -82,6 +83,15 @@ export class ApiKeyGuard implements CanActivate {
     if (allowed && !allowed.includes(principal.role)) {
       throw new ForbiddenException(
         `This route needs a key with role: ${allowed.join(' or ')}`,
+      );
+    }
+
+    // An organisation can refuse agent keys that are bound to no agent
+    // (docs/adr/0034). Such a key then does nothing at all, whatever it asks.
+    if (principal.role === 'agent' && !principal.bound && principal.boundKeysOnly) {
+      throw new ForbiddenError(
+        'key_not_bound',
+        'This organisation only accepts agent keys that are bound to an agent. Make a new key for the agent and use that one',
       );
     }
 

@@ -187,9 +187,23 @@ describe('keys', () => {
     const made = await keysCreate(f.ctx, { dir: f.dir, agent: 'support-bot' });
     expect(made.key).toBe('rb_agent_new');
     expect(f.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['POST /v1/agents', 'POST /v1/keys']);
-    expect(f.requests[1]!.body).toMatchObject({ name: 'support-bot', role: 'agent' });
+    // The key is asked for the agent it is named after, and no other.
+    expect(f.requests[1]!.body).toMatchObject({ name: 'support-bot', role: 'agent', agents: ['support-bot'] });
     expect(f.requests[1]!.auth).toBe('Bearer rb_admin_x');
     expect(f.out.join('\n')).toContain('rb_agent_new');
+    // This stand-in answers as a server from before bound keys does.
+    expect(f.out.join('\n')).toContain('older than 0.14');
+  });
+
+  it('says the key is for one agent when the server binds it', async () => {
+    const f = await withKey([
+      { method: 'POST', path: '/v1/agents', status: 201, body: {} },
+      { method: 'POST', path: '/v1/keys', status: 201, body: { id: '1', key: 'rb_agent_new', role: 'agent', agents: ['support-bot'] } },
+    ]);
+    await keysCreate(f.ctx, { dir: f.dir, agent: 'support-bot' });
+    const text = f.out.join('\n');
+    expect(text).toContain('works for support-bot and no other agent');
+    expect(text).not.toContain('older than');
   });
 
   it('explains a server without /v1/keys', async () => {
@@ -268,6 +282,8 @@ describe('quickstart', () => {
     ]);
     expect(f.requests[1]!.body).toMatchObject({ source: STARTER_POLICY });
     expect(f.requests[3]!.body).toMatchObject({ key: 'support-bot', daily_spend_cap_minor: 200_000, rate_per_minute: 30 });
+    // The key is bound to the agent it was made for.
+    expect(f.requests[4]!.body).toMatchObject({ role: 'agent', agents: ['support-bot'] });
     // The policy, the agent and the key are made with the admin key. The
     // three checks are asked with the agent's own key, as its code would.
     expect(f.requests.slice(0, 5).every((r) => r.auth === 'Bearer rb_admin_x')).toBe(true);

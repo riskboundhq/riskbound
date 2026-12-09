@@ -23,6 +23,7 @@ import type { BehaviourService } from '../behaviour/behaviour.service';
 import { unavailable, type Assessment } from '../behaviour/profile';
 import type { AlertsService } from '../alerts/alerts.service';
 import type { RateLimiter } from '../limits/rate-limiter';
+import { agentsHeldTo } from '../auth/api-keys.service';
 import { overBudget, runState } from '../limits/run';
 import { spentTodayMinor } from '../limits/spend';
 import {
@@ -68,8 +69,10 @@ export interface DecideInput {
 export interface Caller {
   role: ApiKeyRole;
   keyId: string;
-  // For a gateway key, the agents it may act for.
+  // The agents the key may act for: a gateway key's always, an agent key's
+  // when `bound` (docs/adr/0034).
   agents: readonly string[];
+  bound?: boolean;
 }
 
 export interface DecisionView {
@@ -156,15 +159,20 @@ export class DecisionsService {
   ): Promise<DecisionView> {
     const { db, clock } = this.deps;
 
-    // A gateway key acts only for the agents it is bound to. Anything else
-    // is refused before it is looked at or recorded: the agent did not ask.
+    // A gateway key, and an agent key that is bound, act only for their
+    // agents. Anything else is refused before it is looked at or recorded:
+    // the agent did not ask.
     const gatewayKeyId = caller?.role === 'gateway' ? caller.keyId : null;
-    if (caller && gatewayKeyId && !caller.agents.includes(input.agent)) {
+    const heldTo = caller ? agentsHeldTo(caller) : null;
+    if (caller && heldTo && !heldTo.includes(input.agent)) {
       throw new ForbiddenError(
         'agent_not_bound',
-        `This gateway key is not bound to agent "${input.agent}"`,
+        `This ${caller.role} key is not bound to agent "${input.agent}"`,
       );
     }
+    // Whether the agent's name was proven by the key, and not only said in
+    // the request. Recorded with the decision (docs/adr/0034).
+    const keyBound = heldTo !== null;
 
     if (input.idempotencyKey) {
       const existing = await this.findByIdempotencyKey(tenantId, input.idempotencyKey);
@@ -300,6 +308,7 @@ export class DecisionsService {
             approval_expires_at: expiresAt?.toISOString() ?? null,
             via,
             gateway_key_id: gatewayKeyId,
+            key_bound: keyBound,
             claimed_via: input.via ?? null,
             behaviour: behaviourRecord,
             screening: screeningStored,
@@ -454,15 +463,17 @@ export class DecisionsService {
     return this.view(decisionId, tenantId, caller);
   }
 
-  // A gateway key sees only decisions for the agents it is bound to. To it,
-  // any other decision does not exist.
+  // A gateway key, and an agent key that is bound, see only decisions for
+  // their agents. To them, any other decision does not exist: it cannot be
+  // read, and its result cannot be reported.
   private async assertVisible(tenantId: string, decisionId: string, caller?: Caller) {
-    if (caller?.role !== 'gateway') return;
+    const heldTo = caller ? agentsHeldTo(caller) : null;
+    if (!heldTo) return;
     const [row] = await this.deps.db
       .select({ agentKey: decisions.agentKey })
       .from(decisions)
       .where(and(eq(decisions.tenantId, tenantId), eq(decisions.id, decisionId)));
-    if (!row || !caller.agents.includes(row.agentKey)) {
+    if (!row || !heldTo.includes(row.agentKey)) {
       throw new NotFoundError('decision');
     }
   }
@@ -594,7 +605,8 @@ export class DecisionsService {
       .from(decisions)
       .where(and(eq(decisions.tenantId, tenantId), eq(decisions.id, decisionId)));
     if (!row) throw new NotFoundError('decision');
-    if (caller?.role === 'gateway' && !caller.agents.includes(row.agentKey)) {
+    const heldTo = caller ? agentsHeldTo(caller) : null;
+    if (heldTo && !heldTo.includes(row.agentKey)) {
       throw new NotFoundError('decision');
     }
 

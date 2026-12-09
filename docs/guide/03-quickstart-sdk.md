@@ -2,70 +2,41 @@
 
 In this page you will:
 
-1. check your keys,
-2. register your agent,
+1. register your agent,
+2. make the agent's key and check it,
 3. write your first policy,
 4. wrap the refund action with `guard()`, in TypeScript or Python,
 5. see allow, ask and block in the dashboard.
 
 ## Before you begin
 
-You need three values: your Riskbound URL, an admin key and an agent key.
-On a hosted Riskbound we give you the URL and the admin key. Running it
-yourself, the admin key is the one the API printed on its first start (see
-below). Put them in your shell:
+You need two values to start: your Riskbound URL and an admin key. On a
+hosted Riskbound you get the admin key when you create your organisation.
+Running it yourself, the admin key is the one the API printed on its first
+start (see below). Put them in your shell:
 
 ```bash
 export RISKBOUND_URL=https://<your Riskbound URL>
 export RISKBOUND_ADMIN_KEY=rb_admin_...
-export RISKBOUND_API_KEY=rb_agent_...
 ```
 
 - The **admin key** is for people and setup: rules, agents, approvals. Keep
   it out of agent code.
-- The **agent key** is for the agent. It can ask for decisions and nothing
-  else. It cannot approve its own requests.
-
-Make the agent key yourself with the admin key, on the dashboard's **Keys**
-page or with the API:
-
-```bash
-curl -s -X POST "$RISKBOUND_URL/v1/keys" \
-  -H "Authorization: Bearer $RISKBOUND_ADMIN_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"name": "support-bot", "role": "agent"}'
-```
-
-The answer holds the key in `key`. Each key is shown once. Riskbound keeps
-only a hash of it, so nobody can read it back. Keep both keys in your
-secret store. `GET /v1/keys` lists your keys by name and prefix, with when
-each was last used, and `POST /v1/keys/<id>/revoke` revokes one.
+- The **agent key** is for the agent. You make it in step 2. It can ask for
+  decisions for its own agent and nothing else. It cannot approve its own
+  requests.
 
 > **Trying it on your laptop first?** Install the `riskbound` command and
 > run `riskbound init`, `riskbound up` and `riskbound quickstart`, as in the
 > [main README](../../README.md#quickstart). `quickstart`
-> registers `support-bot`, makes the refund policy live and prints the two
-> lines to paste: `RISKBOUND_URL=http://localhost:8200` and
-> `RISKBOUND_API_KEY`, which are steps 2 and 3 below. Then go on from
-> step 4. Running step 2 yourself then answers
+> registers `support-bot`, makes its key and the refund policy, and prints
+> the two lines to paste: `RISKBOUND_URL=http://localhost:8200` and
+> `RISKBOUND_API_KEY`. That is steps 1 to 3 below, so go on from step 4.
+> Running step 1 yourself then answers
 > `Agent "support-bot" is already registered`, which is fine. The dashboard
 > does the same from its first-run steps on the Overview page.
 
-## Step 1. Check your keys
-
-```bash
-curl -s "$RISKBOUND_URL/v1/auth/key" -H "Authorization: Bearer $RISKBOUND_API_KEY"
-```
-
-You should see your tenant id and the key's role:
-
-```json
-{"tenantId":"3231bacf-...","role":"agent"}
-```
-
-A `401` means the key is wrong or has been revoked.
-
-## Step 2. Register the agent
+## Step 1. Register the agent
 
 Every agent must be registered before it can act. An unknown agent is
 always blocked. Registration also sets the agent's limits.
@@ -87,6 +58,48 @@ curl -s -X POST "$RISKBOUND_URL/v1/agents" \
 
 **Amounts are always whole numbers in minor units**, such as cents. $480.00
 is `48000`. Riskbound rejects fractions.
+
+## Step 2. Make the agent's key and check it
+
+Make a key for the agent with the admin key, on the dashboard's **Keys**
+page or with the API. `agents` says which agent the key is for:
+
+```bash
+curl -s -X POST "$RISKBOUND_URL/v1/keys" \
+  -H "Authorization: Bearer $RISKBOUND_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "support-bot", "role": "agent", "agents": ["support-bot"]}'
+```
+
+The answer holds the key in `key`. Each key is shown once. Riskbound keeps
+only a hash of it, so nobody can read it back. Keep both keys in your
+secret store. `GET /v1/keys` lists your keys by name and prefix, with the
+agents each is for and when each was last used, and
+`POST /v1/keys/<id>/revoke` revokes one.
+
+The key is **bound** to `support-bot`. It can ask for decisions, report
+results and send traces for that agent and no other, so the agent named in
+your record is the one the key proves. A key made without `agents` may name
+any agent; an admin can refuse such keys for the whole organisation on the
+Keys page.
+
+Put the key in your shell and check it:
+
+```bash
+export RISKBOUND_API_KEY=rb_agent_...
+```
+
+```bash
+curl -s "$RISKBOUND_URL/v1/auth/key" -H "Authorization: Bearer $RISKBOUND_API_KEY"
+```
+
+You should see your tenant id, the key's role and its agent:
+
+```json
+{"tenantId":"3231bacf-...","role":"agent","agents":["support-bot"]}
+```
+
+A `401` means the key is wrong or has been revoked.
 
 ## Step 3. Write your first policy
 

@@ -65,7 +65,10 @@ describe('keys: making, listing and revoking', () => {
       tenantId: t.tenantId,
       keyId: made.id,
       role: 'agent',
+      // Made with no agents: it may name any (docs/adr/0034).
       agents: [],
+      bound: false,
+      boundKeysOnly: false,
     });
 
     const [row] = await t.db.select().from(apiKeys).where(eq(apiKeys.id, made.id));
@@ -79,6 +82,7 @@ describe('keys: making, listing and revoking', () => {
       prefix: made.prefix,
       name: 'support bot',
       role: 'agent',
+      agents: [],
       actor: 'Ana',
     });
     expect(JSON.stringify(event)).not.toContain(made.key);

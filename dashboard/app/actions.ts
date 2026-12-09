@@ -499,7 +499,13 @@ export async function createKey(_prev: KeyState, form: FormData): Promise<KeySta
       refresh();
       return { created: { key: made.key, prefix: made.prefix, name, role } };
     }
-    const made = await api.createKey(name, role, by);
+    // An agent key is made for one agent, which it then cannot step outside
+    // of. Left empty, it may name any agent, where the organisation allows.
+    const agent = role === "agent" ? String(form.get("agent") ?? "").trim() : "";
+    if (agent && !AGENT_KEY.test(agent)) {
+      return { error: "Choose the agent this key is for." };
+    }
+    const made = await api.createKey(name, role, by, agent ? [agent] : undefined);
     refresh();
     return { created: { key: made.key, prefix: made.prefix, name, role } };
   } catch (err) {
@@ -508,6 +514,19 @@ export async function createKey(_prev: KeyState, form: FormData): Promise<KeySta
     }
     return { error: message(err) };
   }
+}
+
+// Turns "only accept agent keys bound to an agent" on or off. On, every
+// agent key bound to no agent stops working at once, so the page asks first.
+export async function setBoundKeysOnly(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  try {
+    await api.setBindingRule(form.get("on") === "true", by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
 }
 
 export async function revokeKey(_prev: ActionState, form: FormData): Promise<ActionState> {
@@ -545,7 +564,8 @@ export async function setupAgentKey(_prev: KeyState, form: FormData): Promise<Ke
       if (!(err instanceof ApiError && err.status === 409)) throw err;
     }
     const name = `${agent} key (first-run setup)`;
-    const made = await api.createKey(name, "agent", by);
+    // Bound to the agent it is made for.
+    const made = await api.createKey(name, "agent", by, [agent]);
     refresh();
     return { created: { key: made.key, prefix: made.prefix, name, role: "agent" } };
   } catch (err) {

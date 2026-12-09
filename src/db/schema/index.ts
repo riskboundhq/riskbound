@@ -29,6 +29,9 @@ export const tenants = pgTable('tenants', {
   // service that meters usage (docs/adr/0024). Null means the server's
   // default allowance; 0 means no limit.
   actionLimit: integer('action_limit'),
+  // When on, an agent key that is bound to no agent is refused, and none
+  // can be made (docs/adr/0034). Off by default.
+  boundKeysOnly: boolean('bound_keys_only').notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -261,6 +264,7 @@ export type EventType =
   | 'policy.activated'
   | 'agent.status_changed'
   | 'tenant.kill_switch_changed'
+  | 'tenant.bound_keys_only_changed'
   | 'slack.settings_changed'
   | 'slack.approver_changed'
   | 'gateway_key.created'
@@ -475,8 +479,10 @@ export const slackApprovers = pgTable(
 
 // ---- Gateway keys. See docs/adr/0012.
 
-// The agents one gateway key may decide for. Fixed when the key is created:
-// to change the list, issue a new key and revoke the old one.
+// The agents one key may decide for: every gateway key, and each agent key
+// that is bound (docs/adr/0034). Fixed when the key is created: to change
+// the list, issue a new key and revoke the old one. The table keeps the name
+// it had when only gateway keys were bound.
 export const gatewayKeyAgents = pgTable(
   'gateway_key_agents',
   {

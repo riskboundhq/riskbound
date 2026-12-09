@@ -252,6 +252,17 @@ export async function runHook(ctx: Context, stdin: string): Promise<number> {
       ...(input.tool_use_id ? { idempotency_key: `${config.agent}:${input.tool_use_id}` } : {}),
     });
   } catch (err) {
+    // An answer of "no" is not an outage. A key that is revoked, bound to
+    // another agent or refused by the organisation (docs/adr/0034) is turned
+    // down whatever RISKBOUND_FAIL_OPEN says: failing open is for when
+    // Riskbound cannot be asked, not for when it has said no.
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      deny(
+        ctx,
+        `Riskbound refused the hook's key (${err.status}), so it did not let ${describe(action)} run. Ask the developer to run \`riskbound hook install claude-code\` again, which makes a key for this agent.`,
+      );
+      return 0;
+    }
     return unreachable(err instanceof ApiError ? `the API answered ${err.status}` : 'the API did not answer');
   }
 

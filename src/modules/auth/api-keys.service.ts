@@ -17,11 +17,30 @@ export interface Principal {
   tenantId: string;
   keyId: string;
   role: ApiKeyRole;
-  // For a gateway key: the agents it may decide for, and no others. Read
-  // from the database with the key, never from the request (ADR 0012).
-  // Empty for other roles.
+  // The agents the key may act for, and no others: for a gateway key
+  // always (ADR 0012), for an agent key when it is bound (ADR 0034). Read
+  // from the database with the key, never from the request. Empty for an
+  // admin key and for an agent key that is bound to no agent.
   agents: readonly string[];
+  // Whether `agents` limits this key. True for every gateway key and for a
+  // bound agent key. An agent key without it may name any agent.
+  bound?: boolean;
+  // Whether the key's organisation refuses agent keys that are not bound.
+  boundKeysOnly?: boolean;
   person?: Person;
+}
+
+// The agents a caller is held to, or null when it may name any: a gateway
+// key and a bound agent key are held, an unbound agent key and an admin key
+// are not. One rule for decisions, results and traces.
+export function agentsHeldTo(caller: {
+  role: ApiKeyRole;
+  agents: readonly string[];
+  bound?: boolean;
+}): readonly string[] | null {
+  if (caller.role === 'gateway') return caller.agents;
+  if (caller.role === 'agent' && caller.bound) return caller.agents;
+  return null;
 }
 
 // Who a change is recorded as: the signed-in person when there is one,
@@ -59,23 +78,29 @@ export class ApiKeysService {
     if (!rawKey.startsWith('rb_')) return null;
     // The tenant is not known until the key is found, so this one lookup
     // goes through a function that may look across tenants. It returns only
-    // the matching live key and, for a gateway key, the agents it is bound
-    // to (migration 0009, docs/adr/0015).
+    // the matching live key, the agents it is bound to, and whether its
+    // organisation refuses unbound keys (migrations 0009 and 0032).
     const result = await this.db.execute(
-      sql`select id, tenant_id, role, agents from riskbound_find_api_key(${sha256(rawKey)})`,
+      sql`select * from riskbound_find_api_key(${sha256(rawKey)})`,
     );
     const [row] = rowsOf<{
       id: string;
       tenant_id: string;
       role: ApiKeyRole;
+      // For an agent key, null when it is bound to no agent.
       agents: string[] | null;
+      bound_keys_only?: boolean | null;
     }>(result);
     if (!row) return null;
+    const bound =
+      row.role === 'gateway' || (row.role === 'agent' && (row.agents?.length ?? 0) > 0);
     return {
       tenantId: row.tenant_id,
       keyId: row.id,
       role: row.role,
-      agents: row.role === 'gateway' ? (row.agents ?? []) : [],
+      agents: bound ? (row.agents ?? []) : [],
+      bound,
+      boundKeysOnly: row.bound_keys_only === true,
     };
   }
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { BoundKeysRule } from "@/components/bound-keys-rule";
 import { CreateKeyForm } from "@/components/create-key-form";
 import { StatusBadge } from "@/components/badges";
 import { Empty, Loading, Notice, PageHeader, SectionTitle } from "@/components/page-header";
@@ -49,7 +50,9 @@ async function Keys() {
     <>
       <section>
         <SectionTitle>Make a key</SectionTitle>
-        <CreateKeyForm />
+        <Suspense fallback={<Loading rows={1} />}>
+          <Make />
+        </Suspense>
       </section>
       <section>
         <SectionTitle>All keys</SectionTitle>
@@ -57,7 +60,34 @@ async function Keys() {
           <List />
         </Suspense>
       </section>
+      <Suspense fallback={null}>
+        <Rule />
+      </Suspense>
     </>
+  );
+}
+
+// The form needs the registered agents, to make a key for one of them, and
+// whether a key for any agent is still allowed.
+async function Make() {
+  const [agents, rule] = await Promise.all([api.agents().catch(() => []), api.bindingRule()]);
+  return (
+    <CreateKeyForm
+      agents={agents.filter((a) => a.status !== "killed").map((a) => a.key)}
+      boundOnly={rule?.boundOnly ?? false}
+    />
+  );
+}
+
+// Nothing on a backend from before bound keys.
+async function Rule() {
+  const rule = await api.bindingRule();
+  if (!rule) return null;
+  return (
+    <section>
+      <SectionTitle>Bound keys</SectionTitle>
+      <BoundKeysRule rule={rule} />
+    </section>
   );
 }
 
@@ -86,6 +116,9 @@ async function List() {
                   <div className="font-mono text-xs text-muted-foreground">
                     for {k.agents.join(", ")}
                   </div>
+                )}
+                {k.role === "agent" && k.agents.length === 0 && !k.revokedAt && (
+                  <div className="text-xs text-[#e2c27d]">any agent: not bound</div>
                 )}
               </TableCell>
               <TableCell>

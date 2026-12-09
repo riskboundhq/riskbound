@@ -23,6 +23,8 @@ describe('create-tenant', () => {
       keyId: created.keyId,
       role: 'admin',
       agents: [],
+      bound: false,
+      boundKeysOnly: false,
     });
     const [tenant] = await owner.select().from(schema.tenants);
     expect(tenant!.name).toBe('Acme Payments');

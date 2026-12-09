@@ -113,6 +113,7 @@ describe('authentication and roles', () => {
       ['POST', '/v1/agents'],
       ['POST', '/v1/agents/support-bot/status'],
       ['POST', '/v1/kill-switch'],
+      ['GET', '/v1/keys/binding-rule'],
       ['POST', '/v1/runs/3f0c2f0a-5d0e-4a8e-9b1a-0d7c2b1f4e11/stop'],
       ['GET', '/v1/runs/3f0c2f0a-5d0e-4a8e-9b1a-0d7c2b1f4e11/control'],
       ['GET', '/v1/policies'],
@@ -289,6 +290,170 @@ describe('key check', () => {
     expect((await http('GET', '/v1/auth/key', { key: doomed.key })).status).toBe(200);
     await runWithTenant(tenantId, () => keys.revoke(tenantId, doomed.id));
     expect((await http('GET', '/v1/auth/key', { key: doomed.key })).status).toBe(401);
+  });
+});
+
+describe('agent keys bound to an agent, over HTTP', () => {
+  const decide = (key: string, agent: string) =>
+    http('POST', '/v1/decisions', {
+      key,
+      body: { agent, tool: 'refund', params: REFUND(100) },
+    });
+
+  it('makes a bound key, holds it to its agent, and says so when asked', async () => {
+    for (const key of ['bound-bot', 'second-bot']) {
+      await http('POST', '/v1/agents', { key: adminKey, body: { key, name: key } });
+    }
+    const made = await http('POST', '/v1/keys', {
+      key: adminKey,
+      body: { name: 'bound-bot', role: 'agent', agents: ['bound-bot'], actor: 'Ana' },
+    });
+    expect(made.status).toBe(201);
+    expect(made.body).toMatchObject({ role: 'agent', agents: ['bound-bot'] });
+    const bound: string = made.body.key;
+
+    // The key says which agent it is for. An unbound key says nothing more.
+    expect((await http('GET', '/v1/auth/key', { key: bound })).body).toEqual({
+      tenantId,
+      role: 'agent',
+      agents: ['bound-bot'],
+    });
+
+    const own = await decide(bound, 'bound-bot');
+    expect(own.status).toBe(200);
+    expect(own.body.outcome).toBe('allow');
+
+    const other = await decide(bound, 'second-bot');
+    expect(other.status).toBe(403);
+    expect(other.body.code).toBe('agent_not_bound');
+
+    // Another agent's decision does not exist to it: not to read, not to
+    // report on.
+    const theirs = await decide(agentKey, 'second-bot');
+    expect(theirs.status).toBe(200);
+    expect(
+      (await http('GET', `/v1/decisions/${theirs.body.id}`, { key: bound })).status,
+    ).toBe(404);
+    expect(
+      (
+        await http('POST', `/v1/decisions/${theirs.body.id}/result`, {
+          key: bound,
+          body: { status: 'failed' },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await http('GET', `/v1/decisions/${own.body.id}`, { key: bound })).status,
+    ).toBe(200);
+
+    // The list shows the binding, and an unbound key with none.
+    const keys: Array<{ id: string; agents: string[] }> = (
+      await http('GET', '/v1/keys', { key: adminKey })
+    ).body;
+    expect(keys.find((k) => k.id === made.body.id)!.agents).toEqual(['bound-bot']);
+  });
+
+  it('refuses a key for an agent nobody registered, and agents on an admin key', async () => {
+    const typo = await http('POST', '/v1/keys', {
+      key: adminKey,
+      body: { name: 'typo', role: 'agent', agents: ['bound-bto'] },
+    });
+    expect(typo.status).toBe(400);
+    expect(typo.body.message).toContain('bound-bto');
+    expect(
+      (
+        await http('POST', '/v1/keys', {
+          key: adminKey,
+          body: { name: 'ops', role: 'admin', agents: ['bound-bot'] },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await http('POST', '/v1/keys', {
+          key: adminKey,
+          body: { name: 'bad', role: 'agent', agents: ['Not A Name'] },
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  it('with the rule on, an unbound key does nothing and none can be made', async () => {
+    const boundKey: string = (
+      await http('POST', '/v1/keys', {
+        key: adminKey,
+        body: { name: 'bound-bot 2', role: 'agent', agents: ['bound-bot'] },
+      })
+    ).body.key;
+
+    const rule = await http('GET', '/v1/keys/binding-rule', { key: adminKey });
+    expect(rule.status).toBe(200);
+    expect(rule.body.boundOnly).toBe(false);
+    expect(rule.body.unboundKeys).toBeGreaterThan(0);
+    // Not for an agent key to read or change.
+    expect((await http('GET', '/v1/keys/binding-rule', { key: agentKey })).status).toBe(
+      403,
+    );
+    expect(
+      (
+        await http('PUT', '/v1/keys/binding-rule', {
+          key: agentKey,
+          body: { bound_only: true },
+        })
+      ).status,
+    ).toBe(403);
+
+    try {
+      const on = await http('PUT', '/v1/keys/binding-rule', {
+        key: adminKey,
+        body: { bound_only: true, actor: 'Ana' },
+      });
+      expect(on.status).toBe(200);
+      expect(on.body.boundOnly).toBe(true);
+
+      // The unbound key is refused on every route it could use.
+      for (const [method, path, body] of [
+        [
+          'POST',
+          '/v1/decisions',
+          { agent: 'bound-bot', tool: 'refund', params: REFUND(100) },
+        ],
+        ['GET', '/v1/auth/key', undefined],
+        ['POST', '/v1/runs/steps', {}],
+      ] as const) {
+        const res = await http(method, path, { key: agentKey, body });
+        expect(res.status, `${method} ${path}`).toBe(403);
+        expect(res.body.code).toBe('key_not_bound');
+      }
+      // A bound key and an admin key work as before.
+      expect((await decide(boundKey, 'bound-bot')).status).toBe(200);
+      expect((await http('GET', '/v1/agents', { key: adminKey })).status).toBe(200);
+
+      const unbound = await http('POST', '/v1/keys', {
+        key: adminKey,
+        body: { name: 'no agent', role: 'agent' },
+      });
+      expect(unbound.status).toBe(400);
+      expect(unbound.body.message).toContain('agents');
+    } finally {
+      // Off again, for the tests that follow.
+      await http('PUT', '/v1/keys/binding-rule', {
+        key: adminKey,
+        body: { bound_only: false, actor: 'Ana' },
+      });
+    }
+    expect((await decide(agentKey, 'bound-bot')).status).toBe(200);
+
+    const changes = await db
+      .select()
+      .from(events)
+      .where(
+        and(
+          eq(events.tenantId, tenantId),
+          eq(events.type, 'tenant.bound_keys_only_changed'),
+        ),
+      );
+    expect(changes.map((e) => (e.payload as { on: boolean }).on)).toEqual([true, false]);
   });
 });
 

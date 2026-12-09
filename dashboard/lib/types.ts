@@ -17,11 +17,20 @@ export interface KeyView {
   name: string;
   role: KeyRole;
   prefix: string;
-  // For a gateway key, the agents it may act for. Empty for other roles.
+  // The agents the key may act for: a gateway key's, and an agent key's
+  // when it is bound. Empty for an admin key, and for an agent key that may
+  // name any agent.
   agents: string[];
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
+}
+
+// GET and PUT /v1/keys/binding-rule: whether the organisation only accepts
+// agent keys bound to an agent, and how many live agent keys are not.
+export interface BindingRule {
+  boundOnly: boolean;
+  unboundKeys: number;
 }
 
 // The full key is in the answer once, and never again.

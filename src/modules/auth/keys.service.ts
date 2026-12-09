@@ -1,9 +1,15 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Clock } from '../../common/clock';
-import { ConflictError, NotFoundError } from '../../common/errors';
+import { ConflictError, InvalidInputError, NotFoundError } from '../../common/errors';
 import { sha256 } from '../../common/hash';
-import { apiKeys, gatewayKeyAgents, type ApiKeyRole } from '../../db/schema';
+import {
+  agents,
+  apiKeys,
+  gatewayKeyAgents,
+  tenants,
+  type ApiKeyRole,
+} from '../../db/schema';
 import type { Db } from '../../db/types';
 import type { EventLog } from '../decisions/event-log';
 import { SsoRequiredError } from './dashboard-sso';
@@ -20,7 +26,9 @@ export interface KeyView {
   name: string;
   role: ApiKeyRole;
   prefix: string;
-  // For a gateway key, the agents it may act for. Empty for other roles.
+  // The agents the key may act for: a gateway key's, and an agent key's
+  // when it is bound. Empty for an admin key and for an agent key that may
+  // name any agent (docs/adr/0034).
   agents: string[];
   createdAt: string;
   lastUsedAt: string | null;
@@ -37,6 +45,11 @@ export interface SsoRule {
 // (docs/adr/0017). The full key is returned once and only its hash is kept,
 // as for every key. Making and revoking a key are events, because a key
 // decides who can act and who can change the rules.
+//
+// An agent key can be bound to the agents it may act for (docs/adr/0034).
+// The list is fixed when the key is made: a change is a new key. A key made
+// with no agents may name any agent, as every agent key could before, unless
+// the organisation has said it only accepts bound keys.
 export class KeysService {
   constructor(
     private readonly db: Db,
@@ -59,15 +72,42 @@ export class KeysService {
 
   async create(
     principal: Principal,
-    input: { name: string; role: PlainKeyRole },
+    input: { name: string; role: PlainKeyRole; agents?: string[] },
     actor: string,
   ) {
     await this.assertMayMakeKeys(principal);
     const tenantId = principal.tenantId;
     const now = this.clock();
     const key = `rb_${input.role}_${randomBytes(24).toString('base64url')}`;
+    const bound = [...new Set(input.agents ?? [])].sort();
+    if (input.role !== 'agent' && bound.length > 0) {
+      throw new InvalidInputError('Only an agent key can be bound to agents');
+    }
 
     return this.db.transaction(async (tx) => {
+      if (input.role === 'agent' && bound.length === 0) {
+        const [tenant] = await tx
+          .select({ boundKeysOnly: tenants.boundKeysOnly })
+          .from(tenants)
+          .where(eq(tenants.id, tenantId));
+        if (tenant?.boundKeysOnly) {
+          throw new InvalidInputError(
+            'This organisation only accepts agent keys that are bound to an agent. Send the agent it is for, as agents: ["<agent>"]',
+          );
+        }
+      }
+      if (bound.length > 0) {
+        // Only registered agents, so a typo cannot bind a key to nobody.
+        const known = await tx
+          .select({ key: agents.key })
+          .from(agents)
+          .where(and(eq(agents.tenantId, tenantId), inArray(agents.key, bound)));
+        const missing = bound.filter((a) => !known.some((k) => k.key === a));
+        if (missing.length > 0) {
+          throw new InvalidInputError(`Not registered: ${missing.join(', ')}`);
+        }
+      }
+
       const [row] = await tx
         .insert(apiKeys)
         .values({
@@ -79,6 +119,16 @@ export class KeysService {
           createdAt: now,
         })
         .returning({ id: apiKeys.id, prefix: apiKeys.prefix });
+      if (bound.length > 0) {
+        await tx.insert(gatewayKeyAgents).values(
+          bound.map((agentKey) => ({
+            tenantId,
+            apiKeyId: row!.id,
+            agentKey,
+            createdAt: now,
+          })),
+        );
+      }
       await this.eventLog.append(tx, now, {
         tenantId,
         type: 'api_key.created',
@@ -88,6 +138,9 @@ export class KeysService {
           prefix: row!.prefix,
           name: input.name,
           role: input.role,
+          // For an agent key: the agents it is bound to. Empty means it may
+          // name any agent.
+          ...(input.role === 'agent' ? { agents: bound } : {}),
           actor,
         },
       });
@@ -96,6 +149,7 @@ export class KeysService {
         name: input.name,
         role: input.role,
         prefix: row!.prefix,
+        agents: bound,
         createdAt: now.toISOString(),
         key,
       };
@@ -119,14 +173,72 @@ export class KeysService {
       name: k.name,
       role: k.role,
       prefix: k.prefix,
-      agents:
-        k.role === 'gateway'
-          ? bindings.filter((b) => b.keyId === k.id).map((b) => b.agent)
-          : [],
+      agents: bindings.filter((b) => b.keyId === k.id).map((b) => b.agent),
       createdAt: k.createdAt.toISOString(),
       lastUsedAt: k.lastUsedAt?.toISOString() ?? null,
       revokedAt: k.revokedAt?.toISOString() ?? null,
     }));
+  }
+
+  // Whether the organisation refuses agent keys bound to no agent, and how
+  // many live agent keys that would stop.
+  async bindingRule(
+    tenantId: string,
+  ): Promise<{ boundOnly: boolean; unboundKeys: number }> {
+    const [tenant] = await this.db
+      .select({ boundKeysOnly: tenants.boundKeysOnly })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId));
+    if (!tenant) throw new NotFoundError('tenant');
+    return {
+      boundOnly: tenant.boundKeysOnly,
+      unboundKeys: await this.unboundKeys(this.db, tenantId),
+    };
+  }
+
+  // Turns the rule on or off. On, every agent key that is bound to no agent
+  // stops working at once, so the count of those is recorded with the change.
+  async setBoundOnly(tenantId: string, on: boolean, actor: string) {
+    const now = this.clock();
+    return this.db.transaction(async (tx) => {
+      const [tenant] = await tx
+        .select({ boundKeysOnly: tenants.boundKeysOnly })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        // The same lock the evidence log takes (see EventLog.append).
+        .for('no key update');
+      if (!tenant) throw new NotFoundError('tenant');
+      const unboundKeys = await this.unboundKeys(tx, tenantId);
+      if (tenant.boundKeysOnly !== on) {
+        await tx
+          .update(tenants)
+          .set({ boundKeysOnly: on })
+          .where(eq(tenants.id, tenantId));
+        await this.eventLog.append(tx, now, {
+          tenantId,
+          type: 'tenant.bound_keys_only_changed',
+          decisionId: null,
+          payload: { on, unbound_keys: unboundKeys, actor },
+        });
+      }
+      return { boundOnly: on, unboundKeys };
+    });
+  }
+
+  // Live agent keys that are bound to no agent.
+  private async unboundKeys(db: Db, tenantId: string): Promise<number> {
+    const [row] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(apiKeys)
+      .where(
+        and(
+          eq(apiKeys.tenantId, tenantId),
+          eq(apiKeys.role, 'agent'),
+          isNull(apiKeys.revokedAt),
+          sql`not exists (select 1 from ${gatewayKeyAgents} where ${gatewayKeyAgents.apiKeyId} = ${apiKeys.id})`,
+        ),
+      );
+    return row?.n ?? 0;
   }
 
   // Revokes any key of the tenant. A gateway key's revocation is recorded
