@@ -153,3 +153,32 @@ signed. Raising and resolving write no event.
 - **A rule language.** Thresholds on seven fixed kinds cover what is
   recorded today, and a person can read all of them on one page. Cedar
   already exists for rules that decide.
+
+## Addendum, 2026-12-09: email on a hosted service
+
+On a hosted service, an organisation that has not set up Slack saw its
+alerts only in the dashboard. The operator's own webhook does not help it:
+that reaches the operator.
+
+The API still sends no email. Where the operator has set a receiver for
+its own notices (`USAGE_ALERT_WEBHOOK_URL` with the operator key, ADR 0025
+and 0026), a raised alert is now handed to that receiver as `alert.raised`,
+with the organisation's name and the address its invite was sent to. The
+receiver sends the email. For Riskbound Cloud the receiver is a route on
+the website.
+
+- **What is handed over:** the alert's summary, its kind, the agent's name
+  and the time. Not the alert's numbers, and never an action's params or
+  text.
+- **Who is told:** the organisation. The operator is not copied. What an
+  organisation's agents did is its own to read (ADR 0026).
+- **No address, no call.** An organisation that did not come from an invite
+  has no contact address, and nothing is sent anywhere.
+- **Once.** As with every sender, only when an alert opens. A repeat adds
+  to the count and sends nothing.
+- **Not built:** a switch to stop the email and keep the alert. Today the
+  email stops only when the kind of alert is turned off. And the address is
+  the one the invite went to; an organisation cannot yet name another.
+- A server with no receiver set, which is every self-hosted one by default,
+  behaves as before.
+

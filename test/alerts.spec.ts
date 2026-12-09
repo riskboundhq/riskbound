@@ -4,6 +4,7 @@ import { runWithTenant } from '../src/db/tenant-scope';
 import { DEFAULT_RULES } from '../src/modules/alerts/alerts.service';
 import {
   AllAlertNotifiers,
+  OperatorMailAlertNotifier,
   SlackAlertNotifier,
   WebhookAlertNotifier,
   type RaisedAlert,
@@ -375,6 +376,71 @@ describe('alert senders', () => {
       agent: 'support-<!channel>',
       detail: { blocked: 5 },
     });
+  });
+
+  it('hosted mail: hands the alert to the operator receiver with the organisation and its contact', async () => {
+    const t = await setup({ withPolicy: false });
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response('{}', { status: 200 });
+    }) as unknown as typeof fetch;
+    const sender = new OperatorMailAlertNotifier(t.appDb, {
+      url: 'https://site.example.com/api/usage-alert',
+      secret: 'o'.repeat(40),
+      fetch: fake,
+    });
+
+    // No contact address: nothing is sent anywhere.
+    await sender.notify({ ...alert, tenantId: t.tenantId });
+    expect(calls).toEqual([]);
+
+    // The address the organisation's invite went to, and another
+    // organisation's, which must not be picked up.
+    await t.client.query(
+      `insert into site.invites (token_hash, email, company, expires_at, accepted_at, tenant_id)
+       values ('h1', 'dana@customer.example', 'Test', now() + interval '1 day', now(), $1),
+              ('h2', 'sam@other.example', 'Other', now() + interval '1 day', now(), gen_random_uuid())`,
+      [t.tenantId],
+    );
+    await sender.notify({ ...alert, tenantId: t.tenantId });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('https://site.example.com/api/usage-alert');
+    expect(calls[0]!.init.redirect).toBe('error');
+    expect((calls[0]!.init.headers as Record<string, string>).authorization).toBe(
+      `Bearer ${'o'.repeat(40)}`,
+    );
+    const body = JSON.parse(calls[0]!.init.body as string);
+    expect(body).toEqual({
+      type: 'alert.raised',
+      tenant_id: t.tenantId,
+      name: 'Test',
+      contact_email: 'dana@customer.example',
+      alert_id: alert.id,
+      kind: 'blocked_repeatedly',
+      agent: alert.agent,
+      summary: alert.summary,
+      raised_at: alert.raisedAt.toISOString(),
+    });
+    // The summary and the names, never the alert's numbers.
+    expect(body).not.toHaveProperty('detail');
+  });
+
+  it('hosted mail: a receiver that refuses is an error for the caller to swallow', async () => {
+    const t = await setup({ withPolicy: false });
+    await t.client.query(
+      `insert into site.invites (token_hash, email, company, expires_at, accepted_at, tenant_id)
+       values ('h1', 'dana@customer.example', 'Test', now() + interval '1 day', now(), $1)`,
+      [t.tenantId],
+    );
+    const sender = new OperatorMailAlertNotifier(t.appDb, {
+      url: 'https://site.example.com/api/usage-alert',
+      secret: 'o'.repeat(40),
+      fetch: (async () => new Response('{}', { status: 502 })) as unknown as typeof fetch,
+    });
+    await expect(sender.notify({ ...alert, tenantId: t.tenantId })).rejects.toThrow(
+      /502/,
+    );
   });
 
   it('one sender failing does not stop the others', async () => {
