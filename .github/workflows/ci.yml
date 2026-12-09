@@ -5,14 +5,21 @@ name: CI
 # the docs site, with ee/ (Enterprise) and without it (the community job).
 # Backend tests use an in-process Postgres, and a real one for the
 # concurrency tests.
+#
+# Actions minutes are free on a public repository and metered on a private
+# one, so on a private copy every job skips unless the run was started by
+# hand (Actions tab, or `gh workflow run ci.yml`). The public repository
+# runs the same checks on every pull request.
 on:
   push:
     branches: [main, development]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   backend:
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     # A real Postgres for the concurrency tests. The other tests use an
     # in-process one, which cannot show lock problems.
     services:
@@ -51,6 +58,7 @@ jobs:
   # backend and the dashboard. The jobs above run with ee/ present.
   community:
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -120,6 +128,7 @@ jobs:
   # a broken template is easy to spot.
   policy-templates:
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -132,6 +141,7 @@ jobs:
 
   sdk:
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     defaults:
       run:
         working-directory: sdk
@@ -151,6 +161,7 @@ jobs:
 
   gateway:
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -179,6 +190,7 @@ jobs:
   # The Python SDK, on the oldest and newest Python it supports.
   sdk-python:
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     strategy:
       matrix:
         python-version: ["3.10", "3.14"]
@@ -198,6 +210,7 @@ jobs:
 
   demo:
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     defaults:
       run:
         working-directory: demo
@@ -216,6 +229,7 @@ jobs:
 
   dashboard:
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     defaults:
       run:
         working-directory: dashboard
@@ -240,6 +254,7 @@ jobs:
   # runs on every change: a renamed file or a broken link fails here.
   docs-site:
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     defaults:
       run:
         working-directory: docs-site
@@ -260,6 +275,7 @@ jobs:
   # The two images the server runs, and the server compose file.
   images:
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v5
       - run: docker build -t riskbound-api:ci .
