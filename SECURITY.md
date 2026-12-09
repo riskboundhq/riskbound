@@ -43,6 +43,9 @@ Out of scope: issues in third-party dependencies that are already public
 (report those upstream), denial of service by sheer volume, and findings
 from automated scanners with no shown impact.
 
+The images are scanned on every pull request. `docs/image-scan.md` says
+what the scan still reports and why.
+
 ## Supported versions
 
 Before 1.0, only the latest release gets security fixes.

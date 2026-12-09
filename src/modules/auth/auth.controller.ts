@@ -15,6 +15,7 @@ import { ApiKeyGuard, CurrentPrincipal, People, Roles } from './api-key.guard';
 import { actorOf, type Principal } from './api-keys.service';
 import { GATEWAY_KEYS, GatewayKeysService } from './gateway-keys.service';
 import { KEYS, KeysService } from './keys.service';
+import { boundedArray } from '../../common/bounded-array';
 
 const agentKey = z
   .string()
@@ -24,7 +25,7 @@ const agentKey = z
 
 const createGatewayKeySchema = z.object({
   name: z.string().min(1).max(200),
-  agents: z.array(agentKey).min(1).max(200),
+  agents: boundedArray(agentKey, { min: 1, max: 200 }),
 });
 
 const revokeSchema = z.object({ actor: z.string().min(1).max(200) });

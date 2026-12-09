@@ -17,6 +17,7 @@ import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
 import { actorOf, type Principal } from '../auth/api-keys.service';
 import { STEP_KINDS } from './steps';
 import { TRACES, TracesService } from './traces.service';
+import { boundedArray } from '../../common/bounded-array';
 
 const stepId = z.string().regex(/^[0-9a-f]{16}$/, 'must be 16 hex characters');
 
@@ -54,7 +55,7 @@ const ingestSchema = z.object({
     name: z.string().max(120).nullish(),
     started_at: z.coerce.date(),
   }),
-  steps: z.array(stepSchema).max(100).default([]),
+  steps: boundedArray(stepSchema, { max: 100 }).default([]),
   end: z.object({ status: z.enum(['ok', 'error']) }).optional(),
   content: z.enum(['screen', 'store']).optional(),
 });
