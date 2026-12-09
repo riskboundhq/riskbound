@@ -6,8 +6,8 @@ page is for the lead who decides who those people are.
 ## How an approval works
 
 1. The agent asks to act. Policy says `ask_human`.
-2. Riskbound opens an approval. It is shown in the dashboard and, if you
-   turn it on, posted to Slack.
+2. Riskbound opens an approval. It is shown in the dashboard, emailed to
+   your team on Riskbound Cloud and, if you turn it on, posted to Slack.
 3. A person approves or rejects it, with an optional note.
 4. On approve, the agent's action runs. On reject, it does not run, and
    the agent's code gets the reason `approval_rejected`.
@@ -21,6 +21,24 @@ timeout (15 minutes by default, page 7).
 
 **An agent key can never approve.** Only admin keys can, so an agent
 cannot approve its own request.
+
+## How you are told
+
+- **The dashboard.** Every request is on the Approvals page and the
+  Overview, for as long as it waits.
+- **Email**, on Riskbound Cloud. When an action is held, we email your team
+  the agent, the action, the rule that asked for a person, the amount if
+  there is one, and when the request runs out. The email holds no other
+  detail of the action, and nobody can approve from it: its button opens the
+  Approvals page. An admin chooses who gets it, up to five addresses, in the
+  Email section of the Approvals page, or turns it off. With no address
+  named it goes to the address your invite was sent to. A shared mailbox
+  that your approvers all read works well. We send at most 20 of these an
+  hour; each says how many requests are waiting.
+- **Slack**, with Approve and Deny buttons, once it is set up (below).
+
+A self-hosted server sends no email. It has the dashboard, the API and
+Slack.
 
 ## In the dashboard
 

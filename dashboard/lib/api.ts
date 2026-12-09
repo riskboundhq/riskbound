@@ -9,6 +9,7 @@ import type {
   Alert,
   AlertList,
   AlertEmail,
+  ApprovalEmail,
   AlertRules,
   BehaviourOverview,
   ChainCheck,
@@ -291,6 +292,14 @@ export const api = {
         body: { rules, actor },
       })
     ).rules,
+  // Who is emailed about a held action. Null on a backend from before the
+  // route, so the page is shown without the section.
+  approvalEmail: () => callApi<ApprovalEmail>("/v1/approvals/email").catch(() => null),
+  setApprovalEmail: (enabled: boolean, addresses: string[], actor: string) =>
+    callApi<ApprovalEmail>("/v1/approvals/email", {
+      method: "PUT",
+      body: { enabled, addresses, actor },
+    }),
   alertEmail: () => callApi<AlertEmail>("/v1/alerts/email"),
   setAlertEmail: (enabled: boolean, addresses: string[], actor: string) =>
     callApi<AlertEmail>("/v1/alerts/email", {

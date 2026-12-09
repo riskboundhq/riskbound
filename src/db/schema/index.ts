@@ -277,6 +277,7 @@ export type EventType =
   | 'traces.settings_changed'
   | 'run.content_read'
   | 'alerts.settings_changed'
+  | 'approvals.settings_changed'
   | 'run.stopped'
   | 'agent.run_budget_changed';
 // Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
@@ -526,6 +527,19 @@ export interface AlertRule {
   threshold?: number;
   windowMinutes?: number;
 }
+
+// Who is emailed when an action waits for a person (docs/adr/0035). No row
+// means the email is on and goes to the address the invite was sent to.
+export const approvalSettings = pgTable('approval_settings', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  emailEnabled: boolean('email_enabled').notNull().default(true),
+  emailTo: text('email_to').array().notNull().default([]),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+});
 
 // An organisation's own rules. No row means the defaults.
 export const alertSettings = pgTable('alert_settings', {

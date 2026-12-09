@@ -639,6 +639,11 @@ export interface AlertEmail {
 // The most addresses the backend takes.
 export const MAX_ALERT_ADDRESSES = 5;
 
+// Who is emailed when an action waits for a person (GET /v1/approvals/email).
+// The same shape as the alert email setting.
+export type ApprovalEmail = AlertEmail;
+export const MAX_APPROVAL_ADDRESSES = 5;
+
 // ---- Policy replay (docs/adr/0031). POST /v1/policies/replay.
 
 export interface ReplayChange {

@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
@@ -18,12 +19,36 @@ import {
   SsoRequiredError,
   type DashboardSso,
 } from '../auth/dashboard-sso';
+import { boundedArray } from '../../common/bounded-array';
+import {
+  APPROVAL_EMAIL,
+  MAX_APPROVAL_ADDRESSES,
+  type ApprovalEmail,
+  type ApprovalEmailSettings,
+} from './approval-email';
 import { APPROVALS, ApprovalsService } from './approvals.service';
 
 const resolveSchema = z.object({
   approve: z.boolean(),
   resolved_by: z.string().min(1).max(200),
   note: z.string().max(2000).optional(),
+});
+
+const emailSchema = z
+  .object({
+    enabled: z.boolean(),
+    addresses: boundedArray(z.string().trim().email().max(254), {
+      max: MAX_APPROVAL_ADDRESSES,
+    }),
+    actor: z.string().min(1).max(200),
+  })
+  .strict();
+
+const emailWire = (e: ApprovalEmail) => ({
+  available: e.available,
+  enabled: e.enabled,
+  addresses: e.addresses,
+  default_address: e.defaultAddress,
 });
 
 // Admin keys only. An agent key can never approve, so an agent cannot
@@ -35,7 +60,29 @@ export class ApprovalsController {
   constructor(
     @Inject(APPROVALS) private readonly approvals: ApprovalsService,
     @Inject(DASHBOARD_SSO) private readonly sso: DashboardSso,
+    @Inject(APPROVAL_EMAIL) private readonly emailSettings: ApprovalEmailSettings,
   ) {}
+
+  // Who is emailed when an action waits for a person (docs/adr/0035).
+  // Anyone who may read the dashboard may see it; only an admin changes it.
+  @Get('email')
+  async email(@CurrentPrincipal() principal: Principal) {
+    return emailWire(await this.emailSettings.get(principal.tenantId));
+  }
+
+  @Put('email')
+  async setEmail(
+    @CurrentPrincipal() principal: Principal,
+    @Body(new ZodPipe(emailSchema)) body: z.infer<typeof emailSchema>,
+  ) {
+    return emailWire(
+      await this.emailSettings.set(
+        principal.tenantId,
+        { enabled: body.enabled, addresses: body.addresses },
+        actorOf(principal, body.actor),
+      ),
+    );
+  }
 
   @Get()
   listPending(@CurrentPrincipal() principal: Principal) {

@@ -20,6 +20,7 @@ import {
 import type { Db } from '../src/db/types';
 import { ApiKeysService } from '../src/modules/auth/api-keys.service';
 import { InMemoryRateLimiter } from '../src/modules/limits/rate-limiter';
+import { ApprovalEmailSettings } from '../src/modules/approvals/approval-email';
 import { RunControlService } from '../src/modules/limits/run';
 import { TracesService } from '../src/modules/traces/traces.service';
 import { createAppDb, createTestDatabase, REFUND_POLICY, setup } from './helpers';
@@ -121,6 +122,12 @@ async function twoTenants() {
     await t.appDb.execute(sql`
       insert into saml_assertions (tenant_id, key, expires_at)
       values (${tenantId}, ${`assertion-${tenantId}`}, '2030-01-01T00:00:00Z')`);
+    // approval_settings, through the real path (ADR 0035).
+    await new ApprovalEmailSettings(t.appDb, t.clock, t.eventLog, true).set(
+      tenantId,
+      { enabled: true, addresses: [] },
+      'test',
+    );
     // alert_settings and alerts, through the real path (ADR 0030).
     await t.alerts.setRules(tenantId, { secret_found: { enabled: true } }, 'test');
     t.alerts.evidenceCheckFailed(tenantId, { problem: 'test' });

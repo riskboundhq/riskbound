@@ -106,6 +106,7 @@ describe('authentication and roles', () => {
   it('refuses an agent key on every admin route', async () => {
     const adminRoutes: Array<['GET' | 'POST', string]> = [
       ['GET', '/v1/approvals'],
+      ['GET', '/v1/approvals/email'],
       ['GET', '/v1/decisions'],
       ['GET', '/v1/tenant'],
       ['POST', '/v1/approvals/3f0c2f0a-5d0e-4a8e-9b1a-0d7c2b1f4e11/resolve'],
@@ -1389,6 +1390,54 @@ describe('traces over HTTP', () => {
     });
     expect(res.status).toBe(413);
     expect(res.body).toMatchObject({ code: 'request_too_large' });
+  });
+});
+
+describe('approval email over HTTP', () => {
+  it('reads and sets who is emailed about a held action, and refuses a bad address', async () => {
+    expect((await http('GET', '/v1/approvals/email', { key: agentKey })).status).toBe(
+      403,
+    );
+    expect((await http('GET', '/v1/approvals/email')).status).toBe(401);
+
+    const before = await http('GET', '/v1/approvals/email', { key: adminKey });
+    expect(before.status).toBe(200);
+    // This server has no receiver that sends email.
+    expect(before.body).toEqual({
+      available: false,
+      enabled: true,
+      addresses: [],
+      default_address: null,
+    });
+
+    const set = await http('PUT', '/v1/approvals/email', {
+      key: adminKey,
+      body: { enabled: false, addresses: ['Finance@Example.com '], actor: 'dana' },
+    });
+    expect(set.status).toBe(200);
+    expect(set.body).toMatchObject({
+      enabled: false,
+      addresses: ['finance@example.com'],
+    });
+
+    for (const bad of [
+      { enabled: true, addresses: ['not an address'], actor: 'dana' },
+      { enabled: true, addresses: Array(6).fill('a@example.com'), actor: 'dana' },
+      { enabled: 'yes', addresses: [], actor: 'dana' },
+      { enabled: true, addresses: [], actor: 'dana', colour: 'red' },
+      { enabled: true, addresses: [] },
+    ]) {
+      expect(
+        (await http('PUT', '/v1/approvals/email', { key: adminKey, body: bad })).status,
+      ).toBe(400);
+    }
+    // The route is not mistaken for an approval's id, and the list still works.
+    expect((await http('GET', '/v1/approvals', { key: adminKey })).status).toBe(200);
+    // Put back, so the other tests see the default.
+    await http('PUT', '/v1/approvals/email', {
+      key: adminKey,
+      body: { enabled: true, addresses: [], actor: 'dana' },
+    });
   });
 });
 
