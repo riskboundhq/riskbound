@@ -203,9 +203,9 @@ describe('running totals for an agent', () => {
       'failed',
     ];
     for (const status of all) {
-      const result = await t.db.execute<{ counts: boolean }>(
+      const result = (await t.db.execute(
         sql`select riskbound_spend_counts(${status}) as counts`,
-      );
+      )) as unknown as { rows: { counts: boolean }[] };
       expect(result.rows[0]!.counts, status).toBe(COUNTED.includes(status));
     }
   });
