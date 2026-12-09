@@ -115,6 +115,53 @@ export async function setAgentStatus(_prev: ActionState, form: FormData): Promis
   return {};
 }
 
+// Stops one run, from the button on the run's page. The backend checks the
+// role again and records who stopped it.
+export async function stopRun(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const id = String(form.get("id") ?? "");
+  const reason = String(form.get("reason") ?? "").trim() || undefined;
+  try {
+    await api.stopRun(id, by, reason);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+// A whole number from a form field, or null when it is left empty.
+function wholeOrNull(value: FormDataEntryValue | null, scale = 1): number | null | undefined {
+  const text = String(value ?? "").trim();
+  if (text === "") return null;
+  const n = Number(text);
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  return Math.round(n * scale);
+}
+
+// Saves the budget for each run of one agent, from the Agents page. An empty
+// field means no limit. Spend is typed in dollars and sent in cents.
+export async function saveRunBudget(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const key = String(form.get("key") ?? "");
+  const maxActions = wholeOrNull(form.get("max_actions"));
+  const maxSpendMinor = wholeOrNull(form.get("max_spend"), 100);
+  const maxMinutes = wholeOrNull(form.get("max_minutes"));
+  if (maxActions === undefined || maxSpendMinor === undefined || maxMinutes === undefined) {
+    return { error: "Use numbers of zero or more, or leave a field empty for no limit." };
+  }
+  if (maxActions === 0 || maxMinutes === 0) {
+    return { error: "Actions and minutes start at 1. Leave a field empty for no limit." };
+  }
+  try {
+    await api.setRunBudget(key, { maxActions, maxSpendMinor, maxMinutes }, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
 export interface TraceSettingsState {
   error?: string;
   // What the last save came to. `deleted` counts the texts removed by

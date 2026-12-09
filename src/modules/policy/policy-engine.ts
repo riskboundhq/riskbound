@@ -1,7 +1,8 @@
 import * as cedar from '@cedar-policy/cedar-wasm/nodejs';
 import { InvalidInputError } from '../../common/errors';
-import type { Outcome } from '../../db/schema';
+import type { Outcome, RunSeen } from '../../db/schema';
 import { toPolicyContext, unavailable, type Assessment } from '../behaviour/profile';
+import { toRunContext } from '../limits/run';
 import { screen, toScreeningContext, type Screening } from '../screening/screening';
 
 // Pure policy logic: no database, no clock, no network. See docs/adr/0002.
@@ -190,6 +191,9 @@ export function buildPolicyContext(
     // one, the params are screened here, so a simulation sees what a real
     // decision would.
     screening?: Screening;
+    // What the run had used before this action (docs/adr/0033). Without
+    // one, the context says the action is in no known run.
+    run?: RunSeen | null;
   },
 ): Record<string, CedarValue> {
   return {
@@ -199,6 +203,7 @@ export function buildPolicyContext(
     spent_today_minor: reserved.spentTodayMinor,
     behaviour: toPolicyContext(reserved.behaviour ?? unavailable()),
     screening: toScreeningContext(reserved.screening ?? screen(params)),
+    run: toRunContext(reserved.run),
   };
 }
 

@@ -5,8 +5,10 @@ import { Suspense } from "react";
 import { cn } from "cn";
 import { OutcomeBadge, RunStatusBadge, StatusBadge } from "@/components/badges";
 import { Findings } from "@/components/findings";
+import { RunControlPanel } from "@/components/run-control";
 import { Empty, Loading, PageHeader, SectionTitle } from "@/components/page-header";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, requireSession } from "@/lib/api";
+import { can } from "@/lib/roles";
 import { dateTime, day, dayWithYear, duration, money } from "@/lib/format";
 import type { Run, RunDecision, RunStep, RunText, RunVerify, StepKind } from "@/lib/types";
 
@@ -60,6 +62,18 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
     throw err;
   }
   const { run, steps, decisions } = detail;
+  // What the run has used and whether it was stopped. An older backend has
+  // no such route, and the run is still shown.
+  const [{ role }, control] = await Promise.all([
+    requireSession(),
+    api.runControl(id).catch(() => null),
+  ]);
+  const controls = control && (
+    <section>
+      <SectionTitle>Budget and stop</SectionTitle>
+      <RunControlPanel control={control} canStop={can(role, "admin")} />
+    </section>
+  );
   // There is nothing to check when the steps never arrived.
   // The seal check and the kept text are asked for together. Either can fail
   // and the run is still shown. A run whose steps were deleted has no text
@@ -87,6 +101,7 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
           {back}
         </PageHeader>
         <p className="font-mono text-xs text-muted-foreground">{id}</p>
+        {controls}
         <section>
           <SectionTitle>Decisions</SectionTitle>
           <DecisionList decisions={decisions} />
@@ -141,6 +156,8 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
           did arrive is sealed.
         </p>
       )}
+
+      {controls}
 
       <Integrity run={run} verify={verify} />
 

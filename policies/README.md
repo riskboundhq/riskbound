@@ -48,7 +48,8 @@ person instead of blocking it (see `cloud-spend`).
 
 The params a guard sends become `context`. Riskbound adds keys of its own,
 which a request cannot overwrite: `context.tool`, `context.agent`,
-`context.spent_today_minor`, `context.behaviour` and `context.screening`.
+`context.spent_today_minor`, `context.behaviour`, `context.screening` and
+`context.run`.
 
 ### `context.behaviour`: what is normal for this agent
 
@@ -119,6 +120,35 @@ when { context.screening.pii_card };
 Screening knows fixed patterns. It misses a secret with no telling prefix
 and injection that is reworded, and it will find a test card number. Scope
 a rule to the tools where a finding matters.
+
+### `context.run`: what this run has used
+
+When an action names its run, as the SDK's run helper and the gateway do,
+the policy can read what the agent has used in that run so far
+(`docs/adr/0033-run-controls.md`).
+
+| Key | What it holds |
+|---|---|
+| `known` | `true` when the action named a run |
+| `actions` | Actions checked in the run before this one, whatever their outcome |
+| `spent_minor` | What the run has spent, counted as the daily cap counts |
+| `minutes` | Whole minutes since the run's first checked action |
+
+```cedar
+// After fifty actions in one run, a person decides.
+@id("long-run-needs-a-person")
+forbid (principal, action == Action::"act", resource)
+when { context.run.known && context.run.actions >= 50 };
+
+// A payout must be part of a run, so a budget and a stop can reach it.
+@id("payout-must-be-in-a-run")
+forbid (principal, action, resource == Tool::"payout")
+when { !context.run.known };
+```
+
+A hard budget for a run, in actions, spend or minutes, is set on the agent
+and needs no rule. The run id comes from the caller: these rules hold an
+honest agent that loops, not one that makes up a new run for every action.
 
 ## Rules every template follows
 

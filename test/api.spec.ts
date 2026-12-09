@@ -113,6 +113,8 @@ describe('authentication and roles', () => {
       ['POST', '/v1/agents'],
       ['POST', '/v1/agents/support-bot/status'],
       ['POST', '/v1/kill-switch'],
+      ['POST', '/v1/runs/3f0c2f0a-5d0e-4a8e-9b1a-0d7c2b1f4e11/stop'],
+      ['GET', '/v1/runs/3f0c2f0a-5d0e-4a8e-9b1a-0d7c2b1f4e11/control'],
       ['GET', '/v1/policies'],
       ['GET', '/v1/policies/1'],
       ['POST', '/v1/policies/simulate'],
@@ -658,6 +660,80 @@ describe('admin routes', () => {
       body: { on: false, actor: 'on-call' },
     });
     expect((await decide()).body.outcome).toBe('allow');
+  });
+
+  it('gives one run a budget and stops another, and leaves the agent running', async () => {
+    // Its own agent, so the tests that follow find the support bot as it was.
+    await http('POST', '/v1/agents', {
+      key: adminKey,
+      body: { key: 'run-bot', name: 'Run bot' },
+    });
+    const inRun = (run: string) =>
+      http('POST', '/v1/decisions', {
+        key: agentKey,
+        body: { agent: 'run-bot', tool: 'refund', params: REFUND(100), run_id: run },
+      });
+    const budget = (body: Record<string, unknown>) =>
+      http('PUT', '/v1/agents/run-bot/run-budget', { key: adminKey, body });
+
+    // Every field is asked for, and a budget of nothing is refused.
+    expect((await budget({ max_actions: 2, actor: 'on-call' })).status).toBe(400);
+    expect(
+      (
+        await budget({
+          max_actions: 0,
+          max_spend_minor: null,
+          max_minutes: null,
+          actor: 'on-call',
+        })
+      ).status,
+    ).toBe(400);
+    const set = await budget({
+      max_actions: 2,
+      max_spend_minor: null,
+      max_minutes: null,
+      actor: 'on-call',
+    });
+    expect(set.status).toBe(200);
+    expect(set.body.runBudget).toEqual({
+      max_actions: 2,
+      max_spend_minor: null,
+      max_minutes: null,
+    });
+
+    const first = '0b5c1e0e-6f0a-4f3e-8a57-2f0f1d6f3a01';
+    expect((await inRun(first)).body.outcome).toBe('allow');
+    expect((await inRun(first)).body.outcome).toBe('allow');
+    expect((await inRun(first)).body).toMatchObject({
+      outcome: 'block',
+      reasons: ['run_action_cap'],
+    });
+
+    const second = '0b5c1e0e-6f0a-4f3e-8a57-2f0f1d6f3a02';
+    expect((await inRun(second)).body.outcome).toBe('allow');
+    const stopped = await http('POST', `/v1/runs/${second}/stop`, {
+      key: adminKey,
+      body: { actor: 'on-call', reason: 'looping' },
+    });
+    expect(stopped.status).toBe(200);
+    expect(stopped.body.stopped).toMatchObject({ reason: 'looping' });
+    expect((await inRun(second)).body).toMatchObject({
+      outcome: 'block',
+      reasons: ['run_stopped'],
+    });
+
+    const control = await http('GET', `/v1/runs/${second}/control`, { key: adminKey });
+    expect(control.body.agents).toMatchObject([
+      { agent: 'run-bot', actions: 2, budget: { maxActions: 2 } },
+    ]);
+    expect(
+      (
+        await http('POST', '/v1/runs/not-a-run/stop', {
+          key: adminKey,
+          body: { actor: 'x' },
+        })
+      ).status,
+    ).toBe(400);
   });
 
   it('reports the evidence chain as intact after all of the above', async () => {

@@ -20,6 +20,7 @@ import {
 import type { Db } from '../src/db/types';
 import { ApiKeysService } from '../src/modules/auth/api-keys.service';
 import { InMemoryRateLimiter } from '../src/modules/limits/rate-limiter';
+import { RunControlService } from '../src/modules/limits/run';
 import { TracesService } from '../src/modules/traces/traces.service';
 import { createAppDb, createTestDatabase, REFUND_POLICY, setup } from './helpers';
 
@@ -78,6 +79,19 @@ async function twoTenants() {
     const done = await decide(100);
     await t.decisions.reportResult(tenantId, done.id, { status: 'executed' });
     await decide(48_000);
+    // run_totals and run_stops, through the real path (ADR 0033).
+    const runId = randomUUID();
+    await t.decisions.decide(tenantId, {
+      agent: 'support-bot',
+      tool: 'refund',
+      params: { amount_minor: 100, currency: 'USD' },
+      runId,
+    });
+    await new RunControlService(t.appDb, t.clock, t.eventLog).stop(
+      tenantId,
+      runId,
+      'test',
+    );
     await t.apiKeys.create(tenantId, 'admin', 'admin');
     await t.appDb.execute(sql`
       insert into evidence_seals (tenant_id, first_seq, last_seq, event_count,

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AgentActions } from "@/components/agent-actions";
 import { StatusBadge } from "@/components/badges";
+import { RunBudget } from "@/components/run-budget";
 import { Empty, Loading, PageHeader } from "@/components/page-header";
 import {
   Table,
@@ -22,7 +23,7 @@ export default function AgentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Agents"
-        description="Every registered agent and its limits. Pause one to stop it for now; kill it to stop it for good."
+        description="Every registered agent and its limits, for a day, a minute and one run. Pause one to stop it for now; kill it to stop it for good."
       />
       <Suspense fallback={<Loading />}>
         <List />
@@ -45,6 +46,7 @@ async function List() {
             <TableHead>Status</TableHead>
             <TableHead className="text-right">Daily cap</TableHead>
             <TableHead className="text-right">Per minute</TableHead>
+            <TableHead className="text-right">Per run</TableHead>
             {admin && <TableHead className="text-right">Controls</TableHead>}
           </TableRow>
         </TableHeader>
@@ -63,6 +65,9 @@ async function List() {
               </TableCell>
               <TableCell className="text-right font-mono text-xs">
                 {a.ratePerMinute ?? "no limit"}
+              </TableCell>
+              <TableCell>
+                <RunBudget agent={a} canChange={admin} />
               </TableCell>
               {admin && (
                 <TableCell>

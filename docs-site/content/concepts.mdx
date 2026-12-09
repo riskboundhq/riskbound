@@ -28,7 +28,8 @@ Start from a template in the [policy library](/policies/).
 A decision is Riskbound's answer to one request from one agent. Before the
 agent acts, it sends the tool and its params. Riskbound checks, in order,
 whether the agent is known and running, the kill switch, the agent's rate
-limit and daily spending cap, and then the live policy. The decision holds
+limit and daily spending cap, the budget for the run the action belongs to,
+and then the live policy. The decision holds
 the outcome, the reasons and the policy version that decided.
 
 The reasons say why: a rule's `@id`, such as `refund-hard-cap`, or a word

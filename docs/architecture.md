@@ -32,7 +32,7 @@ describe an Enterprise feature say so. Design: ADR 0018.
                                                   |
         1. authenticate the API key               |
         2. kill switch and agent status           |
-        3. rate limit and spending cap            |
+        3. rate limit, spending cap, run budget   |
         4. Cedar policy check                     |
         5. append to the decision log             |
         6. open an approval if needed  --------> Slack (or log)
@@ -54,7 +54,10 @@ Order matters. Cheap, absolute checks run first, and every step fails closed.
 4. **Limits.** Per-agent rate limit and daily spending cap. Over either: `block`.
    The day's spend is read from running totals the database keeps for each
    agent and minute, so the cost does not grow with the agent's history
-   (ADR 0032).
+   (ADR 0032). An action that names a run is also held to that run: a run a
+   person stopped is blocked, and so is one over the agent's budget for a
+   run, in actions, spend or minutes (ADR 0033). A run is counted from the
+   decisions made in it, never from the steps an agent reports.
 5. **Behaviour.** The behaviour model compares the action with the agent's
    learned normal and adds `context.behaviour` (ADR 0021). It never decides
    and never blocks; if it cannot read the history it says so.
@@ -63,7 +66,8 @@ Order matters. Cheap, absolute checks run first, and every step fails closed.
    wording, and adds `context.screening` (ADR 0027). It never decides. If it
    cannot read the action: `block`.
 7. **Policy.** The tenant's active Cedar policy set is evaluated, with
-   `context.behaviour` and `context.screening`. No active policy: `block`.
+   `context.behaviour`, `context.screening` and `context.run`, which is
+   what the run has used so far. No active policy: `block`.
 8. **Record.** The decision, with what the behaviour model and screening
    said, is appended to a hash-chained event log in the same transaction
    that stores it. Screening records what it found and where, never the

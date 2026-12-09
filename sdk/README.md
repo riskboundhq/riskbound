@@ -105,9 +105,15 @@ await run.end();
   organisation has turned storing on. A text with a secret in it is never
   kept, and kept text is deleted after the number of days your
   organisation chose.
-- **A trace never changes what a guard does.** `run.guard` decides exactly
-  as `guard` does. Steps are sent in the background. If they cannot be
-  sent, `onError` is called and nothing else changes.
+- **Steps never change what a guard does.** They are sent in the
+  background. If they cannot be sent, `onError` is called and nothing else
+  changes.
+- **`run.guard` tells Riskbound which run the action is in.** So the
+  agent's budget for one run applies, and a person can stop this run
+  without stopping the agent. A guard in a run over its budget is blocked
+  with `run_action_cap`, `run_spend_cap` or `run_time_cap`, and one in a
+  stopped run with `run_stopped`. Begin a new run to go on. See
+  `../docs/adr/0033-run-controls.md`.
 - **`run.end()` seals the run** in the evidence log and returns its digest,
   or `null` if Riskbound could not be reached. It never throws.
 - Step attributes are limited to `model`, `provider`, `input_tokens`,

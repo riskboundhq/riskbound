@@ -601,6 +601,117 @@ permit (principal, action == Action::"act", resource == Tool::"lookup_order");
   expect(stillLive.version).toBe(live.version);
 });
 
+test('5e. one run is held to its budget and another is stopped from the dashboard, while the agent goes on', async ({
+  page,
+}) => {
+  test.skip(
+    !(await hasRoute(admin, '/v1/runs/00000000-0000-4000-8000-000000000000/control')),
+    'No run controls on this server',
+  );
+  const sdk = agentSdk();
+  const p = payments();
+  const refundIn = (run: ReturnType<typeof sdk.run>, n: number) => {
+    const order = `ord_${t.runId}_run_${n}`;
+    return run.guard('refund')(
+      { order_id: order, amount_minor: 100, currency: 'USD' },
+      () => p.refund(order, 100),
+    );
+  };
+  const budget = (max_actions: number | null) =>
+    admin.raw('PUT', `/v1/agents/${t.agent}/run-budget`, {
+      max_actions,
+      max_spend_minor: null,
+      max_minutes: null,
+      actor: 'E2E Admin',
+    });
+
+  try {
+    // A budget of two actions for each run of the agent.
+    expect((await budget(2)).status).toBe(200);
+    const looping = sdk.run({ agent: t.agent, name: `loop-${t.runId}` });
+    expect(await refundIn(looping, 1)).toMatchObject({ ran: true });
+    expect(await refundIn(looping, 2)).toMatchObject({ ran: true });
+    const third = (await refundIn(looping, 3).catch(
+      (e: unknown) => e,
+    )) as RiskboundBlockedError;
+    expect(third).toBeInstanceOf(RiskboundBlockedError);
+    expect(third.reasons).toEqual(['run_action_cap']);
+    expect(p.refunds).toHaveLength(2);
+    await looping.end();
+
+    // The alert names the run.
+    const alert = await waitFor('the run alert', async () => {
+      const { alerts } = (await admin.get('/v1/alerts?status=open&limit=100')) as {
+        alerts: Array<{ kind: string; agent: string; detail: Record<string, unknown> }>;
+      };
+      return alerts.find((a) => a.kind === 'run_limit_reached' && a.agent === t.agent);
+    });
+    expect(alert.detail).toMatchObject({ run_id: looping.id, limit: 'run_action_cap' });
+
+    // A second run, stopped by a person on its page.
+    const second = sdk.run({ agent: t.agent, name: `stop-${t.runId}` });
+    expect(await refundIn(second, 4)).toMatchObject({ ran: true });
+
+    await page.goto('/login');
+    await page.getByLabel('Your name').fill('E2E Admin');
+    await page.getByLabel('Admin API key').fill(t.adminKey);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/login/);
+
+    await page.goto(`/runs/${second.id}`);
+    const panel = page.getByTestId('run-control');
+    await expect(panel.getByText('1 of 2')).toBeVisible();
+    await panel.getByRole('button', { name: 'Stop run' }).click();
+    await page.getByLabel('Reason (optional)').fill('E2E drill');
+    await page.getByRole('button', { name: 'Stop run' }).last().click();
+    await expect(page.getByTestId('run-stopped')).toContainText('E2E drill');
+    if (process.env.E2E_SHOTS) {
+      await page.screenshot({
+        path: `${process.env.E2E_SHOTS}/run-stopped.png`,
+        fullPage: true,
+      });
+    }
+
+    const after = (await refundIn(second, 5).catch(
+      (e: unknown) => e,
+    )) as RiskboundBlockedError;
+    expect(after.reasons).toEqual(['run_stopped']);
+    expect(p.refunds).toHaveLength(3);
+    await second.end();
+
+    // The agent itself was never stopped: a new run, and an action in no run.
+    const fresh = sdk.run({ agent: t.agent, name: `fresh-${t.runId}` });
+    expect(await refundIn(fresh, 6)).toMatchObject({ ran: true });
+    await fresh.end();
+    const plain = sdk.guard('refund', { agent: t.agent });
+    const order = `ord_${t.runId}_run_7`;
+    expect(
+      await plain({ order_id: order, amount_minor: 100, currency: 'USD' }, () =>
+        p.refund(order, 100),
+      ),
+    ).toMatchObject({ ran: true });
+
+    // The Agents page shows the budget.
+    await page.goto('/agents');
+    await expect(page.getByTestId(`run-budget-${t.agent}`)).toContainText('2 actions');
+    if (process.env.E2E_SHOTS) {
+      await page.screenshot({
+        path: `${process.env.E2E_SHOTS}/agents.png`,
+        fullPage: true,
+      });
+    }
+  } finally {
+    // Leave the agent as the other flows expect it.
+    await budget(null);
+    const { alerts } = await admin.get('/v1/alerts?status=open&limit=100');
+    for (const a of alerts as Array<{ id: string; kind: string }>) {
+      if (a.kind === 'run_limit_reached') {
+        await admin.raw('POST', `/v1/alerts/${a.id}/resolve`, { actor: 'E2E cleanup' });
+      }
+    }
+  }
+});
+
 test('6. the kill switch stops everything, and releasing it lets work go on', async () => {
   const p = payments();
   const sdk = agentSdk();

@@ -104,6 +104,8 @@ import {
   OperatorController,
 } from './modules/waitlist/invites.controller';
 import { INVITES, InvitesService } from './modules/waitlist/invites.service';
+import { RUN_CONTROL, RunControlService } from './modules/limits/run';
+import { RunControlController } from './modules/limits/run.controller';
 import { TracesController } from './modules/traces/traces.controller';
 import { TRACES, TracesService } from './modules/traces/traces.service';
 import { UsageController } from './modules/usage/usage.controller';
@@ -141,6 +143,7 @@ const CONTROLLERS = [
   SetupController,
   WaitlistController,
   TracesController,
+  RunControlController,
   UsageController,
   OperatorController,
   InvitesController,
@@ -334,6 +337,12 @@ const PROVIDERS: Provider[] = [
     inject: [DB, EVENT_LOG, RATE_LIMITER, CLOCK],
     useFactory: (db: Db, eventLog: EventLog, limiter: RateLimiter, clock: Clock) =>
       new TracesService(db, eventLog, limiter, clock),
+  },
+  {
+    provide: RUN_CONTROL,
+    inject: [DB, CLOCK, EVENT_LOG],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog) =>
+      new RunControlService(db, clock, eventLog),
   },
   {
     provide: USAGE,

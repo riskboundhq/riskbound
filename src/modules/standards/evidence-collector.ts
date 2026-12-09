@@ -153,9 +153,15 @@ export interface TenantEvidence {
   samples: Record<SampleKind, EventSample[]>;
 }
 
-const LIMIT_REASONS = ['rate_limited', 'spend_cap'];
+const LIMIT_REASONS = [
+  'rate_limited',
+  'spend_cap',
+  'run_action_cap',
+  'run_spend_cap',
+  'run_time_cap',
+];
 const ERROR_REASONS = ['limit_error', 'policy_error', 'no_active_policy'];
-const STOP_REASONS = ['kill_switch', 'agent_paused', 'agent_killed'];
+const STOP_REASONS = ['kill_switch', 'agent_paused', 'agent_killed', 'run_stopped'];
 
 // The payload fields each event type may show in a sample.
 const SAMPLE_FIELDS: Record<string, string[]> = {

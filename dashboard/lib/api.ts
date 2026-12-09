@@ -24,6 +24,7 @@ import type {
   PolicyVersion,
   ReplayResult,
   RiskScore,
+  RunControl,
   RunDetail,
   RunRow,
   RunText,
@@ -358,6 +359,29 @@ export const api = {
     callApi<PolicyVersion>("/v1/policies", { method: "POST", body: { source, note } }),
   activatePolicy: (version: number, actor: string) =>
     callApi(`/v1/policies/${version}/activate`, { method: "POST", body: { actor } }),
+  // What a run has used so far and whether it was stopped.
+  runControl: (id: string) => callApi<RunControl>(`/v1/runs/${encodeURIComponent(id)}/control`),
+  // Stops one run. Its later actions are blocked; the agent goes on.
+  stopRun: (id: string, actor: string, reason?: string) =>
+    callApi<RunControl>(`/v1/runs/${encodeURIComponent(id)}/stop`, {
+      method: "POST",
+      body: { actor, reason },
+    }),
+  // The budget for each run of one agent. Null takes a limit away.
+  setRunBudget: (
+    key: string,
+    budget: { maxActions: number | null; maxSpendMinor: number | null; maxMinutes: number | null },
+    actor: string,
+  ) =>
+    callApi(`/v1/agents/${encodeURIComponent(key)}/run-budget`, {
+      method: "PUT",
+      body: {
+        max_actions: budget.maxActions,
+        max_spend_minor: budget.maxSpendMinor,
+        max_minutes: budget.maxMinutes,
+        actor,
+      },
+    }),
   setAgentStatus: (key: string, status: Agent["status"], actor: string) =>
     callApi(`/v1/agents/${encodeURIComponent(key)}/status`, {
       method: "POST",

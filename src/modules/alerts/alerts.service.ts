@@ -15,6 +15,7 @@ import { rowsOf } from '../../db/rows';
 import { runWithTenant } from '../../db/tenant-scope';
 import type { Db } from '../../db/types';
 import type { EventLog } from '../decisions/event-log';
+import { RUN_LIMIT_REASONS } from '../limits/run';
 import type { AlertNotifier } from './notifier';
 
 // Alerts: something a person should look at, raised from decisions and
@@ -49,6 +50,15 @@ export const DEFAULT_RULES: AlertRules = {
   kill_switch_on: { enabled: true, threshold: 0, windowMinutes: 0 },
   // A check of the evidence log did not pass.
   evidence_check_failed: { enabled: true, threshold: 0, windowMinutes: 0 },
+  // A run reached its budget and its next action was blocked
+  // (docs/adr/0033).
+  run_limit_reached: { enabled: true, threshold: 0, windowMinutes: 0 },
+};
+
+const RUN_LIMIT_WORDS: Record<string, string> = {
+  run_action_cap: 'actions',
+  run_spend_cap: 'spend',
+  run_time_cap: 'time',
 };
 
 // The numbers a rule may take. A kind not listed takes none.
@@ -80,6 +90,8 @@ export interface DecisionSeen {
   behaviour: { learned: boolean; score: number };
   // Finding codes from screening, such as secret_api_token.
   findings: string[];
+  // The run the action named, if any.
+  runId?: string | null;
 }
 
 export interface AlertView {
@@ -298,6 +310,7 @@ export class AlertsService {
     const secrets = seen.findings.filter((c) => c.startsWith('secret_'));
     const injection = seen.findings.filter((c) => c.startsWith('injection_'));
     const blocked = seen.outcome === 'block';
+    const runLimit = seen.reasons.find((r) => RUN_LIMIT_REASONS.includes(r));
     const unusual = seen.behaviour.learned && seen.behaviour.score >= LOWEST_UNUSUAL;
     if (!blocked && !secrets.length && !injection.length && !unusual) return;
 
@@ -337,6 +350,16 @@ export class AlertsService {
             threshold: rules.unusual_action.threshold,
             outcome: seen.outcome,
           },
+        });
+      }
+      // A run reached its budget (docs/adr/0033). One open alert for each
+      // agent, kept current with the latest run.
+      if (runLimit && seen.runId && rules.run_limit_reached.enabled) {
+        found.push({
+          ...base,
+          kind: 'run_limit_reached',
+          summary: `A run reached its limit on ${RUN_LIMIT_WORDS[runLimit] ?? 'use'} and its next action was blocked.`,
+          detail: { run_id: seen.runId, limit: runLimit, tool: seen.tool },
         });
       }
       // Only registered agents: a caller could otherwise open one alert for

@@ -48,6 +48,8 @@
 | `kill_switch` | The kill switch is on | Release it when it is safe |
 | `rate_limited` | Over the agent's per-minute limit | Check for a loop, or raise the limit |
 | `spend_cap` | This amount would go over the daily spend cap | Wait for tomorrow (UTC), or raise the cap |
+| `run_action_cap`, `run_spend_cap`, `run_time_cap` | This run of the agent reached its budget of actions, spend or minutes | Check the run for a loop. Begin a new run, or raise the budget on the Agents page |
+| `run_stopped` | Someone stopped this run | Begin a new run when it is safe. The agent's other runs were not stopped |
 | `approval_rejected` | A person said no | Expected |
 | `approval_expired` | Nobody answered in time | Check approvers are getting requests |
 | `dry_run_unsupported` | Policy asked for a dry run, but the call had no dry-run handler | Add one, or change the policy |

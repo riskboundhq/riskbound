@@ -68,6 +68,11 @@ export const agents = pgTable(
     // Null means no cap. Amounts are in minor units (cents).
     dailySpendCapMinor: bigint('daily_spend_cap_minor', { mode: 'number' }),
     ratePerMinute: integer('rate_per_minute'),
+    // The budget for one run of this agent (docs/adr/0033). Null means no
+    // limit. Counted from the decisions made in the run.
+    runMaxActions: integer('run_max_actions'),
+    runMaxSpendMinor: bigint('run_max_spend_minor', { mode: 'number' }),
+    runMaxMinutes: integer('run_max_minutes'),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
       .notNull()
@@ -136,6 +141,9 @@ export const decisions = pgTable(
     // the run's steps ever arrive.
     runId: uuid('run_id'),
     stepId: text('step_id'),
+    // What the run had used before this decision, as the policy read it
+    // (docs/adr/0033). Null outside a run, and for older decisions.
+    runSeen: jsonb('run_seen').$type<RunSeen>(),
     // Whether the caller said it could do a dry run. Kept so a policy can
     // be replayed against this decision later (docs/adr/0031). Null for
     // decisions made before it was recorded.
@@ -264,7 +272,9 @@ export type EventType =
   | 'run.closed'
   | 'traces.settings_changed'
   | 'run.content_read'
-  | 'alerts.settings_changed';
+  | 'alerts.settings_changed'
+  | 'run.stopped'
+  | 'agent.run_budget_changed';
 // Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
 // signature. See docs/adr/0007.
 export type SignatureAlgorithm = 'ed25519' | 'ecdsa-p256-sha256';
@@ -498,6 +508,7 @@ export const ALERT_KINDS = [
   'risk_score_high',
   'kill_switch_on',
   'evidence_check_failed',
+  'run_limit_reached',
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 export type AlertStatus = 'open' | 'resolved';
@@ -549,6 +560,52 @@ export const agentMinutes = pgTable(
     spentMinor: bigint('spent_minor', { mode: 'number' }).notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.agentId, t.minute] })],
+);
+
+// What one agent has used in one run so far (docs/adr/0033).
+export interface RunSeen {
+  actions: number;
+  spent_minor: number;
+  minutes: number;
+}
+
+// Running totals for each agent in each run, kept by the same trigger as
+// agent_minutes (migration 0030). The API only reads them.
+export const runTotals = pgTable(
+  'run_totals',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    runId: uuid('run_id').notNull(),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id),
+    firstAt: timestamp('first_at', { withTimezone: true, mode: 'date' }).notNull(),
+    lastAt: timestamp('last_at', { withTimezone: true, mode: 'date' }).notNull(),
+    // Every decision made in the run, whatever the outcome.
+    actions: integer('actions').notNull().default(0),
+    spentMinor: bigint('spent_minor', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.runId, t.agentId] }),
+    index('run_totals_last_idx').on(t.tenantId, t.lastAt),
+  ],
+);
+
+// A run a person stopped. Written once: a stopped run stays stopped.
+export const runStops = pgTable(
+  'run_stops',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    runId: uuid('run_id').notNull(),
+    stoppedAt: timestamp('stopped_at', { withTimezone: true, mode: 'date' }).notNull(),
+    stoppedBy: text('stopped_by').notNull(),
+    reason: text('reason'),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.runId] })],
 );
 
 // Something a person should look at. A read model, not evidence: every

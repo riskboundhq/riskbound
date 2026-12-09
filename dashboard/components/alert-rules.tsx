@@ -54,6 +54,11 @@ const RULES: Record<AlertKind, { title: string; text: string; numbers: NumberFie
     text: "A check of the evidence log did not pass.",
     numbers: [],
   },
+  run_limit_reached: {
+    title: "Run reached its budget",
+    text: "One run of an agent used up its budget of actions, spend or time, and its next action was blocked. Budgets are set on the Agents page.",
+    numbers: [],
+  },
 };
 
 // Without `canChange` (a person who is not an admin) the rules are shown

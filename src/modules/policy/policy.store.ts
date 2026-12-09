@@ -2,7 +2,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import type { Clock } from '../../common/clock';
 import { NotFoundError } from '../../common/errors';
 import { sha256 } from '../../common/hash';
-import { policies } from '../../db/schema';
+import { policies, type RunSeen } from '../../db/schema';
 import type { Db } from '../../db/types';
 import type { EventLog } from '../decisions/event-log';
 import {
@@ -24,6 +24,9 @@ export interface SimulateInput {
   dryRunSupported: boolean;
   // Stands in for what the agent has already spent today.
   spentTodayMinor: number;
+  // Stands in for what the run has used so far. Without it, the action is
+  // tried as one made outside a run.
+  run?: RunSeen;
 }
 
 export interface SimulateResult {
@@ -145,6 +148,7 @@ export class PolicyStore {
         tool: input.tool,
         agent: input.agent,
         spentTodayMinor: input.spentTodayMinor,
+        run: input.run,
       }),
       dryRunSupported: input.dryRunSupported,
     };

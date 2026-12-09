@@ -12,6 +12,7 @@ export const ALERT_LABELS: Record<AlertKind, string> = {
   risk_score_high: "High risk score",
   kill_switch_on: "Kill switch on",
   evidence_check_failed: "Evidence check failed",
+  run_limit_reached: "Run reached its budget",
 };
 
 // `canResolve` is false for a viewer, who sees alerts without the button.

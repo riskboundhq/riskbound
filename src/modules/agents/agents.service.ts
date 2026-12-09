@@ -5,6 +5,7 @@ import { agents, tenants, type AgentStatus } from '../../db/schema';
 import type { Db } from '../../db/types';
 import type { AlertsService } from '../alerts/alerts.service';
 import type { EventLog } from '../decisions/event-log';
+import type { RunBudget } from '../limits/run';
 
 export const AGENTS = Symbol('AGENTS');
 
@@ -13,6 +14,9 @@ export interface RegisterAgentInput {
   name: string;
   dailySpendCapMinor?: number | null;
   ratePerMinute?: number | null;
+  runMaxActions?: number | null;
+  runMaxSpendMinor?: number | null;
+  runMaxMinutes?: number | null;
 }
 
 // The agent registry and both stop controls: per agent, and tenant-wide.
@@ -41,6 +45,9 @@ export class AgentsService {
         name: input.name,
         dailySpendCapMinor: input.dailySpendCapMinor ?? null,
         ratePerMinute: input.ratePerMinute ?? null,
+        runMaxActions: input.runMaxActions ?? null,
+        runMaxSpendMinor: input.runMaxSpendMinor ?? null,
+        runMaxMinutes: input.runMaxMinutes ?? null,
       })
       .returning();
     return row!;
@@ -95,6 +102,37 @@ export class AgentsService {
         payload: { agent: key, from: agent.status, to: status, actor },
       });
       return { key, status };
+    });
+  }
+
+  // Sets the budget for each run of an agent. It applies from the next
+  // action, to runs that are already under way too.
+  async setRunBudget(tenantId: string, key: string, budget: RunBudget, actor: string) {
+    const now = this.clock();
+    return this.db.transaction(async (tx) => {
+      const [agent] = await tx
+        .select()
+        .from(agents)
+        .where(and(eq(agents.tenantId, tenantId), eq(agents.key, key)))
+        .for('no key update');
+      if (!agent) throw new NotFoundError(`agent "${key}"`);
+
+      await tx
+        .update(agents)
+        .set({ ...budget, updatedAt: now })
+        .where(eq(agents.id, agent.id));
+      const named = (b: RunBudget) => ({
+        max_actions: b.runMaxActions,
+        max_spend_minor: b.runMaxSpendMinor,
+        max_minutes: b.runMaxMinutes,
+      });
+      await this.eventLog.append(tx, now, {
+        tenantId,
+        type: 'agent.run_budget_changed',
+        decisionId: null,
+        payload: { agent: key, from: named(agent), to: named(budget), actor },
+      });
+      return { key, runBudget: named(budget) };
     });
   }
 

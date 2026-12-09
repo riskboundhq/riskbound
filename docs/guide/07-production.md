@@ -194,7 +194,8 @@ then passes both keys to the verify script (page 6).
 | Where | What to look for |
 |---|---|
 | **Approvals** and **Overview** | Requests waiting a long time. Expired approvals are refusals your users felt |
-| **Decisions**, filtered to `block` | Reasons you did not expect. Many `rate_limited` or `spend_cap` may mean limits are too tight, or the agent is looping |
+| **Decisions**, filtered to `block` | Reasons you did not expect. Many `rate_limited` or `spend_cap` may mean limits are too tight, or the agent is looping. `run_action_cap` names one run that reached its budget |
+| **Runs / one run** | What the run has used against its budget. **Stop run** blocks the rest of that run and leaves the agent's other runs alone |
 | **Watch** and **Watch / agent** | Each agent's tools, outcomes and risk score. Save scores now and then to see the trend |
 | **Failures** | Everything that did not end well, grouped by cause: blocks, rejections, expired approvals, and actions that ran but failed |
 | **Evidence** | The full check should stay OK. If it is not, tell us at once |
