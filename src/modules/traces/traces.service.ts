@@ -22,7 +22,7 @@ import {
   type StepText,
 } from '../../db/schema';
 import type { Db } from '../../db/types';
-import type { Principal } from '../auth/api-keys.service';
+import { agentsHeldTo, type Principal } from '../auth/api-keys.service';
 import type { EventLog } from '../decisions/event-log';
 import type { RateLimiter } from '../limits/rate-limiter';
 import {
@@ -727,12 +727,14 @@ export class TracesService {
     };
   }
 
-  // A gateway key writes only for the agents it is bound to (ADR 0012).
+  // A gateway key, and an agent key that is bound, write only for their
+  // agents (ADR 0012, 0034).
   private mayWriteFor(caller: Principal, agent: string): void {
-    if (caller.role === 'gateway' && !caller.agents.includes(agent)) {
+    const heldTo = agentsHeldTo(caller);
+    if (heldTo && !heldTo.includes(agent)) {
       throw new ForbiddenError(
         'agent_not_bound',
-        `This gateway key is not bound to agent "${agent}"`,
+        `This ${caller.role} key is not bound to agent "${agent}"`,
       );
     }
   }

@@ -180,6 +180,20 @@ describe('answering Claude Code before a call', () => {
     expect(r.err.join('\n')).toMatch(/RISKBOUND_FAIL_OPEN/);
   });
 
+  it('does not fail open when Riskbound refuses the key', async () => {
+    // Revoked, bound to another agent, or refused by the organisation: an
+    // answer of no, not an outage.
+    for (const status of [401, 403]) {
+      const r = await hook(
+        call('Bash', { command: 'npm test' }),
+        [{ method: 'POST', path: '/v1/decisions', status, body: { code: 'agent_not_bound', message: 'no' } }],
+        { RISKBOUND_FAIL_OPEN: '1' },
+      );
+      expect(r.answer.permissionDecision).toBe('deny');
+      expect(r.answer.permissionDecisionReason).toMatch(/refused the hook's key/);
+    }
+  });
+
   it('never calls Riskbound for a tool it does not govern', async () => {
     const r = await hook(call('TodoWrite', { todos: [] }), []);
     expect(r.answer).toBeNull();

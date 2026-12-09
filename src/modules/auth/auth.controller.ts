@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
@@ -35,6 +36,14 @@ const createKeySchema = z.object({
   // Agent keys call decisions. Admin keys run the tenant. Gateway keys are
   // made under /v1/gateway-keys, since they need their agents.
   role: z.enum(['agent', 'admin']).default('agent'),
+  // For an agent key: the agents it may act for (docs/adr/0034). Left out,
+  // the key may name any agent, unless the organisation refuses such keys.
+  agents: boundedArray(agentKey, { max: 200 }).optional(),
+  actor: z.string().min(1).max(200).optional(),
+});
+
+const bindingRuleSchema = z.object({
+  bound_only: z.boolean(),
   actor: z.string().min(1).max(200).optional(),
 });
 
@@ -55,6 +64,14 @@ export class AuthController {
   @Get('key')
   key(@CurrentPrincipal() principal: Principal) {
     if (principal.role === 'gateway') {
+      return {
+        tenantId: principal.tenantId,
+        role: principal.role,
+        agents: principal.agents,
+      };
+    }
+    // An agent key that is bound says which agents it may act for.
+    if (principal.role === 'agent' && principal.bound) {
       return {
         tenantId: principal.tenantId,
         role: principal.role,
@@ -130,7 +147,7 @@ export class KeysController {
   ) {
     return this.keys.create(
       principal,
-      { name: body.name, role: body.role },
+      { name: body.name, role: body.role, agents: body.agents },
       keyActor(principal, body.actor),
     );
   }
@@ -138,6 +155,26 @@ export class KeysController {
   @Get()
   list(@CurrentPrincipal() principal: Principal) {
     return this.keys.list(principal.tenantId);
+  }
+
+  // Whether this organisation only accepts agent keys bound to an agent,
+  // and how many live agent keys are not (docs/adr/0034).
+  @Get('binding-rule')
+  bindingRule(@CurrentPrincipal() principal: Principal) {
+    return this.keys.bindingRule(principal.tenantId);
+  }
+
+  // Turning it on stops every unbound agent key at once.
+  @Put('binding-rule')
+  setBindingRule(
+    @CurrentPrincipal() principal: Principal,
+    @Body(new ZodPipe(bindingRuleSchema)) body: z.infer<typeof bindingRuleSchema>,
+  ) {
+    return this.keys.setBoundOnly(
+      principal.tenantId,
+      body.bound_only,
+      keyActor(principal, body.actor),
+    );
   }
 
   @Post(':id/revoke')

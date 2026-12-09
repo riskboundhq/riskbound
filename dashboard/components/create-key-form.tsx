@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { createKey, type KeyState } from "@/app/actions";
 import { NewKey } from "@/components/new-key";
@@ -13,7 +14,11 @@ const ROLES = [
   { value: "gateway", label: "Gateway: for a Riskbound gateway, bound to agents" },
 ];
 
-export function CreateKeyForm() {
+const SELECT = "h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30";
+
+// `agents` are the registered agents an agent key can be made for.
+// `boundOnly` is whether the organisation refuses a key for any agent.
+export function CreateKeyForm({ agents, boundOnly }: { agents: string[]; boundOnly: boolean }) {
   const [state, action, pending] = useActionState<KeyState, FormData>(createKey, {});
   const [role, setRole] = useState("agent");
   return (
@@ -36,7 +41,7 @@ export function CreateKeyForm() {
             name="role"
             value={role}
             onChange={(e) => setRole(e.target.value)}
-            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30"
+            className={SELECT}
           >
             {ROLES.map((r) => (
               <option key={r.value} value={r.value}>
@@ -48,6 +53,38 @@ export function CreateKeyForm() {
         <Button type="submit" disabled={pending}>
           {pending ? "Making…" : "Make key"}
         </Button>
+        {role === "agent" && (
+          <div className="grid gap-2 md:col-span-3">
+            <Label htmlFor="key-agent">For agent</Label>
+            <select
+              id="key-agent"
+              name="agent"
+              required={boundOnly}
+              defaultValue={agents[0] ?? ""}
+              className={`${SELECT} md:max-w-sm`}
+            >
+              {agents.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+              {!boundOnly && <option value="">Any agent (not bound)</option>}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              The key works for this agent and no other: it cannot ask, report or record as another
+              agent. Fixed once made.{" "}
+              {agents.length === 0 && (
+                <>
+                  No agent is registered yet. Add one on the{" "}
+                  <Link href="/agents" className="underline underline-offset-4">
+                    Agents
+                  </Link>{" "}
+                  page first.
+                </>
+              )}
+            </p>
+          </div>
+        )}
         {role === "gateway" && (
           <div className="grid gap-2 md:col-span-3">
             <Label htmlFor="key-agents">Agents</Label>

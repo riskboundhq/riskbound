@@ -12,6 +12,7 @@ import type {
   AlertRules,
   BehaviourOverview,
   ChainCheck,
+  BindingRule,
   CreatedKey,
   DecisionRow,
   Edition,
@@ -201,8 +202,20 @@ export const api = {
   // This month's checked actions. Null on a backend from before the route.
   usage: () => callApi<Usage>("/v1/usage").catch(() => null),
   keys: () => callApi<KeyView[]>("/v1/keys"),
-  createKey: (name: string, role: "agent" | "admin", actor: string) =>
-    callApi<CreatedKey>("/v1/keys", { method: "POST", body: { name, role, actor } }),
+  // `agents` binds an agent key to the agents it may act for. A backend
+  // from before bound keys ignores it and makes a key for any agent.
+  createKey: (name: string, role: "agent" | "admin", actor: string, agents?: string[]) =>
+    callApi<CreatedKey>("/v1/keys", {
+      method: "POST",
+      body: { name, role, actor, ...(agents?.length ? { agents } : {}) },
+    }),
+  // Null on a backend from before bound keys.
+  bindingRule: () => callApi<BindingRule>("/v1/keys/binding-rule").catch(() => null),
+  setBindingRule: (boundOnly: boolean, actor: string) =>
+    callApi<BindingRule>("/v1/keys/binding-rule", {
+      method: "PUT",
+      body: { bound_only: boundOnly, actor },
+    }),
   createGatewayKey: (name: string, agents: string[]) =>
     callApi<CreatedKey>("/v1/gateway-keys", { method: "POST", body: { name, agents } }),
   revokeKey: (id: string, actor: string) =>

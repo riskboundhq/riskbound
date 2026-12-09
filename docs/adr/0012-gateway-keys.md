@@ -106,7 +106,7 @@ it.
   the key (CLAUDE.md). The channel now does too.
 - **Binding limits a stolen gateway key.** It can act only as the agents an
   admin chose, not as every agent of the tenant. Agent keys stay tenant-wide,
-  as before.
+  as before (until ADR 0034).
 - **The agent never holds the gateway key.** It lives in the gateway's
   environment next to the tool credentials, which is the same condition the
   gateway already needs to be a control (ADR 0006).
@@ -123,4 +123,6 @@ it.
   narrowly.
 - Agent keys are still per tenant, not per agent. An agent key can still ask
   for decisions under any agent name of its tenant, without gateway credit.
-  Binding agent keys to agents is separate work.
+  Binding agent keys to agents is separate work. Done since: ADR 0034 binds
+  an agent key to its agents when it is made, and lets an organisation
+  refuse keys that are bound to none.

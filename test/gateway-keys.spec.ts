@@ -80,6 +80,8 @@ describe('gateway keys: making and revoking', () => {
       keyId: created.id,
       role: 'gateway',
       agents: ['billing-bot', 'support-bot'],
+      bound: true,
+      boundKeysOnly: false,
     });
 
     const [event] = await t.db

@@ -106,8 +106,8 @@ riskbound policy push refunds.cedar
 | `upgrade [--version <tag>]` | New compose file, newer images, migrations, restart |
 | `uninstall [--yes]` | Deletes the containers, the data volumes and the install folder. Asks first |
 | `quickstart [--agent <name>]` | Makes a starter refund policy live if no policy is, registers a sample agent with a key, and checks three sample refunds as that agent: one allowed, one held, one blocked. Prints the two variables an agent needs |
-| `keys create --agent <name>` | Registers the agent if it is new and makes an agent key. Shown once |
-| `keys list [--json]` | Every key of the tenant: admin, agent and gateway |
+| `keys create --agent <name>` | Registers the agent if it is new and makes a key for it. The key works for that agent and no other. Shown once |
+| `keys list [--json]` | Every key of the tenant: admin, agent and gateway, with the agents each may act for |
 | `policy test <file> --tool <tool> [--params <json>] [--expect <outcome>]` | Tries a Cedar file with the simulator. Nothing is stored |
 | `policy test <file> --cases <cases.json>` | Tries a list of cases. Exits 1 if one does not get its `expect` |
 | `policy replay <file> [--days <n>] [--agent <name>] [--tool <tool>] [--json] [--fail-on-change]` | Says what a Cedar file would have decided for the actions of the last days, next to what was decided then. Nothing is stored. With `--fail-on-change` it exits 1 if any decision would differ |

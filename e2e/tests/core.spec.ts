@@ -51,8 +51,13 @@ test.beforeAll(() => {
 
 // Whatever happens, never leave the tenant stopped.
 test.afterAll(async () => {
-  if (admin)
+  if (admin) {
     await admin.raw('POST', '/v1/kill-switch', { on: false, actor: 'E2E cleanup' });
+    // And never leave it refusing the keys the other flows use.
+    await admin
+      .raw('PUT', '/v1/keys/binding-rule', { bound_only: false, actor: 'E2E cleanup' })
+      .catch(() => undefined);
+  }
 });
 
 test('3. an allowed action runs and is recorded', async () => {
@@ -288,8 +293,13 @@ test('4b. the Keys page makes a key, shows it once, and revokes it', async ({ pa
   await expect(page.getByTestId(`key-${t.agentKey.slice(0, 14)}`)).toContainText('agent');
   await expect(page.locator('body')).not.toContainText(t.agentKey);
 
+  // Whether this server binds agent keys to their agent (docs/adr/0034).
+  const binds = await hasRoute(admin, '/v1/keys/binding-rule');
+
   const name = `e2e dashboard key ${t.runId}`;
   await page.getByLabel('Name').fill(name);
+  // The key is made for one agent.
+  await page.getByLabel('For agent').selectOption(t.agent);
   await page.getByRole('button', { name: 'Make key' }).click();
   const shown = (await page.getByTestId('new-key').textContent())?.trim() ?? '';
   expect(shown).toMatch(/^rb_agent_/);
@@ -300,6 +310,61 @@ test('4b. the Keys page makes a key, shows it once, and revokes it', async ({ pa
   await expect(page.getByTestId('new-key')).toHaveCount(0);
   const row = page.getByTestId(`key-${shown.slice(0, 14)}`);
   await expect(row).toContainText(name);
+
+  if (binds) {
+    const bound = api(shown);
+    const ask = (key: Api, agent: string) =>
+      key.raw('POST', '/v1/decisions', {
+        agent,
+        tool: 'refund',
+        params: { order_id: `ord_${t.runId}_bound`, amount_minor: 100, currency: 'USD' },
+      });
+    // The page says which agent the key is for, and so does the key.
+    await expect(row).toContainText(`for ${t.agent}`);
+    expect(await bound.get('/v1/auth/key')).toMatchObject({
+      role: 'agent',
+      agents: [t.agent],
+    });
+
+    // It asks for its own agent. Naming any other agent is refused, and
+    // nothing is decided or recorded for that agent.
+    expect((await ask(bound, t.agent)).status).toBe(200);
+    const other = await ask(bound, `someone-else-${t.runId}`);
+    expect(other.status).toBe(403);
+    expect((other.body as { code: string }).code).toBe('agent_not_bound');
+
+    // The key from setup is bound to no agent, and the page says so.
+    const setupRow = page.getByTestId(`key-${t.agentKey.slice(0, 14)}`);
+    await expect(setupRow).toContainText('any agent');
+    const rule = page.getByTestId('bound-rule');
+    await expect(rule).toContainText('bound to no agent');
+
+    // An admin turns on "bound keys only": the unbound key stops at once,
+    // the bound one goes on. Then off again, for the flows that follow.
+    try {
+      await rule.getByRole('button', { name: 'Accept bound keys only' }).click();
+      await page.getByRole('button', { name: 'Accept bound keys only' }).last().click();
+      await expect(rule).toContainText('Only agent keys bound to an agent are accepted');
+      const refused = await ask(api(t.agentKey), t.agent);
+      expect(refused.status).toBe(403);
+      expect((refused.body as { code: string }).code).toBe('key_not_bound');
+      expect((await ask(bound, t.agent)).status).toBe(200);
+      if (process.env.E2E_SHOTS) {
+        await page.screenshot({
+          path: `${process.env.E2E_SHOTS}/keys.png`,
+          fullPage: true,
+        });
+      }
+      await rule.getByRole('button', { name: 'Accept unbound keys again' }).click();
+      await expect(rule).toContainText('are accepted.');
+    } finally {
+      await admin.raw('PUT', '/v1/keys/binding-rule', {
+        bound_only: false,
+        actor: 'E2E cleanup',
+      });
+    }
+    expect((await ask(api(t.agentKey), t.agent)).status).toBe(200);
+  }
 
   // Revoking asks first, then the key stops working.
   await row.getByRole('button', { name: 'Revoke' }).click();

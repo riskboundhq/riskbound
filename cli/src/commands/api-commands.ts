@@ -64,13 +64,20 @@ export interface CreatedKey {
   name?: string;
   role?: string;
   prefix?: string;
+  // The agents the key is bound to. Missing from a server before 0.14, which
+  // makes keys that may name any agent.
+  agents?: string[];
   key: string;
 }
 
-// Registers the agent if it is new, then makes an agent key named after it.
-// The key is printed once; only its hash is kept on the server. An agent
-// key may call decisions; it is named for the agent, not bound to it
-// (docs/adr/0017).
+// Whether the server bound the key it just made to this agent.
+const boundTo = (created: CreatedKey, agent: string) => created.agents?.includes(agent) === true;
+
+// Registers the agent if it is new, then makes an agent key for it. The key
+// is printed once; only its hash is kept on the server. The key is bound to
+// the agent: it can ask, report and trace for that agent and no other
+// (docs/adr/0034). A server from before 0.14 ignores the binding and makes
+// a key that may name any agent.
 export async function keysCreate(
   ctx: Context,
   opts: { dir: string; agent: string; name?: string; quiet?: boolean },
@@ -91,6 +98,7 @@ export async function keysCreate(
     created = await api.request<CreatedKey>('POST', '/v1/keys', {
       name: opts.name ?? opts.agent,
       role: 'agent',
+      agents: [opts.agent],
       actor: actor(),
     });
   } catch (err) {
@@ -107,6 +115,11 @@ export async function keysCreate(
   ctx.io.out(`  ${created.key}`);
   ctx.io.out('');
   ctx.io.out('Store it now. It is not shown again. Give it to the agent as RISKBOUND_API_KEY.');
+  ctx.io.out(
+    boundTo(created, opts.agent)
+      ? `It works for ${opts.agent} and no other agent.`
+      : 'This server is older than 0.14, so the key may name any agent. Upgrade the server to bind keys to their agent.',
+  );
   return created;
 }
 
@@ -141,7 +154,11 @@ export async function keysList(ctx: Context, opts: { dir: string; json?: boolean
   }
   ctx.io.out(`${'PREFIX'.padEnd(16)}${'ROLE'.padEnd(9)}${'STATUS'.padEnd(9)}${'CREATED'.padEnd(22)}NAME`);
   for (const r of rows) {
-    const name = r.agents?.length ? `${r.name} (agents: ${r.agents.join(', ')})` : r.name;
+    const name = r.agents?.length
+      ? `${r.name} (agents: ${r.agents.join(', ')})`
+      : r.role === 'agent'
+        ? `${r.name} (any agent)`
+        : r.name;
     ctx.io.out(
       `${r.prefix.padEnd(16)}${r.role.padEnd(9)}${(r.revokedAt ? 'revoked' : 'active').padEnd(9)}${r.createdAt.slice(0, 19).replace('T', ' ').padEnd(22)}${name}`,
     );
@@ -474,6 +491,8 @@ export async function quickstart(
     created = await api.request<CreatedKey>('POST', '/v1/keys', {
       name: `${agent} (quickstart)`,
       role: 'agent',
+      // Bound to the agent: the key cannot ask as any other (docs/adr/0034).
+      agents: [agent],
       actor: actor(),
     });
   } catch (err) {

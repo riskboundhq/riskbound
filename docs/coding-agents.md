@@ -89,9 +89,9 @@ programs it runs and the files and domains it touches. A rule on
 | Variable | Default | Meaning |
 |---|---|---|
 | `RISKBOUND_HOOK_WAIT` | `300` | Seconds to wait for a person before giving up. Claude Code's own limit on a hook is 600 |
-| `RISKBOUND_FAIL_OPEN` | not set | Set to `1` to let actions run when Riskbound cannot be reached |
+| `RISKBOUND_FAIL_OPEN` | not set | Set to `1` to let actions run when Riskbound cannot be reached. A key that Riskbound refuses (revoked, or bound to another agent) is not an outage: the action is stopped either way |
 | `RISKBOUND_API_URL`, `RISKBOUND_AGENT_KEY` | from the saved file | Use these instead of the saved file, on a build server for example |
-| `RISKBOUND_AGENT` | `claude-code` | The agent's name, when it differs per project or machine |
+| `RISKBOUND_AGENT` | `claude-code` | The agent's name, when it differs per project or machine. The key `hook install` saved is bound to the agent it was installed for, so another name also needs `RISKBOUND_AGENT_KEY` set to a key made for that agent |
 
 ## When Riskbound is down
 

@@ -259,6 +259,9 @@ curl -s -X POST "$RISKBOUND_URL/v1/keys" \
   -d '{"name": "support-bot", "role": "agent"}'
 ```
 
+Add `"agents": ["support-bot"]` once the agent is registered, and the key
+works for that agent and no other (ADR 0034).
+
 Then register the agent and make a policy live, as in
 [the SDK quickstart](docs/guide/03-quickstart-sdk.md).
 
@@ -356,14 +359,16 @@ An `agent` key can ask for decisions. An `admin` key can do everything. A
 | `POST /v1/sso/sign-in/start` | none | **(Enterprise)** Dashboard sign-in step one: the provider's authorization URL |
 | `POST /v1/sso/sign-in/finish` | none | **(Enterprise)** Dashboard sign-in step two: trades the code, checks the ID token, opens a session |
 | `POST /v1/sso/sign-out` | SSO session | **(Enterprise)** Ends the caller's SSO session |
-| `POST /v1/keys` | admin | Make an `agent` (default) or `admin` key. The answer holds the key, once. Recorded as an event. When the tenant requires SSO (Enterprise), only a signed-in person may (ADR 0017) |
-| `GET /v1/keys` | admin | Every key: name, role, prefix, created, last used, revoked, and a gateway key's agents. Never the key |
+| `POST /v1/keys` | admin | Make an `agent` (default) or `admin` key. `agents` binds an agent key to the registered agents it may act for (ADR 0034); without it the key may name any agent. The answer holds the key, once. Recorded as an event. When the tenant requires SSO (Enterprise), only a signed-in person may (ADR 0017) |
+| `GET /v1/keys` | admin | Every key: name, role, prefix, created, last used, revoked, and the agents it is bound to. Never the key |
+| `GET /v1/keys/binding-rule` | admin | Whether the organisation only accepts agent keys bound to an agent, and how many live agent keys are not |
+| `PUT /v1/keys/binding-rule` | admin | `{ "bound_only": true }` refuses every agent key bound to no agent, at once, and any new one. Recorded as an event |
 | `POST /v1/keys/:id/revoke` | admin | Revoke any key but the one calling. Refused at once from then on. Recorded as an event |
 | `POST /v1/gateway-keys` | admin | Make a gateway key bound to registered agents. The answer holds the key, once (ADR 0012) |
 | `GET /v1/gateway-keys` | admin | Gateway keys with their agents |
 | `POST /v1/gateway-keys/:id/revoke` | admin | Revoke a gateway key |
 | `GET /v1/setup` | none | `{"mode":"multi_tenant"}`, or in self-host mode whether the tenant, an agent key and a live policy exist. The dashboard's first-run page reads it |
-| `GET /v1/auth/key` | agent, admin | Confirm the key is live. Returns its tenant id and role, nothing else. A revoked key gets 401. The gateway calls this |
+| `GET /v1/auth/key` | agent, admin | Confirm the key is live. Returns its tenant id and role, and for a gateway key or a bound agent key its agents. A revoked key gets 401. The gateway calls this |
 | `GET /v1/edition` | none | `community` or `enterprise`, and the Enterprise features this server runs |
 | `GET /v1/insure/exposure`, `/price`, `/pack` | admin | **(Enterprise)** Exposure, an indicative price and the signed insurer pack (ADR 0014) |
 | `GET /health`, `GET /ready` | none | Liveness and readiness |

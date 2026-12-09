@@ -92,3 +92,11 @@ without reading our scripts. Two things stood in the way:
   first one is made for you.
 - `seed-dev` stays for local development with a ready-made tenant. The docs
   now use the key routes.
+
+## Addendum, 2026-12-09: keys bound to agents
+
+`POST /v1/keys` takes `agents` for an agent key, and a key made with it is
+held to those agents (ADR 0034). The first-run page, `riskbound keys
+create` and `riskbound quickstart` all send it. A key made without it may
+name any agent, as described above, unless the organisation refuses such
+keys.

@@ -44,6 +44,8 @@
 | `no_active_policy` | No policy version is live | Make a version live |
 | `unknown_agent` | The agent name is not registered | Register it, or fix the name in code |
 | `agent_paused` | Someone paused the agent | Resume it when it is safe |
+| `agent_not_bound` (an error, 403, not a decision) | The key is bound to another agent than the one the request names | Use the key made for this agent, or make one on the Keys page |
+| `key_not_bound` (an error, 403, not a decision) | The organisation only accepts keys bound to an agent, and this key is bound to none | Make a new key for the agent and revoke the old one |
 | `agent_killed` | Someone killed the agent | Register a new agent |
 | `kill_switch` | The kill switch is on | Release it when it is safe |
 | `rate_limited` | Over the agent's per-minute limit | Check for a loop, or raise the limit |

@@ -50,8 +50,9 @@ Use it
                         checks three sample refunds: one allowed, one held
                         for a person, one blocked. Prints what your agent needs
   keys create --agent <name> [--name <label>]
-                        Make an agent key (registers the agent if new)
-  keys list [--json]    List agent keys
+                        Make a key for one agent (registers the agent if new).
+                        The key works for that agent and no other
+  keys list [--json]    List every key, with the agents each may act for
   policy test <file> --tool <tool> [--params <json>] [--agent <name>]
                 [--spent-today <minor>] [--expect <outcome>]
   policy test <file> --cases <cases.json>
