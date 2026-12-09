@@ -6,6 +6,18 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.13.0 (2026-12-09)
+
+### Added
+
+- `riskbound quickstart` makes a starter refund policy live, registers a sample agent with a key and checks three sample refunds as that agent. A new install shows a real allow, a real hold and a real block in one command, and gets the two variables its own agent needs. A policy that is already live is left as it is.
+- An Add agent button on the Agents page registers an agent with its daily cap and rate. Until now an agent could only be registered through the API or the CLI.
+- The Overview shows three first steps to a new organisation until its first action is checked: add an agent with its key, make a starter policy live, and put the check in the agent's code. It works on a hosted service too. A person with no code yet can see what the live policy answers for three sample refunds.
+
+### Changed
+
+- A new install's API listens on port 8200, the port every SDK sample and guide uses. An install made earlier keeps port 8000. The CLI also reads `RISKBOUND_URL`, the name the SDK docs use; `RISKBOUND_API_URL` still works.
+
 ## 0.12.0 (2026-12-09)
 
 ### Added
