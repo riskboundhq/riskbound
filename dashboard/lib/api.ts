@@ -8,6 +8,7 @@ import type {
   AgentInventory,
   Alert,
   AlertList,
+  AlertEmail,
   AlertRules,
   BehaviourOverview,
   ChainCheck,
@@ -276,6 +277,12 @@ export const api = {
         body: { rules, actor },
       })
     ).rules,
+  alertEmail: () => callApi<AlertEmail>("/v1/alerts/email"),
+  setAlertEmail: (enabled: boolean, addresses: string[], actor: string) =>
+    callApi<AlertEmail>("/v1/alerts/email", {
+      method: "PUT",
+      body: { enabled, addresses, actor },
+    }),
   resolveAlert: (id: string, actor: string) =>
     callApi<Alert>(`/v1/alerts/${encodeURIComponent(id)}/resolve`, {
       method: "POST",

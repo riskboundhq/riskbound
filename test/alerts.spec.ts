@@ -9,7 +9,8 @@ import {
   WebhookAlertNotifier,
   type RaisedAlert,
 } from '../src/modules/alerts/notifier';
-import { FakeSlackApi, REFUND_POLICY, setup, type Setup } from './helpers';
+import { InMemoryRateLimiter } from '../src/modules/limits/rate-limiter';
+import { FakeSlackApi, REFUND_POLICY, rowsOf, setup, type Setup } from './helpers';
 
 // Alerts (docs/adr/0030): raised after a decision is answered, one open
 // alert for each kind and agent, and never any params or text.
@@ -385,11 +386,15 @@ describe('alert senders', () => {
       calls.push({ url, init });
       return new Response('{}', { status: 200 });
     }) as unknown as typeof fetch;
-    const sender = new OperatorMailAlertNotifier(t.appDb, {
-      url: 'https://site.example.com/api/usage-alert',
-      secret: 'o'.repeat(40),
-      fetch: fake,
-    });
+    const sender = new OperatorMailAlertNotifier(
+      t.appDb,
+      {
+        url: 'https://site.example.com/api/usage-alert',
+        secret: 'o'.repeat(40),
+        fetch: fake,
+      },
+      new InMemoryRateLimiter(t.clock),
+    );
 
     // No contact address: nothing is sent anywhere.
     await sender.notify({ ...alert, tenantId: t.tenantId });
@@ -415,6 +420,7 @@ describe('alert senders', () => {
       type: 'alert.raised',
       tenant_id: t.tenantId,
       name: 'Test',
+      to: ['dana@customer.example'],
       contact_email: 'dana@customer.example',
       alert_id: alert.id,
       kind: 'blocked_repeatedly',
@@ -426,6 +432,120 @@ describe('alert senders', () => {
     expect(body).not.toHaveProperty('detail');
   });
 
+  it('hosted mail: goes to the addresses the organisation set, or nowhere when it is turned off', async () => {
+    const t = await setup({ withPolicy: false });
+    const bodies: Array<Record<string, unknown>> = [];
+    const fake = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string));
+      return new Response('{}', { status: 200 });
+    }) as unknown as typeof fetch;
+    const sender = new OperatorMailAlertNotifier(
+      t.appDb,
+      {
+        url: 'https://site.example.com/api/usage-alert',
+        secret: 'o'.repeat(40),
+        fetch: fake,
+      },
+      new InMemoryRateLimiter(t.clock),
+    );
+    await t.client.query(
+      `insert into site.invites (token_hash, email, company, expires_at, accepted_at, tenant_id)
+       values ('h1', 'dana@customer.example', 'Test', now() + interval '1 day', now(), $1)`,
+      [t.tenantId],
+    );
+
+    // Its own addresses take the place of the invite's. Tidied and not repeated.
+    const set = await t.alerts.setEmail(
+      t.tenantId,
+      {
+        enabled: true,
+        addresses: [
+          'Ops@Customer.example',
+          'ops@customer.example ',
+          'sec@customer.example',
+        ],
+      },
+      'dana',
+    );
+    expect(set).toEqual({
+      available: false,
+      enabled: true,
+      addresses: ['ops@customer.example', 'sec@customer.example'],
+      defaultAddress: 'dana@customer.example',
+    });
+    await sender.notify({ ...alert, tenantId: t.tenantId });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.to).toEqual(['ops@customer.example', 'sec@customer.example']);
+
+    // Turned off: nothing is sent, and the alert itself is untouched.
+    await t.alerts.setEmail(t.tenantId, { enabled: false, addresses: [] }, 'dana');
+    await sender.notify({ ...alert, tenantId: t.tenantId });
+    expect(bodies).toHaveLength(1);
+
+    // Back on with no addresses of its own: the invite's address again.
+    await t.alerts.setEmail(t.tenantId, { enabled: true, addresses: [] }, 'dana');
+    await sender.notify({ ...alert, tenantId: t.tenantId });
+    expect(bodies[1]!.to).toEqual(['dana@customer.example']);
+
+    // The rules were never touched by any of this.
+    expect((await t.alerts.rules(t.tenantId)).blocked_repeatedly.enabled).toBe(true);
+  });
+
+  it('hosted mail: the record of a change holds how many addresses, not the addresses', async () => {
+    const t = await setup({ withPolicy: false });
+    await t.alerts.setEmail(
+      t.tenantId,
+      { enabled: false, addresses: ['ops@customer.example', 'sec@customer.example'] },
+      'dana',
+    );
+    const events = (await rowsOf(t)).filter((e) => e.type === 'alerts.settings_changed');
+    expect(events).toHaveLength(1);
+    expect(events[0]!.payload).toEqual({
+      actor: 'dana',
+      email: { enabled: false, addresses: 2 },
+      previous_email: { enabled: true, addresses: 0 },
+    });
+    expect(JSON.stringify(events[0]!.payload)).not.toContain('customer.example');
+
+    await expect(
+      t.alerts.setEmail(
+        t.tenantId,
+        {
+          enabled: true,
+          addresses: Array.from({ length: 6 }, (_, i) => `p${i}@customer.example`),
+        },
+        'dana',
+      ),
+    ).rejects.toThrow(/At most 5/);
+  });
+
+  it('hosted mail: stops at thirty emails a day for one organisation', async () => {
+    const t = await setup({ withPolicy: false });
+    let sent = 0;
+    const sender = new OperatorMailAlertNotifier(
+      t.appDb,
+      {
+        url: 'https://site.example.com/api/usage-alert',
+        secret: 'o'.repeat(40),
+        fetch: (async () => {
+          sent++;
+          return new Response('{}', { status: 200 });
+        }) as unknown as typeof fetch,
+      },
+      new InMemoryRateLimiter(t.clock),
+    );
+    await t.alerts.setEmail(
+      t.tenantId,
+      { enabled: true, addresses: ['ops@customer.example'] },
+      'dana',
+    );
+    for (let i = 0; i < 35; i++) await sender.notify({ ...alert, tenantId: t.tenantId });
+    expect(sent).toBe(30);
+    t.advance(86_401);
+    await sender.notify({ ...alert, tenantId: t.tenantId });
+    expect(sent).toBe(31);
+  });
+
   it('hosted mail: a receiver that refuses is an error for the caller to swallow', async () => {
     const t = await setup({ withPolicy: false });
     await t.client.query(
@@ -433,11 +553,16 @@ describe('alert senders', () => {
        values ('h1', 'dana@customer.example', 'Test', now() + interval '1 day', now(), $1)`,
       [t.tenantId],
     );
-    const sender = new OperatorMailAlertNotifier(t.appDb, {
-      url: 'https://site.example.com/api/usage-alert',
-      secret: 'o'.repeat(40),
-      fetch: (async () => new Response('{}', { status: 502 })) as unknown as typeof fetch,
-    });
+    const sender = new OperatorMailAlertNotifier(
+      t.appDb,
+      {
+        url: 'https://site.example.com/api/usage-alert',
+        secret: 'o'.repeat(40),
+        fetch: (async () =>
+          new Response('{}', { status: 502 })) as unknown as typeof fetch,
+      },
+      new InMemoryRateLimiter(t.clock),
+    );
     await expect(sender.notify({ ...alert, tenantId: t.tenantId })).rejects.toThrow(
       /502/,
     );

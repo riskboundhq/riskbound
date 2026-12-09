@@ -592,6 +592,20 @@ export interface AlertRule {
 
 export type AlertRules = Record<AlertKind, AlertRule>;
 
+// Where alert emails go (docs/adr/0030, second addendum). GET and PUT
+// /v1/alerts/email. `available` is false on a server that sends no email.
+export interface AlertEmail {
+  available: boolean;
+  enabled: boolean;
+  // Empty means the default address.
+  addresses: string[];
+  // The address the organisation's invite was sent to, if it came from one.
+  default_address: string | null;
+}
+
+// The most addresses the backend takes.
+export const MAX_ALERT_ADDRESSES = 5;
+
 // ---- Policy replay (docs/adr/0031). POST /v1/policies/replay.
 
 export interface ReplayChange {

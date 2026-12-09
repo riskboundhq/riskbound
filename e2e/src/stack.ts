@@ -19,6 +19,10 @@ export const RUN_DIR = join(E2E_DIR, '.run');
 // Host ports, away from the local dev ports (8200, 5440, 6390, 3210) and
 // the server's (8000, 8310), so the suite can run next to both.
 export const API_PORT = Number(process.env.E2E_API_PORT ?? 18000);
+// Where the API hands a raised alert on a hosted service, so a receiver can
+// email the organisation (docs/adr/0030). In the tests the receiver is a
+// small server the alert test starts on this machine.
+export const RECEIVER_PORT = Number(process.env.E2E_RECEIVER_PORT ?? 18990);
 export const GATEWAY_PORT = Number(process.env.E2E_GATEWAY_PORT ?? 18310);
 const PROJECT = process.env.E2E_COMPOSE_PROJECT ?? 'riskbound-e2e';
 
@@ -47,7 +51,9 @@ function run(
 function must(result: SpawnSyncReturns<string>, what: string): string {
   if (result.status !== 0) {
     const detail = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
-    throw new Error(`${what} failed with exit code ${result.status}${detail ? `\n${detail}` : ''}`);
+    throw new Error(
+      `${what} failed with exit code ${result.status}${detail ? `\n${detail}` : ''}`,
+    );
   }
   return result.stdout ?? '';
 }
@@ -64,7 +70,10 @@ function compose(args: string[], options: { quiet?: boolean } = {}) {
 
 export function buildImages(): void {
   console.log('[e2e] Building the API image');
-  must(run('docker', ['build', '-t', `${API_IMAGE}:${IMAGE_TAG}`, '.']), 'API image build');
+  must(
+    run('docker', ['build', '-t', `${API_IMAGE}:${IMAGE_TAG}`, '.']),
+    'API image build',
+  );
   console.log('[e2e] Building the gateway image');
   must(
     run('docker', [
@@ -85,7 +94,9 @@ const hex = () => randomBytes(32).toString('hex');
 export function writeRunDir(): void {
   mkdirSync(RUN_DIR, { recursive: true });
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-  const signingKey = privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+  const signingKey = privateKey
+    .export({ type: 'pkcs8', format: 'der' })
+    .toString('base64');
   writeFileSync(PUBLIC_KEY_FILE, publicKey.export({ type: 'spki', format: 'pem' }));
 
   const env = {
@@ -112,6 +123,10 @@ export function writeRunDir(): void {
     // with NODE_ENV=production, so Enterprise needs a real licence
     // (docs/adr/0020): E2E_LICENSE, from the RISKBOUND_E2E_LICENSE secret.
     RISKBOUND_LICENSE: process.env.E2E_EE === '0' ? '' : e2eLicence(),
+    // Makes this a server that hands alerts to a receiver, as the hosted
+    // service is. The key is made for this run and opens nothing else.
+    USAGE_ALERT_WEBHOOK_URL: `http://host.docker.internal:${RECEIVER_PORT}/notices`,
+    RISKBOUND_OPERATOR_KEY: hex() + hex(),
     // Long enough that a slow browser step cannot let an approval expire.
     APPROVAL_TTL_SECONDS: '900',
   };
@@ -127,9 +142,15 @@ export function writeRunDir(): void {
   writeFileSync(join(RUN_DIR, 'gateway.json'), '{}\n');
   writeFileSync(join(RUN_DIR, 'gateway.env'), '', { mode: 0o600 });
 
-  copyFileSync(join(REPO_DIR, 'deploy', 'docker-compose.deploy.yml'), join(RUN_DIR, 'docker-compose.deploy.yml'));
+  copyFileSync(
+    join(REPO_DIR, 'deploy', 'docker-compose.deploy.yml'),
+    join(RUN_DIR, 'docker-compose.deploy.yml'),
+  );
   copyFileSync(join(E2E_DIR, 'compose.e2e.yml'), join(RUN_DIR, 'compose.e2e.yml'));
-  copyFileSync(join(E2E_DIR, 'tool-server', 'payments.mjs'), join(RUN_DIR, 'payments.mjs'));
+  copyFileSync(
+    join(E2E_DIR, 'tool-server', 'payments.mjs'),
+    join(RUN_DIR, 'payments.mjs'),
+  );
 }
 
 function e2eLicence(): string {
@@ -144,12 +165,18 @@ function e2eLicence(): string {
 
 export function up(): void {
   console.log('[e2e] Starting Postgres and Redis');
-  must(compose(['up', '-d', '--wait', '--wait-timeout', '120', 'postgres', 'redis']), 'compose up (data)');
+  must(
+    compose(['up', '-d', '--wait', '--wait-timeout', '120', 'postgres', 'redis']),
+    'compose up (data)',
+  );
   // The `migrate` service runs as the table owner, as the deploy does.
   console.log('[e2e] Migrating');
   must(compose(['run', '--rm', '-T', 'migrate']), 'Migration');
   console.log('[e2e] Starting the API');
-  must(compose(['up', '-d', '--wait', '--wait-timeout', '180', '--pull', 'never', 'api']), 'compose up (api)');
+  must(
+    compose(['up', '-d', '--wait', '--wait-timeout', '180', '--pull', 'never', 'api']),
+    'compose up (api)',
+  );
 }
 
 export function down(): void {
@@ -159,18 +186,28 @@ export function down(): void {
 }
 
 export function logs(service: string, tail = 200): string {
-  const r = compose(['--profile', '*', 'logs', '--no-color', '--tail', String(tail), service], {
-    quiet: true,
-  });
+  const r = compose(
+    ['--profile', '*', 'logs', '--no-color', '--tail', String(tail), service],
+    {
+      quiet: true,
+    },
+  );
   return `${r.stdout ?? ''}${r.stderr ?? ''}`;
 }
 
 // The create-tenant command, run in the API image as docs/deployment.md
 // says. Returns the exit code and output so tests can check refusals too.
-export function createTenant(args: string[]): { code: number; stdout: string; stderr: string } {
-  const r = compose(['run', '--rm', '-T', 'api', 'node', 'cli/scripts/create-tenant.js', ...args], {
-    quiet: true,
-  });
+export function createTenant(args: string[]): {
+  code: number;
+  stdout: string;
+  stderr: string;
+} {
+  const r = compose(
+    ['run', '--rm', '-T', 'api', 'node', 'cli/scripts/create-tenant.js', ...args],
+    {
+      quiet: true,
+    },
+  );
   return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 

@@ -515,7 +515,15 @@ export const alertSettings = pgTable('alert_settings', {
   tenantId: uuid('tenant_id')
     .primaryKey()
     .references(() => tenants.id),
-  rules: jsonb('rules').$type<Partial<Record<AlertKind, AlertRule>>>().notNull(),
+  rules: jsonb('rules')
+    .$type<Partial<Record<AlertKind, AlertRule>>>()
+    .notNull()
+    .default({}),
+  // Whether a raised alert is emailed to the organisation, where the server
+  // has a receiver that sends email (ADR 0030, second addendum).
+  emailEnabled: boolean('email_enabled').notNull().default(true),
+  // Who it is emailed to. Empty means the address the invite was sent to.
+  emailTo: text('email_to').array().notNull().default([]),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
     .notNull()
     .defaultNow(),

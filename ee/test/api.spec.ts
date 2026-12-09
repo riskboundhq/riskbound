@@ -410,6 +410,7 @@ describe('SSO over HTTP', () => {
       ['GET', '/v1/gateway-keys'],
       ['PUT', '/v1/runs/settings', { content_mode: 'store', actor: 'x' }],
       ['PUT', '/v1/alerts/rules', { rules: {}, actor: 'x' }],
+      ['PUT', '/v1/alerts/email', { enabled: false, addresses: [], actor: 'x' }],
       [
         'PUT',
         '/v1/sso/settings',

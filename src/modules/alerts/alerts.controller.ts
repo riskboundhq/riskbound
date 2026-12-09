@@ -12,11 +12,17 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
+import { boundedArray } from '../../common/bounded-array';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ALERT_KINDS } from '../../db/schema';
 import { ApiKeyGuard, CurrentPrincipal, People, Roles } from '../auth/api-key.guard';
 import { actorOf, type Principal } from '../auth/api-keys.service';
-import { ALERTS, AlertsService } from './alerts.service';
+import {
+  ALERTS,
+  AlertsService,
+  MAX_ALERT_ADDRESSES,
+  type AlertEmail,
+} from './alerts.service';
 
 const listSchema = z.object({
   status: z.enum(['open', 'resolved']).optional(),
@@ -43,6 +49,16 @@ const rulesSchema = z.object({
     .strict(),
   actor: z.string().min(1).max(200),
 });
+
+const emailSchema = z
+  .object({
+    enabled: z.boolean(),
+    addresses: boundedArray(z.string().trim().email().max(254), {
+      max: MAX_ALERT_ADDRESSES,
+    }),
+    actor: z.string().min(1).max(200),
+  })
+  .strict();
 
 const resolveSchema = z.object({
   actor: z.string().min(1).max(200),
@@ -95,6 +111,27 @@ export class AlertsController {
     return { rules: wire(rules) };
   }
 
+  // Where alert emails go. Anyone who may read the dashboard may see it;
+  // only an admin changes it.
+  @Get('email')
+  async email(@CurrentPrincipal() principal: Principal) {
+    return emailWire(await this.alerts.email(principal.tenantId));
+  }
+
+  @Put('email')
+  async setEmail(
+    @CurrentPrincipal() principal: Principal,
+    @Body(new ZodPipe(emailSchema)) body: z.infer<typeof emailSchema>,
+  ) {
+    return emailWire(
+      await this.alerts.setEmail(
+        principal.tenantId,
+        { enabled: body.enabled, addresses: body.addresses },
+        actorOf(principal, body.actor),
+      ),
+    );
+  }
+
   @Post(':id/resolve')
   @HttpCode(200)
   @People('approver')
@@ -106,6 +143,13 @@ export class AlertsController {
     return this.alerts.resolve(principal.tenantId, id, actorOf(principal, body.actor));
   }
 }
+
+const emailWire = (e: AlertEmail) => ({
+  available: e.available,
+  enabled: e.enabled,
+  addresses: e.addresses,
+  default_address: e.defaultAddress,
+});
 
 // Rules as the API shows them: a number only where the kind reads one.
 function wire(rules: Awaited<ReturnType<AlertsService['rules']>>) {

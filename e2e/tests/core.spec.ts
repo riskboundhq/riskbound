@@ -2,13 +2,20 @@
 // human and approve in the dashboard, block, the kill switch, and the
 // evidence of all of it.
 import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createRiskbound, RiskboundBlockedError } from '@riskbound/sdk';
 import { api, hasRoute, waitFor, type Api } from '../src/api';
-import { REPO_DIR, RUN_DIR } from '../src/stack';
-import { apiUrl, evidencePublicKeyFile, tenant, type Tenant } from '../src/target';
+import { RECEIVER_PORT, REPO_DIR, RUN_DIR } from '../src/stack';
+import {
+  apiUrl,
+  evidencePublicKeyFile,
+  isLocal,
+  tenant,
+  type Tenant,
+} from '../src/target';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -389,6 +396,129 @@ test('5b. an agent blocked again and again raises one alert, which a person reso
     threshold: 5,
     window_minutes: 10,
   });
+});
+
+test('5d. an alert is handed to the mail receiver for the addresses the organisation set, until it turns the email off', async ({
+  page,
+}) => {
+  test.skip(!isLocal, 'The receiver runs on this machine, next to the local stack');
+  const setting = await admin.raw('GET', '/v1/alerts/email');
+  test.skip(setting.status === 404, 'No /v1/alerts/email on this server');
+  // The local stack is set up as a server that sends alert emails.
+  expect(setting.body).toMatchObject({ available: true, enabled: true, addresses: [] });
+
+  // Stands in for the website route that sends the email. It keeps what it
+  // is handed. On Linux a container reaches this machine through the
+  // bridge, not through loopback.
+  const handed: Array<Record<string, unknown>> = [];
+  const receiver = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk) => (raw += chunk));
+    req.on('end', () => {
+      if (req.headers.authorization?.startsWith('Bearer ')) handed.push(JSON.parse(raw));
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+    });
+  });
+  await new Promise<void>((resolve) =>
+    receiver.listen(
+      RECEIVER_PORT,
+      process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1',
+      resolve,
+    ),
+  );
+
+  const address = `ops-${t.runId}@customer.example`;
+  const blockTimes = async (label: string, times: number) => {
+    const refund = agentSdk().guard('refund', { agent: t.agent });
+    for (let i = 0; i < times; i++) {
+      await expect(
+        refund(
+          {
+            order_id: `ord_${t.runId}_${label}_${i}`,
+            amount_minor: 90000,
+            currency: 'USD',
+          },
+          () => 'never',
+        ),
+      ).rejects.toBeInstanceOf(RiskboundBlockedError);
+    }
+  };
+  type Alert = { id: string; kind: string; agent: string | null };
+  const openAlert = () =>
+    waitFor('the alert', async () => {
+      const list: { alerts: Alert[] } = await admin.get('/v1/alerts?status=open');
+      return (
+        list.alerts.find((a) => a.kind === 'blocked_repeatedly' && a.agent === t.agent) ??
+        null
+      );
+    });
+  const mine = () =>
+    handed.filter((h) => h.type === 'alert.raised' && h.agent === t.agent);
+
+  try {
+    // An admin names the address on the Alerts page.
+    await page.goto('/login');
+    await page.getByLabel('Your name').fill('E2E Admin');
+    await page.getByLabel('Admin API key').fill(t.adminKey);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/login/);
+    await page.goto('/alerts');
+    const form = page.getByTestId('alert-email');
+    await form.locator('input[name="addresses"]').fill(address);
+    await form.getByRole('button', { name: 'Save email' }).click();
+    await expect(page.getByTestId('alert-email-saved')).toBeVisible();
+    expect((await admin.get('/v1/alerts/email')).addresses).toEqual([address]);
+
+    // The rule is at five blocks in ten minutes. An alert opens and is
+    // handed over once, for that address.
+    await blockTimes('mail', 6);
+    const alert = await openAlert();
+    const first = await waitFor('the receiver to be handed the alert', async () =>
+      mine().length ? mine() : null,
+    );
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({
+      type: 'alert.raised',
+      to: [address],
+      alert_id: alert.id,
+      kind: 'blocked_repeatedly',
+    });
+    expect(String(first[0]!.summary)).toContain('Blocked');
+    // The summary and names only: not the order, the amount or the numbers.
+    expect(JSON.stringify(first[0])).not.toContain('90000');
+    expect(JSON.stringify(first[0])).not.toContain(`ord_${t.runId}`);
+    expect(first[0]).not.toHaveProperty('detail');
+
+    // The email is turned off on the page. The next alert still opens, and
+    // nothing is handed over.
+    await page.reload();
+    await page.getByTestId('alert-email').locator('input[name="enabled"]').uncheck();
+    await page
+      .getByTestId('alert-email')
+      .getByRole('button', { name: 'Save email' })
+      .click();
+    await expect(page.getByTestId('alert-email-saved')).toBeVisible();
+    expect((await admin.get('/v1/alerts/email')).enabled).toBe(false);
+
+    expect(
+      (await admin.raw('POST', `/v1/alerts/${alert.id}/resolve`, { actor: 'E2E Admin' }))
+        .status,
+    ).toBe(200);
+    await blockTimes('quiet', 6);
+    const second = await openAlert();
+    expect(second.id).not.toBe(alert.id);
+    // Long enough for a call that was going to be made.
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(mine()).toHaveLength(1);
+    await admin.raw('POST', `/v1/alerts/${second.id}/resolve`, { actor: 'E2E Admin' });
+  } finally {
+    await admin.raw('PUT', '/v1/alerts/email', {
+      enabled: true,
+      addresses: [],
+      actor: 'E2E cleanup',
+    });
+    await new Promise((r) => receiver.close(r));
+  }
 });
 
 test('5c. a stricter policy is replayed against what really happened, before it goes live', async ({
