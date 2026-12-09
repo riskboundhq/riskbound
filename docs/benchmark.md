@@ -2,7 +2,7 @@
 
 Measured on 2026-12-09, at commit `a823028` (the code of release 0.8.1 plus
 one dashboard change). The section on policy size and busy agents was
-measured the same day, on the code of release 0.10.0 plus the change it
+measured the same day, on the code of release 0.10.0 plus the two fixes it
 describes. Anyone can run it again: `cd e2e && npm run bench`.
 
 ## In short
@@ -15,11 +15,12 @@ describes. Anyone can run it again: `cd e2e && npm run bench`.
   caller.
 - One API process made about 300 decisions a second for one organisation
   and no more. Past that, callers wait in line and every call gets slower.
-- A large policy costs little more than a small one: 5.8 ms at the median
-  with 111 rules against 4.9 ms with 3. Before a fix made on the day of
+- A large policy costs about the same as a small one: 5.6 ms at the median
+  with 111 rules against 5.3 ms with 3. Before a fix made on the day of
   this measurement it was 15.3 ms against 7.8 ms.
-- A busy agent waits longer. After 13,200 decisions in one hour, the same
-  check took a median of 10.8 ms.
+- A busy agent no longer waits longer than a new one. After 13,200
+  decisions in one hour the same check took a median of 5.1 ms. Before a
+  second fix made that day it took 10.8 ms.
 - These numbers come from a laptop, not from the production server. They
   say how the software behaves. They do not say what a customer will see.
 
@@ -103,20 +104,22 @@ callers. With no check it finished 2,500 to 4,200.
 
 ### Policy size, and a busy agent
 
-One caller at a time through the SDK, 2,000 timed calls each, one run.
+One caller at a time through the SDK, 2,000 timed calls each, one run. The
+first measurements found two costs that grew, and both were fixed the same
+day. The tables give the numbers after the fixes, then before.
 
-The same refund, first with the three refund rules live and then with every
-template in `policies/` joined into one policy of 111 rules. Each was
-measured with an agent that had made no decisions yet, so only the policy
-differs.
+**Policy size.** The same refund, first with the three refund rules live and
+then with every template in `policies/` joined into one policy of 111 rules.
+Each was measured with an agent that had made no decisions yet, so only the
+policy differs.
 
 | Rules in the policy | Median | 95th | 99th |
 |---|---|---|---|
-| 3 | 4.9 ms | 7.0 ms | 9.5 ms |
-| 111 | 5.8 ms | 8.1 ms | 11.0 ms |
+| 3 | 5.3 ms | 7.0 ms | 9.1 ms |
+| 111 | 5.6 ms | 7.2 ms | 8.9 ms |
 
-Before the fix, on the same machine and the same day, in the same run as
-8,800 earlier decisions by the same agent:
+Before the fix, in the same run as 8,800 earlier decisions by the same
+agent:
 
 | Rules in the policy | Median | 95th | 99th |
 |---|---|---|---|
@@ -128,13 +131,30 @@ question, up to three times for one decision. Reading it took nearly all of
 the time: 4.9 ms a question for 111 rules, against 0.18 ms once the policy
 is held ready. It is now read once and kept.
 
-Then the three-rule policy again, for the agent that had made every call in
-the tables above:
+**A busy agent.** The three-rule policy again, for the agent that had made
+every call in the tables above: 13,200 decisions in the hour before.
+
+| Agent | Median | 95th | 99th |
+|---|---|---|---|
+| No decisions yet | 5.3 ms | 7.0 ms | 9.1 ms |
+| 13,200 decisions in the last hour | 5.1 ms | 7.2 ms | 9.7 ms |
+
+Before the fix, with the policy fix already in:
 
 | Agent | Median | 95th | 99th |
 |---|---|---|---|
 | No decisions yet | 4.9 ms | 7.0 ms | 9.5 ms |
 | 13,200 decisions in the last hour | 10.8 ms | 14.4 ms | 17.3 ms |
+
+Each check needs what the agent has spent so far today and how many actions
+it made in the last hour. Both used to be added up from every earlier
+decision. The database now keeps a running total for each agent and minute
+(`docs/adr/0032-running-totals.md`), and a check reads those.
+
+The tables at the top of this page were not measured again. The full run
+that produced the numbers in this section gave, for comparison: SDK median
+5.4 ms with one caller, 13.2 ms with 4 and 53.5 ms with 16, and 271 to 294
+calls a second at 4 and 16 callers.
 
 ## What the numbers say
 
@@ -156,15 +176,10 @@ bursts, not for totals: 16 agents of one organisation all acting in the
 same instant each waited about 50 ms.
 
 **A large policy is no longer a cost to plan around.** A hundred more rules
-added under 1 ms.
+added well under 1 ms.
 
-**A check gets slower as the agent's day gets longer.** Each check adds up
-what the agent has spent so far today, and counts its actions in the last
-hour. Both read one entry for each earlier decision. For most agents that is
-nothing: at 1,000 actions in an hour it comes to well under 1 ms. For an
-agent making thousands of actions an hour it is several milliseconds, as the
-table shows. This is not fixed yet. The fix is to keep running totals in
-place of adding up each time.
+**Nor is a long day.** A check costs the same for an agent's first action
+and its ten-thousandth.
 
 **The gateway costs more than the SDK,** by 2 to 3 ms at the median. A
 gateway call also carries the result report and a trace step, and it is one

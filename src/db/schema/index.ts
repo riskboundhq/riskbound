@@ -148,13 +148,6 @@ export const decisions = pgTable(
   (t) => [
     uniqueIndex('decisions_tenant_idem_uq').on(t.tenantId, t.idempotencyKey),
     index('decisions_spend_idx').on(t.tenantId, t.agentId, t.createdAt),
-    // What the daily spend is added up from on every check: only decisions
-    // that carry an amount, with the amount and status in the index so the
-    // rows themselves need not be read. Kept in drizzle/0026_spend_index.sql,
-    // which adds the two included columns.
-    index('decisions_spend_amount_idx')
-      .on(t.tenantId, t.agentId, t.createdAt)
-      .where(sql`${t.amountMinor} is not null`),
     // A decision marked as made through the gateway must name the gateway
     // key that made it.
     check(
@@ -527,6 +520,28 @@ export const alertSettings = pgTable('alert_settings', {
     .notNull()
     .defaultNow(),
 });
+
+// Running totals for each agent, one row for each minute it acted in
+// (docs/adr/0032). A trigger on decisions keeps them (drizzle/0027), so the
+// API only reads this table. A check reads it in place of adding up every
+// earlier decision.
+export const agentMinutes = pgTable(
+  'agent_minutes',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id),
+    minute: timestamp('minute', { withTimezone: true }).notNull(),
+    // Every decision made for the agent in this minute, whatever the outcome.
+    attempts: integer('attempts').notNull().default(0),
+    // The amounts of this minute's decisions that count against the daily cap.
+    spentMinor: bigint('spent_minor', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.agentId, t.minute] })],
+);
 
 // Something a person should look at. A read model, not evidence: every
 // alert can be traced to decisions and events, which are. At most one open

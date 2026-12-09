@@ -176,6 +176,13 @@
       "when": 1796930000000,
       "tag": "0026_spend_index",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796940000000,
+      "tag": "0027_agent_minutes",
+      "breakpoints": true
     }
   ]
 }
