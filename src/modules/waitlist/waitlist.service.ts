@@ -11,6 +11,23 @@ export const joinWaitlistSchema = z.object({
   company: z.string().trim().min(1).max(200),
   // Which page or button the signup came from. Free text, kept as given.
   source: z.string().trim().max(100).optional(),
+  // What the website worked out about the sign-up, stored as given
+  // (docs/adr/0022, addendum). All optional, and none is checked against
+  // anything: the endpoint has no key, so these are a visitor's word.
+  // The country the request came from, as two letters. Never the address.
+  country: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{2}$/)
+    .optional(),
+  // What the person said they want to do, as the form's own short code.
+  intent: z.string().trim().max(60).optional(),
+  // The site or page that sent them, and the first page they opened.
+  referrer: z.string().trim().max(200).optional(),
+  landing: z.string().trim().max(200).optional(),
+  // A campaign tag from the link they followed.
+  campaign: z.string().trim().max(200).optional(),
 });
 export type JoinWaitlist = z.infer<typeof joinWaitlistSchema>;
 
@@ -50,7 +67,9 @@ export class WaitlistService {
     if (this.recent.length >= WAITLIST_HOURLY_CAP) throw new WaitlistBusyError();
     this.recent.push(now);
     await this.db.execute(
-      sql`select riskbound_join_waitlist(${input.email}, ${input.company}, ${input.source ?? null})`,
+      sql`select riskbound_join_waitlist(${input.email}, ${input.company}, ${input.source ?? null},
+        ${input.country ?? null}, ${input.intent ?? null}, ${input.referrer ?? null},
+        ${input.landing ?? null}, ${input.campaign ?? null})`,
     );
   }
 }

@@ -60,6 +60,12 @@ export interface WaitlistEntry {
   email: string;
   company: string;
   source: string | null;
+  // What the website said about the sign-up (docs/adr/0022, addendum).
+  country: string | null;
+  intent: string | null;
+  referrer: string | null;
+  landing: string | null;
+  campaign: string | null;
   joined_at: string;
   status: 'waiting' | 'invited' | 'invite_expired' | 'accepted';
   invited_at: string | null;
@@ -109,6 +115,11 @@ export class InvitesService {
       email: string;
       company: string;
       source: string | null;
+      country: string | null;
+      intent: string | null;
+      referrer: string | null;
+      landing: string | null;
+      campaign: string | null;
       created_at: string | Date;
       invited_at: string | Date | null;
       invite_expires_at: string | Date | null;
@@ -118,6 +129,11 @@ export class InvitesService {
       email: r.email,
       company: r.company,
       source: r.source,
+      country: r.country ?? null,
+      intent: r.intent ?? null,
+      referrer: r.referrer ?? null,
+      landing: r.landing ?? null,
+      campaign: r.campaign ?? null,
       joined_at: iso(r.created_at)!,
       status: r.accepted_at
         ? 'accepted'

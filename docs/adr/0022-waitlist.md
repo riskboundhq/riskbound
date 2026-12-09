@@ -38,3 +38,26 @@ which no other write endpoint allows.
 - The list holds personal data (work email, company). It is in the same
   backups as the rest of the database. Delete a row on request with SQL as
   the owner.
+
+## Addendum, 2026-12-09: what a sign-up says about itself
+
+The operator wants to know where a sign-up came from and what the person
+wants, so a first reply can be a useful one. `POST /v1/waitlist` also takes,
+all optional:
+
+- `country`: two letters, the country the request to the website came from.
+  The website reads it from its host's header. The IP address is never sent
+  to the API and never stored.
+- `intent`: what the person chose on the form, as a short code.
+- `referrer`: the site or page that sent them, without its query string.
+- `landing`: the first page they opened, where the website knows it.
+- `campaign`: a campaign tag from the link they followed.
+
+They are stored as given and shown to the operator
+(`GET /v1/operator/waitlist`). None is checked against anything: the
+endpoint has no key, so each is a visitor's word. A repeat sign-up keeps the
+first row, so these describe the first visit.
+
+Migration 0031 adds the columns and a second `riskbound_join_waitlist` with
+the new arguments. The three-argument one stays, so an API from before the
+migration keeps working during a deploy.

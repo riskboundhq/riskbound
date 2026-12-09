@@ -44,7 +44,24 @@ describe('the operator', () => {
 
   it('sees each signup move from waiting to invited to accepted', async () => {
     await call('POST', '/v1/waitlist', {
-      body: { email: 'ada@example.com', company: 'Acme' },
+      body: {
+        email: 'ada@example.com',
+        company: 'Acme',
+        country: 'GB',
+        intent: 'control',
+        referrer: 'search.example.com',
+        landing: '/',
+      },
+    });
+    // The operator reads what the website said about the sign-up.
+    const listed = (await asOperator('GET', '/v1/operator/waitlist')).body.signups;
+    expect(listed[0]).toMatchObject({
+      email: 'ada@example.com',
+      country: 'GB',
+      intent: 'control',
+      referrer: 'search.example.com',
+      landing: '/',
+      campaign: null,
     });
     await call('POST', '/v1/waitlist', {
       body: { email: 'bo@example.com', company: 'Bolt' },
