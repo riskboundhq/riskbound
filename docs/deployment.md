@@ -199,7 +199,10 @@ no limit.
 
 The operator can also see every tenant's usage and set its limit over the
 API, and the API can post to a URL when a tenant nears or reaches its
-allowance: set the variable `USAGE_ALERT_WEBHOOK_URL` (ADR 0025).
+allowance: set the variable `USAGE_ALERT_WEBHOOK_URL` (ADR 0025). The same
+receiver is handed each alert that is raised, as `alert.raised`, with the
+organisation's name and contact address, so it can email the organisation
+(ADR 0030, addendum).
 
 ### 6. Backups
 

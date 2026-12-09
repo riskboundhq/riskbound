@@ -1,5 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { slackSettings, type AlertKind } from '../../db/schema';
+import { rowsOf } from '../../db/rows';
 import type { Db } from '../../db/types';
 import type { SlackApi } from '../slack/slack-api';
 
@@ -130,6 +131,57 @@ export class WebhookAlertNotifier implements AlertNotifier {
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw new Error(`Alert webhook returned ${res.status}`);
+  }
+}
+
+// Where the operator of a hosted service has its own notices sent: the same
+// receiver that hears about new organisations and usage (docs/adr/0025).
+export interface OperatorReceiver {
+  url: string;
+  secret: string;
+  fetch: typeof fetch;
+}
+
+// On a hosted service, hands the alert to the operator's receiver together
+// with the organisation's name and contact address, so the receiver can
+// email the organisation. An organisation with no contact address gets
+// nothing from this notifier, and nothing is sent anywhere. The receiver
+// gets the summary and the agent's name, never the alert's numbers, an
+// action's params or its text.
+export class OperatorMailAlertNotifier implements AlertNotifier {
+  constructor(
+    private readonly db: Db,
+    private readonly receiver: OperatorReceiver,
+  ) {}
+
+  async notify(alert: RaisedAlert): Promise<void> {
+    const [contact] = rowsOf<{ name: string | null; contact_email: string | null }>(
+      await this.db.execute(
+        sql`select name, contact_email from riskbound_tenant_contact(${alert.tenantId}::uuid)`,
+      ),
+    );
+    if (!contact?.contact_email) return;
+    const res = await this.receiver.fetch(this.receiver.url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${this.receiver.secret}`,
+      },
+      body: JSON.stringify({
+        type: 'alert.raised',
+        tenant_id: alert.tenantId,
+        name: contact.name,
+        contact_email: contact.contact_email,
+        alert_id: alert.id,
+        kind: alert.kind,
+        agent: alert.agent || null,
+        summary: alert.summary,
+        raised_at: alert.raisedAt.toISOString(),
+      }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error(`Operator receiver returned ${res.status}`);
   }
 }
 

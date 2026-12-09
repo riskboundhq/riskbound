@@ -35,6 +35,7 @@ import {
   LogAlertNotifier,
   SlackAlertNotifier,
   SlackWebhookAlertNotifier,
+  OperatorMailAlertNotifier,
   WebhookAlertNotifier,
   type AlertNotifier,
 } from './modules/alerts/notifier';
@@ -211,6 +212,17 @@ const PROVIDERS: Provider[] = [
       if (env.ALERT_WEBHOOK_URL) {
         notifiers.push(
           new WebhookAlertNotifier(env.ALERT_WEBHOOK_URL, env.ALERT_WEBHOOK_SECRET),
+        );
+      }
+      // On a hosted service, the receiver that emails an organisation about
+      // its usage also emails it about an alert.
+      if (env.USAGE_ALERT_WEBHOOK_URL && env.RISKBOUND_OPERATOR_KEY) {
+        notifiers.push(
+          new OperatorMailAlertNotifier(db, {
+            url: env.USAGE_ALERT_WEBHOOK_URL,
+            secret: env.RISKBOUND_OPERATOR_KEY,
+            fetch,
+          }),
         );
       }
       return new AllAlertNotifiers(notifiers);
