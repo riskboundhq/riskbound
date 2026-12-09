@@ -257,7 +257,7 @@ export async function startHttpPaymentsServer(options: { token?: string } = {}) 
 export async function harness(
   stub: StubOptions = {},
   configOverrides: Record<string, unknown> = {},
-  gatewayOptions: { traceFlushMs?: number } = {},
+  gatewayOptions: { traceFlushMs?: number; traceStepsPerRun?: number } = {},
 ) {
   const { calls, upstream } = await startPaymentsServer();
   const riskbound = riskboundStub(stub);

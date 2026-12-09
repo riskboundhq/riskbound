@@ -29,7 +29,10 @@ const text = (r: unknown) =>
 
 async function refund(order: string, cents: number): Promise<ToolResult> {
   return (await client.callTool(
-    { name: 'refund_payment', arguments: { order_id: order, amount_cents: cents, currency: 'USD' } },
+    {
+      name: 'refund_payment',
+      arguments: { order_id: order, amount_cents: cents, currency: 'USD' },
+    },
     undefined,
     { timeout: 120_000 },
   )) as ToolResult;
@@ -62,20 +65,29 @@ test.beforeAll(async () => {
   // 0.0.0.0:8310 inside the container, key hashes only.
   startGateway(
     {
-      riskbound: { baseUrl: 'http://api:8000', approvalTimeoutMs: 120_000, approvalPollMs: 250 },
+      riskbound: {
+        baseUrl: 'http://api:8000',
+        approvalTimeoutMs: 120_000,
+        approvalPollMs: 250,
+      },
       upstream: {
         command: 'node',
         args: ['/app/gateway/e2e/payments.mjs'],
         env: { PAYMENTS_API_KEY: '${PAYMENTS_API_KEY}' },
       },
       readOnlyTools: ['list_orders', 'list_calls'],
-      tools: { refund_payment: { tool: 'refund', params: { amount_minor: 'amount_cents' } } },
+      tools: {
+        refund_payment: { tool: 'refund', params: { amount_minor: 'amount_cents' } },
+      },
       listen: {
         host: '0.0.0.0',
         port: 8310,
         path: '/mcp',
         agents: [
-          { agent: t.agent, keySha256: createHash('sha256').update(agentKey).digest('hex') },
+          {
+            agent: t.agent,
+            keySha256: createHash('sha256').update(agentKey).digest('hex'),
+          },
         ],
       },
     },
@@ -135,7 +147,10 @@ test('8a. the gateway is healthy and refuses a caller with no key or a wrong key
 test('8b. the agent sees the tools, and lookups pass straight through', async () => {
   const tools = (await client.listTools()).tools.map((x) => x.name);
   expect(tools).toEqual(expect.arrayContaining(['refund_payment', 'list_orders']));
-  const orders = await client.callTool({ name: 'list_orders', arguments: { customer: 'cus_1' } });
+  const orders = await client.callTool({
+    name: 'list_orders',
+    arguments: { customer: 'cus_1' },
+  });
   expect(text(orders)).toContain('ord_1001');
 });
 
@@ -144,14 +159,24 @@ test('8c. an allowed refund reaches the tool', async () => {
   const result = await refund(order, 4000);
   expect(result.isError ?? false).toBe(false);
   expect(text(result)).toContain(`for ${order}`);
-  expect(await toolCalls()).toContainEqual({ order_id: order, amount_cents: 4000, currency: 'USD' });
+  expect(await toolCalls()).toContainEqual({
+    order_id: order,
+    amount_cents: 4000,
+    currency: 'USD',
+  });
 });
 
 test('8c2. the gateway recorded those calls itself, with no change to the agent', async () => {
   test.skip(!(await hasRoute(admin, '/v1/runs')), 'this server has no traces');
   type RunRow = { id: string; agent: string; steps: number };
   type RunView = {
-    steps: Array<{ id: string; kind: string; name: string; source: string; io: Array<{ name: string }> }>;
+    steps: Array<{
+      id: string;
+      kind: string;
+      name: string;
+      source: string;
+      io: Array<{ name: string }>;
+    }>;
     decisions: Array<{ tool: string; stepId: string | null; outcome: string }>;
   };
   // The gateway sends steps a moment after each call.
@@ -206,12 +231,20 @@ test('8e. a refund that needs a person is held until it is approved', async () =
   const result = await held;
   expect(result.isError ?? false).toBe(false);
   expect(text(result)).toContain(`for ${order}`);
-  expect(await toolCalls()).toContainEqual({ order_id: order, amount_cents: 48000, currency: 'USD' });
+  expect(await toolCalls()).toContainEqual({
+    order_id: order,
+    amount_cents: 48000,
+    currency: 'USD',
+  });
 });
 
 test('8f. the kill switch stops the gateway too', async () => {
   const order = `gw_${t.runId}_ks`;
-  await admin.post('/v1/kill-switch', { on: true, actor: 'E2E On-call', reason: 'gateway drill' });
+  await admin.post('/v1/kill-switch', {
+    on: true,
+    actor: 'E2E On-call',
+    reason: 'gateway drill',
+  });
   try {
     const result = await refund(order, 100);
     expect(result.isError).toBe(true);
@@ -222,9 +255,65 @@ test('8f. the kill switch stops the gateway too', async () => {
   }
 });
 
+test('8f2. a person stops one session through its run, and other sessions go on', async () => {
+  test.skip(
+    !(await hasRoute(admin, '/v1/runs/00000000-0000-4000-8000-000000000000/control')),
+    'No run controls on this server',
+  );
+  // A second session of the same agent, so stopping it leaves the first alone.
+  const other = new Client({ name: 'e2e-agent-2', version: '1.0.0' });
+  await other.connect(
+    new StreamableHTTPClientTransport(mcpUrl, {
+      requestInit: { headers: { authorization: `Bearer ${agentKey}` } },
+    }),
+  );
+  const refundIn = async (order: string) =>
+    (await other.callTool(
+      {
+        name: 'refund_payment',
+        arguments: { order_id: order, amount_cents: 100, currency: 'USD' },
+      },
+      undefined,
+      { timeout: 120_000 },
+    )) as ToolResult;
+
+  try {
+    const first = `gw_${t.runId}_run_a`;
+    expect((await refundIn(first)).isError ?? false).toBe(false);
+
+    // The gateway named a run for the session, with nothing asked of the agent.
+    const made = await waitFor('the decision of the second session', async () => {
+      const rows: Array<{ params: Record<string, unknown>; runId: string | null }> =
+        await admin.get('/v1/decisions?limit=50');
+      return rows.find((d) => d.params.order_id === first);
+    });
+    expect(made.runId).toMatch(/^[0-9a-f-]{36}$/);
+
+    const stopped = await admin.raw('POST', `/v1/runs/${made.runId}/stop`, {
+      actor: 'E2E On-call',
+      reason: 'gateway drill',
+    });
+    expect(stopped.status).toBe(200);
+
+    const second = `gw_${t.runId}_run_b`;
+    const refused = await refundIn(second);
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toContain('run_stopped');
+    expect((await toolCalls()).map((c) => c.order_id)).not.toContain(second);
+
+    // The first session, and the agent itself, were never stopped.
+    const third = `gw_${t.runId}_run_c`;
+    expect((await refund(third, 100)).isError ?? false).toBe(false);
+  } finally {
+    await other.close().catch(() => undefined);
+  }
+});
+
 test('8g. gateway keys: revoking the gateway key stops its tool calls', async () => {
   test.skip(!gatewayKey, 'This server has no gateway keys (/v1/gateway-keys)');
-  await admin.post(`/v1/gateway-keys/${gatewayKey!.id}/revoke`, { actor: 'E2E Security' });
+  await admin.post(`/v1/gateway-keys/${gatewayKey!.id}/revoke`, {
+    actor: 'E2E Security',
+  });
 
   const order = `gw_${t.runId}_revoked`;
   const result = await refund(order, 100).catch((err: Error) => ({

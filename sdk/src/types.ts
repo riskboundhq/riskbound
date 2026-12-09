@@ -79,9 +79,10 @@ export interface CallOptions<D> {
   // injected instructions, and tells the policy what it found. The text is
   // never stored. Names are lower case, such as `input` or `output`.
   screen?: Record<string, string>;
-  // Ties this decision to a step of a run that is recorded elsewhere, such
-  // as by another client. `run.guard` does this for you.
-  trace?: { runId: string; stepId: string };
+  // Names the run this decision belongs to, and the step of it when one is
+  // recorded elsewhere, such as by another client. The run is what a run
+  // budget and a run stop go by. `run.guard` does this for you.
+  trace?: { runId: string; stepId?: string };
 }
 
 export type GuardResult<T, D> =
