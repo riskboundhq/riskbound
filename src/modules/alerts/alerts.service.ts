@@ -11,6 +11,7 @@ import {
   type AlertStatus,
   type Outcome,
 } from '../../db/schema';
+import { rowsOf } from '../../db/rows';
 import { runWithTenant } from '../../db/tenant-scope';
 import type { Db } from '../../db/types';
 import type { EventLog } from '../decisions/event-log';
@@ -104,6 +105,20 @@ interface Candidate {
   decisionId: string | null;
 }
 
+// Where an organisation's alert emails go. `available` is false on a server
+// with no receiver that sends email, where the rest is kept and not used.
+export interface AlertEmail {
+  available: boolean;
+  enabled: boolean;
+  // Empty means the default address.
+  addresses: string[];
+  // The address the organisation's invite was sent to, if it came from one.
+  defaultAddress: string | null;
+}
+
+// A few people, not a mailing list.
+export const MAX_ALERT_ADDRESSES = 5;
+
 export class AlertsService {
   private readonly rulesCache = new Map<string, { rules: AlertRules; at: number }>();
   // Work started after an answer was given. Tests wait for it with settled().
@@ -114,6 +129,8 @@ export class AlertsService {
     private readonly clock: Clock,
     private readonly eventLog: EventLog,
     private readonly notifier: AlertNotifier,
+    // True where the server has a receiver that sends alert emails.
+    private readonly emailAvailable = false,
   ) {}
 
   // ---- Rules
@@ -157,6 +174,75 @@ export class AlertsService {
     });
     this.rulesCache.delete(tenantId);
     return rules;
+  }
+
+  // ---- Email
+
+  async email(tenantId: string): Promise<AlertEmail> {
+    const [row] = await this.db
+      .select({ enabled: alertSettings.emailEnabled, to: alertSettings.emailTo })
+      .from(alertSettings)
+      .where(eq(alertSettings.tenantId, tenantId));
+    const [contact] = rowsOf<{ contact_email: string | null }>(
+      await this.db.execute(
+        sql`select contact_email from riskbound_tenant_contact(${tenantId}::uuid)`,
+      ),
+    );
+    return {
+      available: this.emailAvailable,
+      enabled: row?.enabled ?? true,
+      addresses: row?.to ?? [],
+      defaultAddress: contact?.contact_email ?? null,
+    };
+  }
+
+  // Sets whether alerts are emailed and to whom. Recorded in the evidence
+  // log, like a change to the rules: turning the email off is a change
+  // someone may have to answer for. The log holds how many addresses there
+  // are and not the addresses, because it cannot be changed afterwards and
+  // an address is a person's.
+  async setEmail(
+    tenantId: string,
+    next: { enabled: boolean; addresses: string[] },
+    actor: string,
+  ): Promise<AlertEmail> {
+    const addresses = [...new Set(next.addresses.map((a) => a.trim().toLowerCase()))];
+    if (addresses.length > MAX_ALERT_ADDRESSES) {
+      throw new InvalidInputError(`At most ${MAX_ALERT_ADDRESSES} addresses`);
+    }
+    const now = this.clock();
+    await this.db.transaction(async (tx) => {
+      const [before] = await tx
+        .select({ enabled: alertSettings.emailEnabled, to: alertSettings.emailTo })
+        .from(alertSettings)
+        .where(eq(alertSettings.tenantId, tenantId));
+      await tx
+        .insert(alertSettings)
+        .values({
+          tenantId,
+          emailEnabled: next.enabled,
+          emailTo: addresses,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: alertSettings.tenantId,
+          set: { emailEnabled: next.enabled, emailTo: addresses, updatedAt: now },
+        });
+      await this.eventLog.append(tx, now, {
+        tenantId,
+        type: 'alerts.settings_changed',
+        decisionId: null,
+        payload: {
+          actor,
+          email: { enabled: next.enabled, addresses: addresses.length },
+          previous_email: {
+            enabled: before?.enabled ?? true,
+            addresses: before?.to.length ?? 0,
+          },
+        },
+      });
+    });
+    return this.email(tenantId);
   }
 
   // ---- Reading and resolving

@@ -202,8 +202,13 @@ const PROVIDERS: Provider[] = [
     // channel when Slack is set up, else the server's Slack webhook; the
     // operator's alert webhook when set; and always the log.
     provide: ALERT_NOTIFIER,
-    inject: [ENV, DB, SLACK_API],
-    useFactory: (env: Env, db: Db, slackApi: SlackApi | null): AlertNotifier => {
+    inject: [ENV, DB, SLACK_API, RATE_LIMITER],
+    useFactory: (
+      env: Env,
+      db: Db,
+      slackApi: SlackApi | null,
+      limiter: RateLimiter,
+    ): AlertNotifier => {
       const notifiers: AlertNotifier[] = [new LogAlertNotifier()];
       if (slackApi) notifiers.push(new SlackAlertNotifier(db, slackApi));
       else if (env.SLACK_WEBHOOK_URL) {
@@ -218,11 +223,15 @@ const PROVIDERS: Provider[] = [
       // its usage also emails it about an alert.
       if (env.USAGE_ALERT_WEBHOOK_URL && env.RISKBOUND_OPERATOR_KEY) {
         notifiers.push(
-          new OperatorMailAlertNotifier(db, {
-            url: env.USAGE_ALERT_WEBHOOK_URL,
-            secret: env.RISKBOUND_OPERATOR_KEY,
-            fetch,
-          }),
+          new OperatorMailAlertNotifier(
+            db,
+            {
+              url: env.USAGE_ALERT_WEBHOOK_URL,
+              secret: env.RISKBOUND_OPERATOR_KEY,
+              fetch,
+            },
+            limiter,
+          ),
         );
       }
       return new AllAlertNotifiers(notifiers);
@@ -230,9 +239,21 @@ const PROVIDERS: Provider[] = [
   },
   {
     provide: ALERTS,
-    inject: [DB, CLOCK, EVENT_LOG, ALERT_NOTIFIER],
-    useFactory: (db: Db, clock: Clock, eventLog: EventLog, notifier: AlertNotifier) =>
-      new AlertsService(db, clock, eventLog, notifier),
+    inject: [DB, CLOCK, EVENT_LOG, ALERT_NOTIFIER, ENV],
+    useFactory: (
+      db: Db,
+      clock: Clock,
+      eventLog: EventLog,
+      notifier: AlertNotifier,
+      env: Env,
+    ) =>
+      new AlertsService(
+        db,
+        clock,
+        eventLog,
+        notifier,
+        Boolean(env.USAGE_ALERT_WEBHOOK_URL && env.RISKBOUND_OPERATOR_KEY),
+      ),
   },
   {
     provide: SLACK,

@@ -7,6 +7,7 @@ import { clearSession, readSession, writeSession } from "@/lib/session";
 import { STARTER_POLICY } from "@/lib/policy-template";
 import {
   ALERT_KINDS,
+  MAX_ALERT_ADDRESSES,
   type Agent,
   type AlertRule,
   type AlertRules,
@@ -191,6 +192,35 @@ export async function saveAlertRules(
   }
   try {
     await api.setAlertRules(rules, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return { saved: true };
+}
+
+export interface AlertEmailState {
+  error?: string;
+  saved?: boolean;
+}
+
+// Saves whether alerts are emailed and to whom, from the form on the Alerts
+// page. Addresses come as one field, split on commas, spaces and new lines.
+// The backend checks each address and the role again.
+export async function saveAlertEmail(
+  _prev: AlertEmailState,
+  form: FormData,
+): Promise<AlertEmailState> {
+  const by = await actor();
+  const addresses = String(form.get("addresses") ?? "")
+    .split(/[\s,;]+/)
+    .map((a) => a.trim())
+    .filter(Boolean);
+  if (addresses.length > MAX_ALERT_ADDRESSES) {
+    return { error: `At most ${MAX_ALERT_ADDRESSES} addresses.` };
+  }
+  try {
+    await api.setAlertEmail(form.get("enabled") === "on", addresses, by);
   } catch (err) {
     return { error: message(err) };
   }

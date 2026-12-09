@@ -1152,6 +1152,45 @@ describe('traces over HTTP', () => {
 });
 
 describe('alerts over HTTP', () => {
+  it('reads and sets where alert emails go, and refuses a bad address', async () => {
+    expect((await http('GET', '/v1/alerts/email', { key: agentKey })).status).toBe(403);
+    expect((await http('GET', '/v1/alerts/email')).status).toBe(401);
+
+    const before = await http('GET', '/v1/alerts/email', { key: adminKey });
+    expect(before.status).toBe(200);
+    // This server has no receiver that sends email.
+    expect(before.body).toEqual({
+      available: false,
+      enabled: true,
+      addresses: [],
+      default_address: null,
+    });
+
+    const set = await http('PUT', '/v1/alerts/email', {
+      key: adminKey,
+      body: { enabled: false, addresses: ['Ops@Example.com '], actor: 'dana' },
+    });
+    expect(set.status).toBe(200);
+    expect(set.body).toMatchObject({ enabled: false, addresses: ['ops@example.com'] });
+
+    for (const bad of [
+      { enabled: true, addresses: ['not an address'], actor: 'dana' },
+      { enabled: true, addresses: Array(6).fill('a@example.com'), actor: 'dana' },
+      { enabled: 'yes', addresses: [], actor: 'dana' },
+      { enabled: true, addresses: [], actor: 'dana', colour: 'red' },
+      { enabled: true, addresses: [] },
+    ]) {
+      expect(
+        (await http('PUT', '/v1/alerts/email', { key: adminKey, body: bad })).status,
+      ).toBe(400);
+    }
+    // Put back, so the other tests see the default.
+    await http('PUT', '/v1/alerts/email', {
+      key: adminKey,
+      body: { enabled: true, addresses: [], actor: 'dana' },
+    });
+  });
+
   it('lists, tunes and resolves alerts with an admin key, and nothing with an agent key', async () => {
     for (const [method, path] of [
       ['GET', '/v1/alerts'],

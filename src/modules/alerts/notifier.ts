@@ -1,7 +1,8 @@
 import { eq, sql } from 'drizzle-orm';
-import { slackSettings, type AlertKind } from '../../db/schema';
+import { alertSettings, slackSettings, type AlertKind } from '../../db/schema';
 import { rowsOf } from '../../db/rows';
 import type { Db } from '../../db/types';
+import type { RateLimiter } from '../limits/rate-limiter';
 import type { SlackApi } from '../slack/slack-api';
 
 export const ALERT_NOTIFIER = Symbol('ALERT_NOTIFIER');
@@ -142,25 +143,57 @@ export interface OperatorReceiver {
   fetch: typeof fetch;
 }
 
+// The most alert emails one organisation is sent in a day. An organisation
+// names its own addresses, and nothing checks that the people at them asked
+// for this. The cap keeps a careless or hostile setting from turning the
+// operator's mailbox into a way to flood someone.
+export const ALERT_EMAILS_A_DAY = 30;
+
 // On a hosted service, hands the alert to the operator's receiver together
-// with the organisation's name and contact address, so the receiver can
-// email the organisation. An organisation with no contact address gets
-// nothing from this notifier, and nothing is sent anywhere. The receiver
-// gets the summary and the agent's name, never the alert's numbers, an
-// action's params or its text.
+// with the organisation's name and the addresses to tell, so the receiver
+// can email the organisation. The addresses are the ones the organisation
+// set, or else the one its invite was sent to. With the email turned off,
+// or with no address at all, nothing is sent anywhere. The receiver gets
+// the summary and the agent's name, never the alert's numbers, an action's
+// params or its text.
 export class OperatorMailAlertNotifier implements AlertNotifier {
   constructor(
     private readonly db: Db,
     private readonly receiver: OperatorReceiver,
+    private readonly limiter: RateLimiter,
   ) {}
 
   async notify(alert: RaisedAlert): Promise<void> {
+    const [settings] = await this.db
+      .select({ enabled: alertSettings.emailEnabled, to: alertSettings.emailTo })
+      .from(alertSettings)
+      .where(eq(alertSettings.tenantId, alert.tenantId));
+    if (settings && !settings.enabled) return;
+
     const [contact] = rowsOf<{ name: string | null; contact_email: string | null }>(
       await this.db.execute(
         sql`select name, contact_email from riskbound_tenant_contact(${alert.tenantId}::uuid)`,
       ),
     );
-    if (!contact?.contact_email) return;
+    const to = settings?.to.length
+      ? settings.to
+      : contact?.contact_email
+        ? [contact.contact_email]
+        : [];
+    if (to.length === 0) return;
+
+    const within = await this.limiter.hit(
+      `alert-mail:${alert.tenantId}`,
+      ALERT_EMAILS_A_DAY,
+      86_400,
+    );
+    if (!within) {
+      console.warn(
+        `alert email not sent: over ${ALERT_EMAILS_A_DAY} a day for one tenant`,
+      );
+      return;
+    }
+
     const res = await this.receiver.fetch(this.receiver.url, {
       method: 'POST',
       headers: {
@@ -170,8 +203,10 @@ export class OperatorMailAlertNotifier implements AlertNotifier {
       body: JSON.stringify({
         type: 'alert.raised',
         tenant_id: alert.tenantId,
-        name: contact.name,
-        contact_email: contact.contact_email,
+        name: contact?.name ?? null,
+        to,
+        // For a receiver that reads one address.
+        contact_email: to[0],
         alert_id: alert.id,
         kind: alert.kind,
         agent: alert.agent || null,

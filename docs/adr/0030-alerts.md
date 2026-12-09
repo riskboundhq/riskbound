@@ -176,9 +176,38 @@ the website.
   has no contact address, and nothing is sent anywhere.
 - **Once.** As with every sender, only when an alert opens. A repeat adds
   to the count and sends nothing.
-- **Not built:** a switch to stop the email and keep the alert. Today the
-  email stops only when the kind of alert is turned off. And the address is
-  the one the invite went to; an organisation cannot yet name another.
+- **Not built then:** a switch to stop the email and keep the alert, and a
+  way to name another address. Both came the same day: see the second
+  addendum.
 - A server with no receiver set, which is every self-hosted one by default,
   behaves as before.
+
+## Second addendum, 2026-12-09: who the email goes to
+
+The email went to the address the organisation's invite was sent to, and
+could only be stopped by turning the alert off. That address is often one
+person's, and an organisation that did not come from an invite had none.
+
+An admin now sets, on the Alerts page or with `PUT /v1/alerts/email`:
+
+- whether alerts are emailed at all. Off stops the email and nothing else.
+  The alert still opens, in the dashboard and in Slack.
+- up to five addresses. With none set, the invite's address is used, as
+  before.
+
+The setting is stored for every server and used only where a receiver
+sends the email. `GET /v1/alerts/email` says whether this server is one,
+and the dashboard shows the section only there.
+
+- **A change is in the evidence log,** as `alerts.settings_changed`, like a
+  change to the rules. It records whether the email is on and how many
+  addresses there are, not the addresses. The log cannot be changed
+  afterwards, and an address is a person's.
+- **Nobody confirms an address.** An admin can name any address, and the
+  person at it is not asked. To keep that from being used to flood
+  someone, an organisation's alerts are handed over at most 30 times a
+  day, and there are at most five addresses. A confirming link sent to a
+  new address would be the full answer. Not built.
+- The receiver gets the list as `to`, and still gets `contact_email` with
+  the first address, for a receiver that reads one.
 
