@@ -96,6 +96,15 @@ jobs:
           POSTGRES_APP_PASSWORD: ${{ secrets.POSTGRES_APP_PASSWORD }}
           REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
           EVIDENCE_SIGNING_KEY: ${{ secrets.EVIDENCE_SIGNING_KEY }}
+          # How evidence is signed (docs/adr/0007). "local", the default,
+          # uses the key above. "kms" signs with a key held in AWS KMS, which
+          # nobody can read out, and then needs the key's id, its region and
+          # an AWS identity that may only sign with that key. Enterprise.
+          EVIDENCE_SIGNER: ${{ vars.EVIDENCE_SIGNER || 'local' }}
+          EVIDENCE_KMS_KEY_ID: ${{ vars.EVIDENCE_KMS_KEY_ID }}
+          EVIDENCE_AWS_REGION: ${{ vars.EVIDENCE_AWS_REGION }}
+          EVIDENCE_AWS_ACCESS_KEY_ID: ${{ secrets.EVIDENCE_AWS_ACCESS_KEY_ID }}
+          EVIDENCE_AWS_SECRET_ACCESS_KEY: ${{ secrets.EVIDENCE_AWS_SECRET_ACCESS_KEY }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_SIGNING_SECRET: ${{ secrets.SLACK_SIGNING_SECRET }}
@@ -118,9 +127,14 @@ jobs:
           RISKBOUND_OPERATOR_KEY: ${{ secrets.RISKBOUND_OPERATOR_KEY }}
         run: |
           set -eu
-          for name in POSTGRES_PASSWORD POSTGRES_APP_PASSWORD REDIS_PASSWORD EVIDENCE_SIGNING_KEY; do
-            eval "value=\${$name}"
-            if [ -z "$value" ]; then echo "::error::secret $name is not set"; exit 1; fi
+          case "$EVIDENCE_SIGNER" in
+            local) signing="EVIDENCE_SIGNING_KEY" ;;
+            kms) signing="EVIDENCE_KMS_KEY_ID EVIDENCE_AWS_REGION EVIDENCE_AWS_ACCESS_KEY_ID EVIDENCE_AWS_SECRET_ACCESS_KEY" ;;
+            *) echo "::error::EVIDENCE_SIGNER must be local or kms, not \"$EVIDENCE_SIGNER\""; exit 1 ;;
+          esac
+          for name in POSTGRES_PASSWORD POSTGRES_APP_PASSWORD REDIS_PASSWORD $signing; do
+            eval "value=\${$name:-}"
+            if [ -z "$value" ]; then echo "::error::$name is not set"; exit 1; fi
           done
           if [ "$ENV_NAME" = production ]; then
             api_port=8000; gateway_port=8310
@@ -142,7 +156,7 @@ jobs:
           mkdir -p out
           # The signing key is a PEM or base64 value. Only base64 fits on one
           # .env line, so a PEM is turned into one.
-          key="$EVIDENCE_SIGNING_KEY"
+          key="${EVIDENCE_SIGNING_KEY:-}"
           case "$key" in
             *BEGIN*) key="$(printf '%s\n' "$key" | grep -v -- '-----' | tr -d '\n\r ')" ;;
           esac
@@ -157,8 +171,17 @@ jobs:
             echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD"
             echo "POSTGRES_APP_PASSWORD=$POSTGRES_APP_PASSWORD"
             echo "REDIS_PASSWORD=$REDIS_PASSWORD"
-            echo "EVIDENCE_SIGNER=local"
-            echo "EVIDENCE_SIGNING_KEY=$key"
+            echo "EVIDENCE_SIGNER=$EVIDENCE_SIGNER"
+            if [ "$EVIDENCE_SIGNER" = kms ]; then
+              # The API's AWS client reads these names. The identity may only
+              # sign with, and read the public half of, this one key.
+              echo "EVIDENCE_KMS_KEY_ID=$EVIDENCE_KMS_KEY_ID"
+              echo "AWS_REGION=$EVIDENCE_AWS_REGION"
+              echo "AWS_ACCESS_KEY_ID=$EVIDENCE_AWS_ACCESS_KEY_ID"
+              echo "AWS_SECRET_ACCESS_KEY=$EVIDENCE_AWS_SECRET_ACCESS_KEY"
+            else
+              echo "EVIDENCE_SIGNING_KEY=$key"
+            fi
             echo "SLACK_WEBHOOK_URL=$SLACK_WEBHOOK_URL"
             echo "SLACK_BOT_TOKEN=$SLACK_BOT_TOKEN"
             echo "SLACK_SIGNING_SECRET=$SLACK_SIGNING_SECRET"
