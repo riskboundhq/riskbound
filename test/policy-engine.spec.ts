@@ -2,6 +2,7 @@ import {
   evaluatePolicy,
   parsePolicySet,
   PolicyParseError,
+  preparsedCount,
   toCedarContext,
 } from '../src/modules/policy/policy-engine';
 import { REFUND_POLICY } from './helpers';
@@ -96,5 +97,77 @@ describe('toCedarContext', () => {
 
   it('rejects fractional numbers, with a hint about minor units', () => {
     expect(() => toCedarContext({ amount: 48.5 })).toThrow(/minor units/);
+  });
+});
+
+// The engine keeps each policy set parsed between calls (docs/benchmark.md).
+describe('policy sets kept parsed', () => {
+  const capAt = (limit: number) =>
+    parsePolicySet(
+      `@id("cap-${limit}") permit (principal, action == Action::"act", resource == Tool::"refund") when { context.amount_minor <= ${limit} };`,
+    );
+  const ask = (parsed: ReturnType<typeof parsePolicySet>, amountMinor: number) =>
+    evaluatePolicy(parsed, {
+      agent: 'support-bot',
+      tool: 'refund',
+      context: { amount_minor: amountMinor },
+      dryRunSupported: false,
+    });
+
+  it('gives the same answer on every call with one policy set', () => {
+    const parsed = parsePolicySet(REFUND_POLICY);
+    const before = preparsedCount();
+    for (let i = 0; i < 5; i++) {
+      expect(ask(parsed, 4_000)).toEqual({ outcome: 'allow', reasons: ['refund-small'] });
+      expect(ask(parsed, 90_000)).toEqual({ outcome: 'block', reasons: ['refund-hard-cap'] });
+    }
+    // One set, however many calls.
+    expect(preparsedCount() - before).toBeLessThanOrEqual(1);
+  });
+
+  it('never answers one policy set with another', () => {
+    const a = capAt(100);
+    const b = capAt(200);
+    for (let i = 0; i < 3; i++) {
+      expect(ask(a, 150).outcome).toBe('block');
+      expect(ask(b, 150)).toEqual({ outcome: 'allow', reasons: ['cap-200'] });
+    }
+  });
+
+  it('holds a fixed number of sets, and an old one still answers correctly', () => {
+    // More sets than there are slots, each with its own limit.
+    const sets = Array.from({ length: 300 }, (_, i) => capAt(1_000 + i));
+    for (const [i, parsed] of sets.entries()) {
+      expect(ask(parsed, 1_000 + i)).toEqual({
+        outcome: 'allow',
+        reasons: [`cap-${1_000 + i}`],
+      });
+    }
+    expect(preparsedCount()).toBe(256);
+
+    // The first sets lost their slots to later ones. Asked again, each must
+    // answer from its own rule and not from the set that took its slot.
+    for (const i of [0, 1, 43, 299, 150, 0]) {
+      expect(ask(sets[i]!, 1_000 + i)).toEqual({
+        outcome: 'allow',
+        reasons: [`cap-${1_000 + i}`],
+      });
+      expect(ask(sets[i]!, 1_001 + i).outcome).toBe('block');
+    }
+    expect(preparsedCount()).toBe(256);
+  });
+
+  it('still blocks on a policy that errors when it is evaluated', () => {
+    const parsed = parsePolicySet(
+      '@id("needs-amount") forbid (principal, action, resource) when { context.amount_minor > 5 };\n' +
+        '@id("open") permit (principal, action, resource);',
+    );
+    const result = evaluatePolicy(parsed, {
+      agent: 'support-bot',
+      tool: 'refund',
+      context: {},
+      dryRunSupported: false,
+    });
+    expect(result).toEqual({ outcome: 'block', reasons: ['policy_error'] });
   });
 });

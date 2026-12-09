@@ -32,5 +32,10 @@ is, the outcome is `block`.
 
 - Up to three evaluations per decision. Measured at about 0.3 ms each in
   Node, so the cost is small next to the network hop.
+- That figure was for three rules. Most of it was reading the policy text,
+  which grew with the policy: about 5 ms an evaluation at 111 rules. Since
+  2026-12-09 the engine has Cedar keep each policy set parsed, in a fixed
+  number of slots, and an evaluation at 111 rules takes about 0.2 ms
+  (`docs/benchmark.md`).
 - Policy authors must learn three action names. The first use case documents
   them.
