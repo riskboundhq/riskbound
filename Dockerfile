@@ -18,12 +18,24 @@ RUN npx tsc -p tsconfig.json --outDir cli --incremental false \
 # ee/LICENSE travels with the compiled ee/ code. Empty without ee/.
 RUN mkdir -p /out/ee && if [ -f ee/LICENSE ]; then cp ee/LICENSE /out/ee/; fi
 
+# Production dependencies, installed in a stage of their own so the runtime
+# stage needs no npm.
+FROM node:22-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
 # Runtime stage: production dependencies and compiled output only.
 FROM node:22-alpine
+# Remove what the server never runs: npm, npx, corepack and yarn. They ship
+# with the Node image and carry their own dependencies, which a scan of this
+# image would report.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+       /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/cli ./cli
 COPY drizzle ./drizzle

@@ -19,8 +19,9 @@ import {
 import { PERSON_ROLES } from '../../../src/modules/auth/dashboard-sso';
 import { actorOf, type Principal } from '../../../src/modules/auth/api-keys.service';
 import { SSO, SsoService } from './sso.service';
+import { boundedArray } from '../../../src/common/bounded-array';
 
-const roleValues = z.array(z.string().min(1).max(200)).max(50);
+const roleValues = boundedArray(z.string().min(1).max(200), { max: 50 });
 
 const settingsSchema = z.object({
   login_name: z

@@ -26,6 +26,11 @@ RUN npm run build && npm prune --omit=dev
 
 # Runtime stage: the build output and production dependencies only.
 FROM node:22-alpine
+# Remove what the server never runs: npm, npx, corepack and yarn. They ship
+# with the Node image and carry their own dependencies, which a scan of this
+# image would report.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+       /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
