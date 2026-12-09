@@ -225,6 +225,13 @@
       "when": 1797080000000,
       "tag": "0033_approval_email",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797090000000,
+      "tag": "0034_operator_passkeys",
+      "breakpoints": true
     }
   ]
 }

@@ -191,6 +191,13 @@ also set the secret `RISKBOUND_OPERATOR_KEY` to a random value of at least
 32 characters and deploy. The invite link opens the dashboard at
 `/invite/<token>`.
 
+The people who use that operator page should not type the operator key into
+it. The API keeps what a console needs to sign them in with passkeys: the
+public half of each passkey, one-time links to add one, and sessions (ADR
+0036). The key then stays on the console's server, which checks each
+passkey itself. Nothing more to set: the routes are on wherever the
+operator key is.
+
 To meter a hosted service (ADR 0024), set the variable `CLOUD_FREE_ACTIONS`
 to each tenant's monthly allowance of checked actions and deploy. To give
 one tenant a different limit, as the owner of the tables:

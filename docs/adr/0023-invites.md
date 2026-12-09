@@ -41,6 +41,8 @@ The waitlist (ADR 0022) could be read only with a script on the server.
   the operator key. A direct `select` on the table is still refused.
 - The operator key is one shared secret with no per-person record. When more
   than one person operates the service, it should become per-person sign-in.
+  ADR 0036 does this for people: they sign in to the console with a
+  passkey, and the key stays on the console's server.
 - The API does not send email. Whatever calls `POST /v1/operator/invites`
   sends the link. For riskbound.ai that is the website's operator page.
 - The admin key is shown to the invited person once, in their browser, over
