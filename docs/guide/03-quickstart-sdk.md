@@ -41,14 +41,15 @@ only a hash of it, so nobody can read it back. Keep both keys in your
 secret store. `GET /v1/keys` lists your keys by name and prefix, with when
 each was last used, and `POST /v1/keys/<id>/revoke` revokes one.
 
-> **Trying it on your laptop first?** Run the backend from the repo with
-> the steps in the [main README](../../README.md#run-it), in self-host mode.
-> Its first start prints an admin key in the logs. Set
-> `RISKBOUND_URL=http://localhost:8200`, make an agent key as above, and
-> go on with step 1. Or open the dashboard: its first-run page at `/setup`
-> makes the agent key, registers `support-bot` and loads the refund policy,
-> which are steps 2 and 3 below. Running step 2 again then answers
-> `Agent "support-bot" is already registered`, which is fine.
+> **Trying it on your laptop first?** Install the `riskbound` command and
+> run `riskbound init`, `riskbound up` and `riskbound quickstart`, as in the
+> [main README](../../README.md#quickstart). `quickstart`
+> registers `support-bot`, makes the refund policy live and prints the two
+> lines to paste: `RISKBOUND_URL=http://localhost:8200` and
+> `RISKBOUND_API_KEY`, which are steps 2 and 3 below. Then go on from
+> step 4. Running step 2 yourself then answers
+> `Agent "support-bot" is already registered`, which is fine. The dashboard
+> does the same from its first-run steps on the Overview page.
 
 ## Step 1. Check your keys
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { AddAgent } from "@/components/add-agent";
 import { AgentActions } from "@/components/agent-actions";
 import { StatusBadge } from "@/components/badges";
 import { RunBudget } from "@/components/run-budget";
@@ -24,7 +25,11 @@ export default function AgentsPage() {
       <PageHeader
         title="Agents"
         description="Every registered agent and its limits, for a day, a minute and one run. Pause one to stop it for now; kill it to stop it for good."
-      />
+      >
+        <Suspense fallback={null}>
+          <AddButton />
+        </Suspense>
+      </PageHeader>
       <Suspense fallback={<Loading />}>
         <List />
       </Suspense>
@@ -32,11 +37,24 @@ export default function AgentsPage() {
   );
 }
 
+// Adding an agent is for admins.
+async function AddButton() {
+  const { role } = await requireSession();
+  return can(role, "admin") ? <AddAgent /> : null;
+}
+
 async function List() {
   const [{ role }, agents] = await Promise.all([requireSession(), api.agents()]);
   // Pausing, resuming and killing are for admins. Others see the list.
   const admin = can(role, "admin");
-  if (agents.length === 0) return <Empty>No agents registered yet.</Empty>;
+  if (agents.length === 0) {
+    return (
+      <Empty>
+        No agents registered yet. An agent has to be registered before Riskbound will check its
+        actions{admin ? ": use Add agent, above." : "."}
+      </Empty>
+    );
+  }
   return (
     <div className="overflow-x-auto rounded-xl border border-border">
       <Table>

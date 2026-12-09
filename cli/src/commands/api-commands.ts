@@ -7,13 +7,21 @@ import { loadInstall, readCredentials } from '../install.ts';
 
 // keys and policy: commands that call the running API with the admin key.
 
-// The API and key to use. RISKBOUND_API_URL and RISKBOUND_ADMIN_KEY win, so
+// The API and key to use. RISKBOUND_URL and RISKBOUND_ADMIN_KEY win, so
 // these commands also work against a server elsewhere. Otherwise the local
-// install's port and saved credentials are used.
+// install's port and saved credentials are used. RISKBOUND_URL is the name
+// the SDKs' docs use; RISKBOUND_API_URL is the older name and still works.
 export function apiFor(ctx: Context, dir: string): Api {
-  const envUrl = ctx.env.RISKBOUND_API_URL;
+  return targetFor(ctx, dir).api;
+}
+
+// The same, with the addresses a person would use from this machine.
+function targetFor(ctx: Context, dir: string): { api: Api; url: string; dashboard: string | null } {
+  const envUrl = (ctx.env.RISKBOUND_URL || ctx.env.RISKBOUND_API_URL)?.replace(/\/+$/, '');
   const envKey = ctx.env.RISKBOUND_ADMIN_KEY;
-  if (envUrl && envKey) return new Api(ctx.fetch, envUrl.replace(/\/+$/, ''), envKey);
+  if (envUrl && envKey) {
+    return { api: new Api(ctx.fetch, envUrl, envKey), url: envUrl, dashboard: null };
+  }
 
   const install = loadInstall(dir);
   const key = envKey ?? readCredentials(install.layout)?.adminKey;
@@ -22,8 +30,13 @@ export function apiFor(ctx: Context, dir: string): Api {
       `No admin key. Run \`riskbound up\` to save it to ${install.layout.credentials}, or set RISKBOUND_ADMIN_KEY.`,
     );
   }
-  const url = envUrl ?? `http://127.0.0.1:${install.config.apiPort}`;
-  return new Api(ctx.fetch, url.replace(/\/+$/, ''), key);
+  if (envUrl) return { api: new Api(ctx.fetch, envUrl, key), url: envUrl, dashboard: null };
+  const { apiPort, dashboardPort } = install.config;
+  return {
+    api: new Api(ctx.fetch, `http://127.0.0.1:${apiPort}`, key),
+    url: `http://localhost:${apiPort}`,
+    dashboard: `http://localhost:${dashboardPort}`,
+  };
 }
 
 const AGENT_KEY = /^[a-z0-9][a-z0-9_-]*$/;
@@ -372,4 +385,136 @@ export async function policyPush(
   await api.request('POST', `/v1/policies/${stored.version}/activate`, { actor: actor() });
   ctx.io.out(`Version ${stored.version} is live.`);
   return stored.version;
+}
+
+// ---- quickstart: from a running server to a first allow, ask and block.
+
+// The refund rules from docs/use-case-refunds.md. The same text as the
+// dashboard's starter policy (dashboard/lib/policy-template.ts): keep the
+// two in step.
+export const STARTER_POLICY = `// Each policy permits or forbids one action for one tool.
+// act = allow, act_with_approval = ask a human, dry_run = dry run.
+// Anything not permitted is blocked. A forbid always wins.
+// Amounts are in minor units: 10000 is $100.00.
+
+@id("refund-small")
+permit (principal, action == Action::"act", resource == Tool::"refund")
+when { context.amount_minor <= 10000 };
+
+@id("refund-needs-approval")
+permit (principal, action == Action::"act_with_approval", resource == Tool::"refund")
+when { context.amount_minor <= 50000 };
+
+@id("refund-hard-cap")
+forbid (principal, action, resource == Tool::"refund")
+when { context.amount_minor > 50000 };
+`;
+
+// Three refunds that the starter policy answers three ways.
+const SAMPLES = [4000, 48000, 90000];
+
+const WORDS: Record<string, string> = {
+  allow: 'allowed',
+  ask_human: 'waits for a person',
+  dry_run: 'dry run',
+  block: 'blocked',
+};
+
+interface Decided {
+  outcome: string;
+  reasons: string[];
+}
+
+// Makes a starter policy live if none is, registers a sample agent with a
+// key, and checks three sample refunds as that agent, so a new install
+// shows a real allow, a real hold and a real block. It then prints what an
+// agent's own code needs. Every step is an ordinary API call, and the
+// three checks are real: they are in the decision log and the evidence.
+export async function quickstart(
+  ctx: Context,
+  opts: { dir: string; agent?: string },
+): Promise<Decided[]> {
+  const agent = opts.agent ?? 'support-bot';
+  if (!AGENT_KEY.test(agent) || agent.length > 120) {
+    throw new CliError('The agent name must use lowercase letters, digits, - and _, for example support-bot.', 2);
+  }
+  const { api, url, dashboard } = targetFor(ctx, opts.dir);
+  const out = (line = '') => ctx.io.out(line);
+
+  // 1. A live policy. One that is already live is left alone.
+  const versions = await api.request<{ version: number; active: boolean }[]>('GET', '/v1/policies');
+  const live = versions.find((v) => v.active);
+  if (live) {
+    out(`1. A policy is already live (version ${live.version}). Left as it is.`);
+  } else {
+    const stored = await api.request<{ version: number }>('POST', '/v1/policies', {
+      source: STARTER_POLICY,
+      note: 'Starter policy from riskbound quickstart',
+    });
+    await api.request('POST', `/v1/policies/${stored.version}/activate`, { actor: actor() });
+    out('1. Made the starter refund policy live: up to $100 runs, up to $500 waits');
+    out('   for a person, more is blocked.');
+  }
+
+  // 2. The agent, with the limits from the refunds example, and its key.
+  try {
+    await api.request('POST', '/v1/agents', {
+      key: agent,
+      name: agent,
+      daily_spend_cap_minor: 200_000,
+      rate_per_minute: 30,
+    });
+    out(`2. Registered the agent ${agent} ($2,000 a day, 30 actions a minute) and made its key.`);
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 409)) throw err;
+    out(`2. The agent ${agent} is already registered. Made it a new key.`);
+  }
+  let created: CreatedKey;
+  try {
+    created = await api.request<CreatedKey>('POST', '/v1/keys', {
+      name: `${agent} (quickstart)`,
+      role: 'agent',
+      actor: actor(),
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) throw keysRouteMissing();
+    throw err;
+  }
+  if (!created || typeof created.key !== 'string') {
+    throw new CliError('The API made a key but did not return it. Check `riskbound keys list`.');
+  }
+
+  // 3. Three real checks, asked with the agent's own key as its code would.
+  const asAgent = new Api(ctx.fetch, api.baseUrl, created.key);
+  const stamp = Date.now().toString(36);
+  const decided: Decided[] = [];
+  out('3. Checked three sample refunds as the agent:');
+  out();
+  for (const amount of SAMPLES) {
+    const d = await asAgent.request<Decided>('POST', '/v1/decisions', {
+      agent,
+      tool: 'refund',
+      params: { order_id: `quickstart-${stamp}-${amount}`, amount_minor: amount, currency: 'USD' },
+    });
+    decided.push(d);
+    const money = `$${(amount / 100).toFixed(2)}`.padEnd(9);
+    out(`     ${money} ${(WORDS[d.outcome] ?? d.outcome).padEnd(19)} ${d.reasons.join(', ')}`);
+  }
+  out();
+  if (decided.some((d) => d.outcome === 'ask_human')) {
+    out('One is waiting for a person. Approve or refuse it in the dashboard:');
+    out(`  ${dashboard ? `${dashboard}/approvals` : 'the Approvals page'}`);
+    out();
+  }
+
+  out('Put the same check in your own agent:');
+  out();
+  out(`  export RISKBOUND_URL=${url}`);
+  out(`  export RISKBOUND_API_KEY=${created.key}`);
+  out();
+  out('  npm install @riskbound/sdk     or     pip install riskbound');
+  out();
+  out('The key is shown this once. The guide has the few lines of code:');
+  out('  https://docs.riskbound.ai');
+  return decided;
 }

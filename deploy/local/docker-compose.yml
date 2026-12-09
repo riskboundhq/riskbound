@@ -95,7 +95,7 @@ services:
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       ALERT_WEBHOOK_SECRET: ${ALERT_WEBHOOK_SECRET:-}
     ports:
-      - 127.0.0.1:${API_PORT:-8000}:8000
+      - 127.0.0.1:${API_PORT:-8200}:8000
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -119,6 +119,9 @@ services:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: '1'
       RISKBOUND_API_URL: http://api:8000
+      # Where agent code reaches the API from this machine. The dashboard
+      # shows it in the first-run steps.
+      RISKBOUND_PUBLIC_API_URL: http://localhost:${API_PORT:-8200}
       DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?set DASHBOARD_SESSION_SECRET in .env}
       DASHBOARD_URL: http://localhost:${DASHBOARD_PORT:-3210}
     ports:

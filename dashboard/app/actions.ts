@@ -25,6 +25,9 @@ export interface ActionState {
   error?: string;
 }
 
+// An agent's name as code uses it.
+const AGENT_NAME = /^[a-z0-9][a-z0-9_-]*$/;
+
 const message = (err: unknown) =>
   err instanceof ApiError ? err.message : "Riskbound could not be reached. Try again.";
 
@@ -113,6 +116,78 @@ export async function setAgentStatus(_prev: ActionState, form: FormData): Promis
   }
   refresh();
   return {};
+}
+
+export interface AddAgentState {
+  error?: string;
+  // The agent just registered, so the page can say what to do next.
+  added?: string;
+}
+
+// Registers an agent, from the form on the Agents page. An empty limit
+// means none. The daily cap is typed in dollars and sent in cents.
+export async function addAgent(_prev: AddAgentState, form: FormData): Promise<AddAgentState> {
+  await actor();
+  const key = String(form.get("key") ?? "").trim();
+  if (!AGENT_NAME.test(key) || key.length > 120) {
+    return {
+      error: "Name the agent with lowercase letters, digits, - and _, such as support-bot.",
+    };
+  }
+  const name = String(form.get("name") ?? "").trim() || key;
+  if (name.length > 200) return { error: "The description is longer than 200 characters." };
+  const cap = wholeOrNull(form.get("daily_cap"), 100);
+  const rate = wholeOrNull(form.get("rate"));
+  if (cap === undefined || rate === undefined) {
+    return { error: "Use numbers of zero or more, or leave a limit empty for none." };
+  }
+  if (rate === 0) return { error: "Actions a minute starts at 1. Leave it empty for no limit." };
+  try {
+    await api.registerAgent({
+      key,
+      name,
+      ...(cap === null ? {} : { daily_spend_cap_minor: cap }),
+      ...(rate === null ? {} : { rate_per_minute: rate }),
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 409) {
+      return { error: `An agent called ${key} is already registered.` };
+    }
+    return { error: message(err) };
+  }
+  refresh();
+  return { added: key };
+}
+
+export interface SampleState {
+  error?: string;
+  // What the live policy answers for each sample, without recording it.
+  results?: { amountMinor: number; outcome: string; reasons: string[] }[];
+}
+
+// Asks the simulator what the live policy would answer for three sample
+// refunds: $40, $480 and $900. For a person who has no agent code yet.
+// Nothing is recorded and no limit is applied.
+export async function trySamples(_prev: SampleState, form: FormData): Promise<SampleState> {
+  await actor();
+  const agent = String(form.get("agent") ?? "").trim() || "support-bot";
+  try {
+    const results = [];
+    for (const amountMinor of [4000, 48000, 90000]) {
+      const { live } = await api.simulate({
+        agent,
+        tool: "refund",
+        params: { order_id: "sample", amount_minor: amountMinor, currency: "USD" },
+        dry_run_supported: false,
+        spent_today_minor: 0,
+      });
+      if (!live) return { error: "No policy is live yet. Make one live first." };
+      results.push({ amountMinor, outcome: live.outcome, reasons: live.reasons });
+    }
+    return { results };
+  } catch (err) {
+    return { error: message(err) };
+  }
 }
 
 // Stops one run, from the button on the run's page. The backend checks the

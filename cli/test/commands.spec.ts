@@ -2,7 +2,15 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../src/cli.ts';
-import { keysCreate, keysList, policyPush, policyReplay, policyTest } from '../src/commands/api-commands.ts';
+import {
+  keysCreate,
+  keysList,
+  policyPush,
+  policyReplay,
+  policyTest,
+  quickstart,
+  STARTER_POLICY,
+} from '../src/commands/api-commands.ts';
 import { down, init, uninstall, up } from '../src/commands/stack.ts';
 import { verify } from '../src/commands/verify.ts';
 import { layoutOf, readCredentials, writeCredentials } from '../src/install.ts';
@@ -225,6 +233,102 @@ describe('keys', () => {
   it('says to run up when there is no key', async () => {
     const f = await installed();
     await expect(keysList(f.ctx, { dir: f.dir })).rejects.toThrow(/No admin key/);
+  });
+});
+
+describe('quickstart', () => {
+  const READY: FakeRoute[] = [
+    { method: 'POST', path: '/v1/policies', status: 201, body: { version: 1 } },
+    { method: 'POST', path: '/v1/policies/1/activate', status: 200, body: {} },
+    { method: 'POST', path: '/v1/agents', status: 201, body: {} },
+    { method: 'POST', path: '/v1/keys', status: 201, body: { id: '1', key: 'rb_agent_quick', role: 'agent' } },
+    { method: 'POST', path: '/v1/decisions', status: 200, body: { outcome: 'ask_human', reasons: ['refund-needs-approval'] } },
+  ];
+
+  async function ready(routes: FakeRoute[]) {
+    const f = await installed({ routes });
+    writeCredentials(layoutOf(f.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
+    return f;
+  }
+
+  it('makes the starter policy live, registers the agent and checks three refunds as the agent', async () => {
+    const f = await ready([{ method: 'GET', path: '/v1/policies', status: 200, body: [] }, ...READY]);
+    const decided = await quickstart(f.ctx, { dir: f.dir });
+    expect(decided).toHaveLength(3);
+
+    expect(f.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /v1/policies',
+      'POST /v1/policies',
+      'POST /v1/policies/1/activate',
+      'POST /v1/agents',
+      'POST /v1/keys',
+      'POST /v1/decisions',
+      'POST /v1/decisions',
+      'POST /v1/decisions',
+    ]);
+    expect(f.requests[1]!.body).toMatchObject({ source: STARTER_POLICY });
+    expect(f.requests[3]!.body).toMatchObject({ key: 'support-bot', daily_spend_cap_minor: 200_000, rate_per_minute: 30 });
+    // The policy, the agent and the key are made with the admin key. The
+    // three checks are asked with the agent's own key, as its code would.
+    expect(f.requests.slice(0, 5).every((r) => r.auth === 'Bearer rb_admin_x')).toBe(true);
+    const checks = f.requests.slice(5);
+    expect(checks.every((r) => r.auth === 'Bearer rb_agent_quick')).toBe(true);
+    expect(checks.map((r) => (r.body as { params: { amount_minor: number } }).params.amount_minor)).toEqual([4000, 48000, 90000]);
+    expect(checks.every((r) => (r.body as { agent: string; tool: string }).agent === 'support-bot')).toBe(true);
+
+    const text = f.out.join('\n');
+    expect(text).toContain('export RISKBOUND_URL=http://localhost:8200');
+    expect(text).toContain('export RISKBOUND_API_KEY=rb_agent_quick');
+    expect(text).toContain('http://localhost:3210/approvals');
+    expect(text).toContain('waits for a person');
+    // The admin key is never printed here.
+    expect(text).not.toContain('rb_admin_x');
+  });
+
+  it('leaves a live policy as it is, and makes a key for an agent that exists', async () => {
+    const f = await ready([
+      { method: 'GET', path: '/v1/policies', status: 200, body: [{ version: 3, active: true }] },
+      { method: 'POST', path: '/v1/agents', status: 409, body: { message: 'already registered' } },
+      { method: 'POST', path: '/v1/keys', status: 201, body: { key: 'rb_agent_quick' } },
+      { method: 'POST', path: '/v1/decisions', status: 200, body: { outcome: 'block', reasons: ['no_matching_policy'] } },
+    ]);
+    await quickstart(f.ctx, { dir: f.dir, agent: 'billing-bot' });
+    expect(f.requests.some((r) => r.method === 'POST' && r.path === '/v1/policies')).toBe(false);
+    const text = f.out.join('\n');
+    expect(text).toContain('already live (version 3)');
+    expect(text).toContain('billing-bot is already registered');
+    // Nothing was held, so nothing is said about approvals.
+    expect(text).not.toContain('waiting for a person');
+  });
+
+  it('works against a server elsewhere with RISKBOUND_URL, the name the SDK docs use', async () => {
+    const f = fake({
+      routes: [{ method: 'GET', path: '/v1/policies', status: 200, body: [] }, ...READY],
+      env: { RISKBOUND_URL: 'https://api.example.com/', RISKBOUND_ADMIN_KEY: 'rb_admin_env' },
+    });
+    await quickstart(f.ctx, { dir: join(f.home, '.riskbound') });
+    expect(f.requests[0]!.auth).toBe('Bearer rb_admin_env');
+    const text = f.out.join('\n');
+    expect(text).toContain('export RISKBOUND_URL=https://api.example.com');
+    expect(text).toContain('the Approvals page');
+  });
+
+  it('refuses a bad agent name before calling anything', async () => {
+    const f = await ready([]);
+    await expect(quickstart(f.ctx, { dir: f.dir, agent: 'Support Bot' })).rejects.toThrow(/lowercase/);
+    expect(f.requests).toEqual([]);
+  });
+
+  it('uses the same starter policy as the dashboard', () => {
+    const dashboard = readFileSync(join(__dirname, '../../dashboard/lib/policy-template.ts'), 'utf8');
+    // The dashboard file holds the policy inside a template string.
+    expect(dashboard).toContain(STARTER_POLICY);
+  });
+
+  it('runs from the command line', async () => {
+    const f = await ready([{ method: 'GET', path: '/v1/policies', status: 200, body: [] }, ...READY]);
+    expect(await runCli(['quickstart', '--dir', f.dir], f.ctx)).toBe(0);
+    expect(f.out.join('\n')).toContain('Put the same check in your own agent');
   });
 });
 

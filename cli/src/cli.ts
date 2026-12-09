@@ -1,5 +1,13 @@
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import { apiFor, keysCreate, keysList, policyPush, policyReplay, policyTest } from './commands/api-commands.ts';
+import {
+  apiFor,
+  keysCreate,
+  keysList,
+  policyPush,
+  policyReplay,
+  policyTest,
+  quickstart,
+} from './commands/api-commands.ts';
 import {
   ensureCodingPolicy,
   HOOK_AGENT,
@@ -36,6 +44,11 @@ Set up and run
   uninstall [--yes]     Stop and delete everything, data included. Asks first
 
 Use it
+  quickstart [--agent <name>]
+                        See it work: makes a starter refund policy live (if no
+                        policy is), registers a sample agent with a key, and
+                        checks three sample refunds: one allowed, one held
+                        for a person, one blocked. Prints what your agent needs
   keys create --agent <name> [--name <label>]
                         Make an agent key (registers the agent if new)
   keys list [--json]    List agent keys
@@ -70,8 +83,9 @@ Options for every command
   -h, --help            Show this help
   -v, --version         Show the version
 
-keys and policy use RISKBOUND_API_URL and RISKBOUND_ADMIN_KEY when both are set,
-so they also work against a Riskbound server elsewhere.`;
+quickstart, keys and policy use RISKBOUND_URL and RISKBOUND_ADMIN_KEY when both
+are set, so they also work against a Riskbound server elsewhere.
+(RISKBOUND_API_URL, the older name for RISKBOUND_URL, still works.)`;
 
 type Options = NonNullable<ParseArgsConfig['options']>;
 
@@ -239,6 +253,13 @@ export async function runCli(argv: string[], ctx: Context): Promise<number> {
       ctx.io.out('');
       await ensureCodingPolicy(ctx, api, 'riskbound hook install', { addRules: values['add-rules'] === true });
       ctx.io.out('Restart Claude Code to load the hook. Approvals wait in the dashboard.');
+      return 0;
+    }
+    case 'quickstart': {
+      const { values, positionals } = parse(rest, { agent: { type: 'string' } });
+      if (values.help) return help(ctx);
+      noExtra(positionals, 0, 'riskbound quickstart [--agent <name>]');
+      await quickstart(ctx, { dir: dirOf(values), agent: str(values.agent) });
       return 0;
     }
     case 'keys': {
