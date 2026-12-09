@@ -13,9 +13,8 @@ to stop it was to stop the agent, and every other run with it.
 The longer agents work without a person watching, the more the run is the
 thing to control and not the single action.
 
-Traces (ADR 0029) already carry a run id, and the SDK and the gateway
-already send it with each check. Until now the pipeline recorded it and
-never read it.
+Traces (ADR 0029) already carry a run id, and the SDK's run helper sends it
+with each check. Until now the pipeline recorded it and never read it.
 
 ## Decision
 
@@ -77,6 +76,23 @@ what the real decision saw. The simulator takes them as an optional `run`.
 one open alert for each agent, kept current with the latest run. A stop
 raises none, because a person did it.
 
+### In the gateway, a run is a session
+
+The gateway makes one run id for each session (one MCP session over HTTP,
+or the process over stdio) and names it on every check. It does this
+whether or not traces are on, and it keeps the same id if tracing is turned
+off part way through, so a budget or a stop for the run always applies.
+
+A trace holds at most 2,000 steps. A session with more tool calls than that
+goes on in a new trace, named "part 2" and so on. Its decisions stay with
+the session's run, which is the one a budget and a stop go by. In that
+case the later decisions name no step, and the run's page shows them apart
+from the steps.
+
+Before 0.12.0 the gateway named a run only while it was tracing, and began
+a new one every 1,500 steps. That was found in review before run controls
+were released, and it is why this section exists.
+
 ## Limits, said plainly
 
 - **The run id comes from the caller.** A budget holds an honest agent that
@@ -85,6 +101,8 @@ raises none, because a person did it.
   hold that agent. A policy can refuse actions that name no run.
 - **An action that names no run is not counted.** Budgets apply only where
   the SDK's run helper or the gateway is in use.
+- **A new gateway session is a new run.** An agent that reconnects starts a
+  new budget, as one that sends a new run id does.
 - **Two checks at the same moment can both pass the last place in a
   budget.** The count is read before the decision is written, as the daily
   cap is. The run goes over by the number of calls in flight at once, not

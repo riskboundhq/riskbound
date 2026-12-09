@@ -6,6 +6,19 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.12.0 (2026-12-09)
+
+### Added
+
+- A budget for one run of an agent: a limit on actions, spend or minutes, set on the agent. Over it, the run's next action is blocked and an alert opens; the agent's other runs go on. Only actions that name their run are counted, and the run id comes from the caller.
+- The Agents page shows and sets each agent's budget for one run. A run's page shows what it has used and has a Stop run button.
+- A policy can read `context.run`: how many actions the run has made, what it has spent and how long it has gone on. A rule can send a long run to a person, or refuse an action that names no run.
+- Stop one run without stopping the agent: `POST /v1/runs/:id/stop`. Every later action that names the run is blocked, and the stop is in the evidence log. A stopped run stays stopped.
+
+### Changed
+
+- The gateway names one run for each session on every check, whether or not traces are on, so a run budget and a run stop always apply through the gateway. A session of more than 1,500 tool calls goes on in a new trace; its decisions stay with the session's run.
+
 ## 0.11.1 (2026-12-09)
 
 ### Added

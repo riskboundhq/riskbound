@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
@@ -43,6 +44,9 @@ export interface GatewayOptions {
   // How long recorded steps wait before they are sent, in milliseconds.
   // Short enough that a reviewer sees a call soon after it happens.
   traceFlushMs?: number;
+  // How many steps one trace holds before a session goes on in a new one.
+  // For tests.
+  traceStepsPerRun?: number;
   // For tests.
   fetch?: typeof fetch;
   // Called with timings for each checked call, in milliseconds.
@@ -63,9 +67,11 @@ const refused = (text: string): CallToolResult => ({
   content: [{ type: 'text', text }],
 });
 
-// A run holds at most 2,000 steps. A long session starts a new run before
-// it gets there, so no step is refused.
+// A trace holds at most 2,000 steps. A long session goes on in a new trace
+// before it gets there, so no step is refused.
 const STEPS_PER_RUN = 1500;
+// The longest name a step may have (the API's limit).
+const STEP_NAME_MAX = 120;
 
 // The trace of each gateway server, so whoever closes the server can end
 // it. A gateway server is one session over HTTP, or the process over stdio.
@@ -115,11 +121,19 @@ export function createGatewayServer(options: GatewayOptions): Server {
     { capabilities, instructions: upstream.getInstructions() },
   );
 
+  // The run every decision of this server is counted in: one session over
+  // HTTP, or the process over stdio. It is what a run budget and a run stop
+  // go by (docs/adr/0033), so it is made here, once, and never depends on
+  // whether a trace is kept or can be sent.
+  const sessionRunId = randomUUID();
+
   // The trace of this server's tool calls. It is a record and nothing
   // more: every use of it below is written so that a failure to record
   // cannot change, delay or stop a call.
   let run: Run | null = null;
   let stepsInRun = 0;
+  let traceParts = 0;
+  const stepsPerRun = options.traceStepsPerRun ?? STEPS_PER_RUN;
   let tracing = config.traces.enabled;
   const tracer = tracing
     ? createRiskbound({
@@ -131,7 +145,8 @@ export function createGatewayServer(options: GatewayOptions): Server {
         onError: (err) => {
           // A Riskbound that refuses the steps, such as one from before
           // traces, will refuse them all. Stop sending, and say so once.
-          if (err instanceof RiskboundRequestError && tracing) {
+          // Too many requests is not a refusal: the next batch may go.
+          if (err instanceof RiskboundRequestError && err.status !== 429 && tracing) {
             tracing = false;
             run = null;
             log(`traces turned off for this session: ${err.message}`);
@@ -141,14 +156,22 @@ export function createGatewayServer(options: GatewayOptions): Server {
     : null;
   const currentRun = (): Run | null => {
     if (!tracing || !tracer) return null;
-    if (run && stepsInRun >= STEPS_PER_RUN) {
+    if (run && stepsInRun >= stepsPerRun) {
       void run.end().catch(() => undefined);
       run = null;
     }
     if (!run) {
+      traceParts += 1;
       run = tracer.run({
+        // The first trace is the session's own run, so its steps sit beside
+        // the decisions made in it. A session that outgrows one trace goes
+        // on in a new one; its decisions stay with the session's run.
+        ...(traceParts === 1 ? { id: sessionRunId } : {}),
         agent,
-        name: `gateway: ${info.name}`,
+        name:
+          traceParts === 1
+            ? `gateway: ${info.name}`
+            : `gateway: ${info.name} (part ${traceParts})`,
         content: config.traces.content,
       });
       stepsInRun = 0;
@@ -194,7 +217,7 @@ export function createGatewayServer(options: GatewayOptions): Server {
     args: unknown,
     call: (step: (StepHandle & { runId: string }) | null) => Promise<T>,
   ): Promise<T> =>
-    active.step('tool', tool, async (step) => {
+    active.step('tool', tool.slice(0, STEP_NAME_MAX), async (step) => {
       try {
         step.set({ tool });
         step.io({ arguments: asText(args) });
@@ -317,7 +340,15 @@ export function createGatewayServer(options: GatewayOptions): Server {
               if (result.isError) throw new UpstreamToolError(result);
               return result;
             },
-            step ? { trace: { runId: step.runId, stepId: step.id } } : {},
+            // Always the session's run, traced or not, so a budget or a
+            // stop for the run applies to this call. The step is named
+            // only when it was recorded in that same run.
+            {
+              trace: {
+                runId: sessionRunId,
+                ...(step && step.runId === sessionRunId ? { stepId: step.id } : {}),
+              },
+            },
           );
           options.onTiming?.({
             tool: name,

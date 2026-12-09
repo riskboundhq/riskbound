@@ -96,7 +96,7 @@ async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] })
       <>
         <PageHeader
           title="Run"
-          description="The steps for this run never arrived. Decisions named it, so they are shown here."
+          description="No steps were recorded for this run. Decisions named it, so they are shown here."
         >
           {back}
         </PageHeader>

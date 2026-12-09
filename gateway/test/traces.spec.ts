@@ -6,6 +6,8 @@ import { harness, REFUND, text } from './harness.js';
 // The record is best effort: nothing about it may change, delay or stop a
 // call.
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const sha = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -104,8 +106,123 @@ describe('the gateway records tool calls', () => {
     await h.agent.callTool({ name: 'refund_payment', arguments: REFUND });
     await endGatewayTrace(h.gateway);
     expect(stepCalls(h.requests)).toEqual([]);
+    // The decision still names the session's run, and no step.
     const decision = h.requests.find((r) => r.path === '/v1/decisions')!.body!;
-    expect(decision).not.toHaveProperty('run_id');
+    expect(decision.run_id).toMatch(UUID);
+    expect(decision.step_id).toBeUndefined();
+  });
+});
+
+// A run budget and a run stop go by the run a decision names
+// (docs/adr/0033). So the gateway names one run for the whole session, and
+// that never depends on the trace.
+describe('the run a session is counted in', () => {
+  const runIds = (h: Awaited<ReturnType<typeof harness>>) =>
+    h.requests.filter((r) => r.path === '/v1/decisions').map((r) => r.body!.run_id);
+
+  it('is one run for every decision of a session, with no trace kept', async () => {
+    const h = await harness(
+      { decide: () => ({ outcome: 'allow' }) },
+      { traces: { enabled: false } },
+    );
+    for (let i = 0; i < 3; i++) {
+      await h.agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    }
+    const ids = runIds(h);
+    expect(ids).toHaveLength(3);
+    expect(ids[0]).toMatch(UUID);
+    expect(new Set(ids).size).toBe(1);
+
+    // Another session is another run.
+    const other = await harness(
+      { decide: () => ({ outcome: 'allow' }) },
+      { traces: { enabled: false } },
+    );
+    await other.agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    expect(runIds(other)[0]).not.toBe(ids[0]);
+  });
+
+  it('is the run the trace is kept in', async () => {
+    const h = await harness({ traces: 'ok', decide: () => ({ outcome: 'allow' }) });
+    await h.agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    await endGatewayTrace(h.gateway);
+    const [batch] = stepCalls(h.requests);
+    expect(runIds(h)).toEqual([(batch!.run as { id: string }).id]);
+  });
+
+  it('stays the same after the trace is turned off', async () => {
+    // A Riskbound that refuses steps: tracing stops, the run does not.
+    const h = await harness(
+      { decide: () => ({ outcome: 'allow' }) },
+      {},
+      { traceFlushMs: 5 },
+    );
+    await h.agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    await vi.waitFor(() =>
+      expect(h.logs.some((l) => l.includes('traces turned off'))).toBe(true),
+    );
+    await h.agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    await h.agent.callTool({ name: 'refund_payment', arguments: REFUND });
+
+    const ids = runIds(h);
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(1);
+    // With no trace, the later decisions name no step.
+    const last = h.requests.filter((r) => r.path === '/v1/decisions').at(-1)!.body!;
+    expect(last.step_id).toBeUndefined();
+  });
+
+  it('stays the same when a long session goes on in a new trace', async () => {
+    const h = await harness(
+      { traces: 'ok', decide: () => ({ outcome: 'allow' }) },
+      {},
+      { traceStepsPerRun: 2 },
+    );
+    for (let i = 0; i < 5; i++) {
+      await h.agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    }
+    await endGatewayTrace(h.gateway);
+
+    const decisions = h.requests
+      .filter((r) => r.path === '/v1/decisions')
+      .map((r) => r.body!);
+    expect(new Set(decisions.map((d) => d.run_id)).size).toBe(1);
+    const session = decisions[0]!.run_id;
+
+    // Three traces: the session's own run, then two that follow it.
+    const traces = new Map<string, string | null>();
+    for (const b of stepCalls(h.requests)) {
+      const run = b.run as { id: string; name: string | null };
+      traces.set(run.id, run.name);
+    }
+    expect(traces.size).toBe(3);
+    expect(traces.has(session as string)).toBe(true);
+    expect([...traces.values()].sort()).toEqual([
+      'gateway: payments',
+      'gateway: payments (part 2)',
+      'gateway: payments (part 3)',
+    ]);
+    // A decision names its step only while the step is in the session's run.
+    expect(decisions.map((d) => typeof d.step_id)).toEqual([
+      'string',
+      'string',
+      'undefined',
+      'undefined',
+      'undefined',
+    ]);
+  });
+
+  it('keeps tracing when Riskbound says too many requests', async () => {
+    const h = await harness(
+      { traces: 429, decide: () => ({ outcome: 'allow' }) },
+      {},
+      { traceFlushMs: 5 },
+    );
+    await h.agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    await vi.waitFor(() => expect(stepCalls(h.requests).length).toBeGreaterThan(0));
+    await h.agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    await endGatewayTrace(h.gateway);
+    expect(h.logs.some((l) => l.includes('traces turned off'))).toBe(false);
   });
 });
 
