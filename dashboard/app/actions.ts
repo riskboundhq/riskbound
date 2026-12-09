@@ -8,6 +8,7 @@ import { STARTER_POLICY } from "@/lib/policy-template";
 import {
   ALERT_KINDS,
   MAX_ALERT_ADDRESSES,
+  MAX_APPROVAL_ADDRESSES,
   type Agent,
   type AlertRule,
   type AlertRules,
@@ -343,6 +344,30 @@ export async function saveAlertEmail(
   }
   try {
     await api.setAlertEmail(form.get("enabled") === "on", addresses, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return { saved: true };
+}
+
+// Saves whether a held action is emailed and to whom, from the form on the
+// Approvals page. Addresses come as one field, split on commas, spaces and
+// new lines. The backend checks each address and the role again.
+export async function saveApprovalEmail(
+  _prev: AlertEmailState,
+  form: FormData,
+): Promise<AlertEmailState> {
+  const by = await actor();
+  const addresses = String(form.get("addresses") ?? "")
+    .split(/[\s,;]+/)
+    .map((a) => a.trim())
+    .filter(Boolean);
+  if (addresses.length > MAX_APPROVAL_ADDRESSES) {
+    return { error: `At most ${MAX_APPROVAL_ADDRESSES} addresses.` };
+  }
+  try {
+    await api.setApprovalEmail(form.get("enabled") === "on", addresses, by);
   } catch (err) {
     return { error: message(err) };
   }

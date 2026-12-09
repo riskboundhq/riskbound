@@ -586,6 +586,126 @@ test('5d. an alert is handed to the mail receiver for the addresses the organisa
   }
 });
 
+test('5f. a held action is handed to the mail receiver for the addresses the organisation set, until it turns the email off', async ({
+  page,
+}) => {
+  test.skip(!isLocal, 'The receiver runs on this machine, next to the local stack');
+  const setting = await admin.raw('GET', '/v1/approvals/email');
+  test.skip(setting.status === 404, 'No /v1/approvals/email on this server');
+  // The local stack is set up as a server that sends email.
+  expect(setting.body).toMatchObject({ available: true, enabled: true, addresses: [] });
+
+  // Stands in for the website route that sends the email.
+  const handed: Array<Record<string, unknown>> = [];
+  const receiver = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk) => (raw += chunk));
+    req.on('end', () => {
+      if (req.headers.authorization?.startsWith('Bearer ')) handed.push(JSON.parse(raw));
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+    });
+  });
+  await new Promise<void>((resolve) =>
+    receiver.listen(
+      RECEIVER_PORT,
+      process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1',
+      resolve,
+    ),
+  );
+
+  const address = `approvers-${t.runId}@customer.example`;
+  const agent = api(t.agentKey);
+  // The agent asks, as its code would, and is told to wait for a person.
+  const hold = async (label: string) => {
+    const decision = await agent.post('/v1/decisions', {
+      agent: t.agent,
+      tool: 'refund',
+      params: {
+        order_id: `ord_${t.runId}_${label}`,
+        amount_minor: 48000,
+        currency: 'USD',
+      },
+    });
+    expect(decision.outcome).toBe('ask_human');
+    return decision as { id: string; approval: { id: string; expiresAt: string } };
+  };
+  const refuse = (approvalId: string) =>
+    admin.raw('POST', `/v1/approvals/${approvalId}/resolve`, {
+      approve: false,
+      resolved_by: 'E2E cleanup',
+    });
+  const mine = () =>
+    handed.filter((h) => h.type === 'approval.requested' && h.agent === t.agent);
+
+  try {
+    // An admin names the address on the Approvals page.
+    await page.goto('/login');
+    await page.getByLabel('Your name').fill('E2E Admin');
+    await page.getByLabel('Admin API key').fill(t.adminKey);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/login/);
+    await page.goto('/approvals');
+    const form = page.getByTestId('approval-email');
+    await form.locator('input[name="addresses"]').fill(address);
+    await form.getByRole('button', { name: 'Save email' }).click();
+    await expect(page.getByTestId('approval-email-saved')).toBeVisible();
+    expect((await admin.get('/v1/approvals/email')).addresses).toEqual([address]);
+    if (process.env.E2E_SHOTS) {
+      await page.screenshot({
+        path: `${process.env.E2E_SHOTS}/approvals-email.png`,
+        fullPage: true,
+      });
+    }
+
+    // A held action is handed over once, for that address.
+    const first = await hold('mail');
+    const told = await waitFor('the receiver to be handed the request', async () =>
+      mine().length ? mine() : null,
+    );
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({
+      type: 'approval.requested',
+      to: [address],
+      approval_id: first.approval.id,
+      decision_id: first.id,
+      tool: 'refund',
+      reasons: ['refund-needs-approval'],
+      amount_minor: 48000,
+      currency: 'USD',
+      expires_at: first.approval.expiresAt,
+    });
+    expect(Number(told[0]!.waiting)).toBeGreaterThanOrEqual(1);
+    // The amount is there for a person to judge. The order is not.
+    expect(JSON.stringify(told[0])).not.toContain(`ord_${t.runId}`);
+    expect(told[0]).not.toHaveProperty('params');
+    expect((await refuse(first.approval.id)).status).toBe(200);
+
+    // The email is turned off on the page. The next action is still held,
+    // and nothing is handed over.
+    await page.reload();
+    await page.getByTestId('approval-email').locator('input[name="enabled"]').uncheck();
+    await page
+      .getByTestId('approval-email')
+      .getByRole('button', { name: 'Save email' })
+      .click();
+    await expect(page.getByTestId('approval-email-saved')).toBeVisible();
+    expect((await admin.get('/v1/approvals/email')).enabled).toBe(false);
+
+    const second = await hold('quiet');
+    // Long enough for a call that was going to be made.
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(mine()).toHaveLength(1);
+    expect((await refuse(second.approval.id)).status).toBe(200);
+  } finally {
+    await admin.raw('PUT', '/v1/approvals/email', {
+      enabled: true,
+      addresses: [],
+      actor: 'E2E cleanup',
+    });
+    await new Promise((r) => receiver.close(r));
+  }
+});
+
 test('5c. a stricter policy is replayed against what really happened, before it goes live', async ({
   page,
 }) => {

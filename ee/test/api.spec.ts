@@ -368,6 +368,7 @@ describe('SSO over HTTP', () => {
       '/v1/tenant',
       '/v1/decisions',
       '/v1/approvals',
+      '/v1/approvals/email',
       '/v1/policies',
       '/v1/agents',
       '/v1/runs',
@@ -411,6 +412,7 @@ describe('SSO over HTTP', () => {
       ['PUT', '/v1/runs/settings', { content_mode: 'store', actor: 'x' }],
       ['PUT', '/v1/alerts/rules', { rules: {}, actor: 'x' }],
       ['PUT', '/v1/alerts/email', { enabled: false, addresses: [], actor: 'x' }],
+      ['PUT', '/v1/approvals/email', { enabled: false, addresses: [], actor: 'x' }],
       [
         'PUT',
         '/v1/sso/settings',

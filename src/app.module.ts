@@ -49,6 +49,13 @@ import {
   SlackWebhookNotifier,
   type ApprovalNotifier,
 } from './modules/approvals/notifier';
+import {
+  AllApprovalNotifiers,
+  APPROVAL_EMAIL,
+  ApprovalEmailSettings,
+  InBackground,
+  OperatorMailApprovalNotifier,
+} from './modules/approvals/approval-email';
 import { ApiKeyGuard } from './modules/auth/api-key.guard';
 import {
   AuthController,
@@ -192,13 +199,49 @@ const PROVIDERS: Provider[] = [
     // Slack buttons when configured and the tenant has a channel; else a
     // plain webhook message, else the log.
     provide: APPROVAL_NOTIFIER,
-    inject: [ENV, DB, SLACK_API],
-    useFactory: (env: Env, db: Db, slackApi: SlackApi | null): ApprovalNotifier => {
+    inject: [ENV, DB, SLACK_API, RATE_LIMITER, CLOCK],
+    useFactory: (
+      env: Env,
+      db: Db,
+      slackApi: SlackApi | null,
+      limiter: RateLimiter,
+      clock: Clock,
+    ): ApprovalNotifier => {
       const plain = env.SLACK_WEBHOOK_URL
         ? new SlackWebhookNotifier(env.SLACK_WEBHOOK_URL)
         : new LogNotifier();
-      return slackApi ? new SlackInteractiveNotifier(db, slackApi, plain) : plain;
+      const first = slackApi ? new SlackInteractiveNotifier(db, slackApi, plain) : plain;
+      // On a hosted service, the receiver that emails an organisation about
+      // its alerts also emails it about an action that waits for a person
+      // (docs/adr/0035).
+      if (!(env.USAGE_ALERT_WEBHOOK_URL && env.RISKBOUND_OPERATOR_KEY)) return first;
+      return new AllApprovalNotifiers([
+        first,
+        new InBackground(
+          new OperatorMailApprovalNotifier(
+            db,
+            {
+              url: env.USAGE_ALERT_WEBHOOK_URL,
+              secret: env.RISKBOUND_OPERATOR_KEY,
+              fetch,
+            },
+            limiter,
+            clock,
+          ),
+        ),
+      ]);
     },
+  },
+  {
+    provide: APPROVAL_EMAIL,
+    inject: [DB, CLOCK, EVENT_LOG, ENV],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog, env: Env) =>
+      new ApprovalEmailSettings(
+        db,
+        clock,
+        eventLog,
+        Boolean(env.USAGE_ALERT_WEBHOOK_URL && env.RISKBOUND_OPERATOR_KEY),
+      ),
   },
   {
     // Where a raised alert goes (docs/adr/0030): the organisation's Slack
