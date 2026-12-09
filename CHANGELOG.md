@@ -6,6 +6,17 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.10.1 (2026-12-09)
+
+### Added
+
+- The benchmark also measures a large policy against a small one, and a busy agent against a new one. `docs/benchmark.md` has the results.
+
+### Fixed
+
+- A check with a large policy is fast. The engine read the whole policy text again for every question it asked, which took about 5 ms each time for 111 rules; it now reads a policy once and keeps it. On a laptop, a check with 111 rules took a median of 5.8 ms, down from 15.3 ms. Decisions are the same.
+- A check no longer gets slower as an agent's day gets longer. It used to add up every earlier decision to find the day's spend and the last hour's actions; the database now keeps running totals. On a laptop, a check for an agent with 13,200 decisions in the last hour took a median of 5.1 ms, down from 10.8 ms. The daily cap is enforced as before. Adds a migration.
+
 ## 0.10.0 (2026-12-08)
 
 ### Added
