@@ -148,6 +148,13 @@ export const decisions = pgTable(
   (t) => [
     uniqueIndex('decisions_tenant_idem_uq').on(t.tenantId, t.idempotencyKey),
     index('decisions_spend_idx').on(t.tenantId, t.agentId, t.createdAt),
+    // What the daily spend is added up from on every check: only decisions
+    // that carry an amount, with the amount and status in the index so the
+    // rows themselves need not be read. Kept in drizzle/0026_spend_index.sql,
+    // which adds the two included columns.
+    index('decisions_spend_amount_idx')
+      .on(t.tenantId, t.agentId, t.createdAt)
+      .where(sql`${t.amountMinor} is not null`),
     // A decision marked as made through the gateway must name the gateway
     // key that made it.
     check(

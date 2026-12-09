@@ -81,6 +81,63 @@ function withLine(
   return `line ${line}: ${error.message}`;
 }
 
+// Cedar keeps a parsed policy set under a name, so a decision does not parse
+// the policy text again each time it asks (parsing is nearly all of the cost:
+// docs/benchmark.md). Cedar never drops a set it has kept, so the names are a
+// fixed pool of slots, and the set used longest ago gives up its slot.
+const PREPARSED_SLOTS = 256;
+const preparsed = new Map<ParsedPolicySet, string>();
+
+// The name this policy set is kept under, parsing it first if it has none.
+// Null when Cedar will not keep it, and the caller parses on each call.
+function preparsedId(parsed: ParsedPolicySet): string | null {
+  const known = preparsed.get(parsed);
+  if (known !== undefined) {
+    // Moves it to the end, so the first entry is the one used longest ago.
+    preparsed.delete(parsed);
+    preparsed.set(parsed, known);
+    return known;
+  }
+
+  let id = `slot-${preparsed.size}`;
+  if (preparsed.size >= PREPARSED_SLOTS) {
+    const [oldest, slot] = preparsed.entries().next().value as [ParsedPolicySet, string];
+    preparsed.delete(oldest);
+    id = slot;
+  }
+  // Keeping a set under a name that is in use replaces the one that was there.
+  const kept = cedar.preparsePolicySet(id, { staticPolicies: parsed.policies });
+  if (kept.type === 'failure') return null;
+  preparsed.set(parsed, id);
+  return id;
+}
+
+// For tests: how many policy sets are kept parsed.
+export function preparsedCount(): number {
+  return preparsed.size;
+}
+
+function authorize(
+  parsed: ParsedPolicySet,
+  call: Omit<cedar.AuthorizationCall, 'policies'>,
+): cedar.AuthorizationAnswer {
+  const id = preparsedId(parsed);
+  if (id !== null) {
+    const answer = cedar.statefulIsAuthorized({ ...call, preparsedPolicySetId: id });
+    if (answer.type === 'success') return answer;
+    // Ask the slow way. If that works, the kept set was the trouble, so
+    // forget its name and it is parsed again next time. If it fails as well,
+    // the request was the trouble and the kept set stays.
+    const slow = cedar.isAuthorized({
+      ...call,
+      policies: { staticPolicies: parsed.policies },
+    });
+    if (slow.type === 'success') preparsed.delete(parsed);
+    return slow;
+  }
+  return cedar.isAuthorized({ ...call, policies: { staticPolicies: parsed.policies } });
+}
+
 export function evaluatePolicy(
   parsed: ParsedPolicySet,
   req: PolicyRequest,
@@ -90,12 +147,11 @@ export function evaluatePolicy(
   for (const { action, outcome } of ACTIONS) {
     if (outcome === 'dry_run' && !req.dryRunSupported) continue;
 
-    const answer = cedar.isAuthorized({
+    const answer = authorize(parsed, {
       principal: { type: 'Agent', id: req.agent },
       action: { type: 'Action', id: action },
       resource: { type: 'Tool', id: req.tool },
       context: req.context,
-      policies: { staticPolicies: parsed.policies },
       entities: [],
     });
 

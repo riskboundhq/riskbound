@@ -29,7 +29,7 @@
 // has the method and the results we publish.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -142,12 +142,35 @@ interface Row {
   path: string;
   level: number;
   stats: Stats;
+  // How many rules the live policy had, where the run compares policy sizes.
+  rules?: number;
+  // How many decisions the agent had made in this run before the row.
+  decisionsBefore?: number;
 }
+
+// Every policy template in policies/, joined into one policy. A stand-in for
+// an organisation that governs many tools at once.
+function allTemplates(): string {
+  const dir = join(REPO_DIR, 'policies');
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(dir, d.name, `${d.name}.cedar`)))
+    .map((d) => readFileSync(join(dir, d.name, `${d.name}.cedar`), 'utf8'))
+    .join('\n');
+}
+
+const ruleCount = (source: string) => (source.match(/@id\(/g) ?? []).length;
 
 // guard(), timed from the call to the moment the action starts. The result
 // report goes out after, in the background, as a waiting caller would have
 // it. Each call still costs the server a decision and a report.
-async function benchSdk(agentKey: string, agent: string, runId: string): Promise<Row[]> {
+async function benchSdk(
+  agentKey: string,
+  agent: string,
+  runId: string,
+  path = 'sdk',
+  levels = LEVELS,
+  label = 'SDK check',
+): Promise<Row[]> {
   const failures: unknown[] = [];
   const riskbound = createRiskbound({
     apiKey: agentKey,
@@ -157,12 +180,12 @@ async function benchSdk(agentKey: string, agent: string, runId: string): Promise
   });
   const refund = riskbound.guard('refund', { agent });
   const rows: Row[] = [];
-  for (const level of LEVELS) {
+  for (const level of levels) {
     const s = await measure(level, async (caller, i) => {
       const started = performance.now();
       let actionAt = 0;
       const result = await refund(
-        { order_id: `ord_${runId}_s${level}_${caller}_${i}`, amount_minor: 100, currency: 'USD' },
+        { order_id: `ord_${runId}_${path}${level}_${caller}_${i}`, amount_minor: 100, currency: 'USD' },
         () => {
           actionAt = performance.now();
           return 'refunded';
@@ -173,14 +196,52 @@ async function benchSdk(agentKey: string, agent: string, runId: string): Promise
       }
       return actionAt - started;
     });
-    rows.push({ path: 'sdk', level, stats: s });
-    console.log(line('SDK check', level, s));
+    rows.push({ path, level, stats: s });
+    console.log(line(label, level, s));
   }
   // Let the last reports go out before anything is torn down.
   await new Promise((r) => setTimeout(r, 1500));
   if (failures.length) {
     throw new Error(`${failures.length} result reports failed, first: ${String(failures[0])}`);
   }
+  return rows;
+}
+
+// Two more comparisons through the SDK, each with one caller.
+//
+// Policy size: the three refund rules, then every template joined. Each is
+// measured with an agent that has done nothing yet, so only the policy
+// differs.
+//
+// History: the agent that made every call above, measured again. Each check
+// adds up the agent's spend today and counts its actions in the last hour,
+// so an agent with a long day behind it waits longer.
+async function benchPolicySize(admin: Api, agentKey: string, agent: string, runId: string): Promise<Row[]> {
+  const rows: Row[] = [];
+  const activate = async (name: string, source: string) => {
+    const stored = await admin.post('/v1/policies', { source, note: `bench ${runId} ${name}` });
+    await admin.post(`/v1/policies/${stored.version}/activate`, { actor: 'Benchmark' });
+  };
+  const fresh = async (name: string) => {
+    const key = `${agent}-${name}`;
+    await admin.post('/v1/agents', { key, name: `Benchmark agent, ${name}` });
+    return key;
+  };
+
+  await activate('small', POLICY);
+  const [small] = await benchSdk(agentKey, await fresh('small'), `${runId}small`, 'sdk-policy-size', [1], 'SDK, 3 rules');
+  rows.push({ ...small!, rules: ruleCount(POLICY) });
+
+  // Every decision the first agent made before this point.
+  const each = (level: number) => Math.max(WARMUP, level * 10) + CALLS;
+  const before = LEVELS.reduce((n, level) => n + each(level), 0) * 2;
+  const [busy] = await benchSdk(agentKey, agent, `${runId}busy`, 'sdk-history', [1], 'SDK, busy agent');
+  rows.push({ ...busy!, decisionsBefore: before });
+
+  const large = allTemplates();
+  await activate('large', large);
+  const [big] = await benchSdk(agentKey, await fresh('large'), `${runId}large`, 'sdk-policy-size', [1], `SDK, ${ruleCount(large)} rules`);
+  rows.push({ ...big!, rules: ruleCount(large) });
   return rows;
 }
 
@@ -304,6 +365,27 @@ function table(rows: Row[]): string {
       '',
     );
   }
+  const sizes = by('sdk-policy-size');
+  if (sizes.length) {
+    out.push(
+      'SDK: the same check with a small and a large policy, one caller at a time\n',
+      '| Rules in the policy | Median | 95th | 99th |\n|---|---|---|---|',
+      sizes.map(({ rules, stats: s }) => `| ${rules} | ${f(s.p50)} ms | ${f(s.p95)} ms | ${f(s.p99)} ms |`).join('\n'),
+      '',
+    );
+  }
+  const busy = by('sdk-history')[0];
+  const fresh = sizes[0];
+  if (busy && fresh) {
+    const r = (label: string, s: Stats) => `| ${label} | ${f(s.p50)} ms | ${f(s.p95)} ms | ${f(s.p99)} ms |`;
+    out.push(
+      'SDK: the same check for a new agent and for a busy one, one caller at a time\n',
+      '| Agent | Median | 95th | 99th |\n|---|---|---|---|',
+      r('No decisions yet', fresh.stats),
+      r(`${busy.decisionsBefore} decisions in the last hour`, busy.stats),
+      '',
+    );
+  }
   return out.join('\n');
 }
 
@@ -375,6 +457,7 @@ async function main(): Promise<void> {
 
     const rows = await benchSdk(key.key, agent, runId);
     if (isLocal) rows.push(...(await benchGateway(admin, key.key, agent, runId)));
+    if (isLocal) rows.push(...(await benchPolicySize(admin, key.key, agent, runId)));
 
     // The log every one of those decisions went into still checks out.
     const verify = await admin.get('/v1/events/verify');
