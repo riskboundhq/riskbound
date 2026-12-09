@@ -25,16 +25,35 @@ async function main(): Promise<void> {
       email: string;
       company: string;
       source: string | null;
+      country: string | null;
+      intent: string | null;
+      referrer: string | null;
+      landing: string | null;
+      campaign: string | null;
     }>(
       await createDb(pool).execute(
         sql`select to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as created_at,
-              email, company, source
+              email, company, source, country, intent, referrer, landing, campaign
             from site.waitlist_signups order by created_at`,
       ),
     );
-    console.log('joined,email,company,source');
+    console.log('joined,email,company,source,country,intent,referrer,landing,campaign');
     for (const r of rows) {
-      console.log([r.created_at, r.email, r.company, r.source].map(cell).join(','));
+      console.log(
+        [
+          r.created_at,
+          r.email,
+          r.company,
+          r.source,
+          r.country,
+          r.intent,
+          r.referrer,
+          r.landing,
+          r.campaign,
+        ]
+          .map(cell)
+          .join(','),
+      );
     }
   } finally {
     await pool.end();

@@ -32,6 +32,45 @@ describe('joining the waitlist', () => {
     ]);
   });
 
+  it('keeps what the website says about a sign-up, and refuses a country that is not two letters', async () => {
+    const res = await join({
+      email: 'grace@example.com',
+      company: 'Hopper',
+      source: 'start',
+      country: 'de',
+      intent: 'evaluate',
+      referrer: 'news.example.org/post',
+      landing: '/pricing',
+      campaign: 'newsletter / email / launch',
+    });
+    expect(res.status).toBe(202);
+    const [row] = rowsOf<Record<string, string | null>>(
+      await h.db.execute(
+        sql`select country, intent, referrer, landing, campaign
+            from site.waitlist_signups where email = 'grace@example.com'`,
+      ),
+    );
+    expect(row).toEqual({
+      country: 'DE',
+      intent: 'evaluate',
+      referrer: 'news.example.org/post',
+      landing: '/pricing',
+      campaign: 'newsletter / email / launch',
+    });
+    await h.db.execute(
+      sql`delete from site.waitlist_signups where email = 'grace@example.com'`,
+    );
+
+    expect(
+      (await join({ email: 'x@example.com', company: 'Acme', country: 'Germany' }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await join({ email: 'x@example.com', company: 'Acme', intent: 'y'.repeat(61) }))
+        .status,
+    ).toBe(400);
+  });
+
   it('answers the same for an address already on the list, and keeps one row', async () => {
     const again = await join({ email: 'ADA@example.com', company: 'Another name' });
     expect(again).toEqual({ status: 202, body: { ok: true } });

@@ -20,8 +20,6 @@ it uses `npm install -g riskbound` into the same place. It never uses sudo
 unless you pass `--sudo`. Pass `--dry-run` to see what it would do. With
 Node 22 or later you can also skip it: `npx riskbound <command>`.
 
-`riskbound.ai` is a placeholder until the domain is bought.
-
 ## Five minutes
 
 ```bash
