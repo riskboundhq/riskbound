@@ -25,6 +25,14 @@ RUN cd gateway && npm run build && npm prune --omit=dev
 # Runtime stage: compiled output and production dependencies only. The SDK
 # keeps its place next to the gateway, so the file: link still resolves.
 FROM node:22-alpine
+# npm stays in this image and no other, because a tool server can be started
+# with `npx -y <package>` (docs/deployment.md). It is brought up to date,
+# since the copy that ships with the Node image lags behind fixes to npm's
+# own dependencies. corepack and yarn are not used and go.
+RUN npm install -g npm@11 \
+  && npm cache clean --force \
+  && rm -rf /usr/local/lib/node_modules/corepack /usr/local/bin/corepack \
+       /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* /root/.npm
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/sdk/package.json ./sdk/package.json
