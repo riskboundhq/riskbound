@@ -119,7 +119,10 @@ describe('policy sets kept parsed', () => {
     const before = preparsedCount();
     for (let i = 0; i < 5; i++) {
       expect(ask(parsed, 4_000)).toEqual({ outcome: 'allow', reasons: ['refund-small'] });
-      expect(ask(parsed, 90_000)).toEqual({ outcome: 'block', reasons: ['refund-hard-cap'] });
+      expect(ask(parsed, 90_000)).toEqual({
+        outcome: 'block',
+        reasons: ['refund-hard-cap'],
+      });
     }
     // One set, however many calls.
     expect(preparsedCount() - before).toBeLessThanOrEqual(1);
