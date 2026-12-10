@@ -6,6 +6,41 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.17.0 (2026-12-10)
+
+### Added
+
+- Riskbound keeps the tools each agent is offered, by a hash of each definition, and which of them a person approved: `/v1/tools`. A tool that changes after approval is recorded and raises the alert `tool_changed`. An organisation can accept approved tools only, off by default. It covers tools behind the gateway, and approves a definition, not what the tool's code does (ADR 0038).
+- The Agents page has a Tools section: every tool an agent is offered through the gateway, whether it is approved, new or changed since approval, a button to approve it, and the switch for approved tools only.
+- The gateway reports each agent's tools to Riskbound as hashes of their definitions. Where the organisation accepts approved tools only, it hides and refuses a tool that is not approved or that changed since. `approvedTools.report: false` turns reporting off.
+- `riskbound attack-test` runs the attack test and exits 1 when a check that must pass failed. `riskbound scan [folder]` lists the tool servers and agent code in a folder and says which have Riskbound in front; it reads files on your machine only, needs no account and sends nothing anywhere.
+- An Attack test page: run the test, read each check with its fix, and show a report that holds to others at a signed public link, or take it down.
+- The attack test tries a fixed pack of known attacks against your live policy and setup: `POST /v1/attack-tests`. It starts from actions the policy really allowed, changes one thing, and reports what got through, with the fix. It changes nothing and calls no tool. A report that holds can be shown at a public link, signed. It is a fixed list, not a proof, and not a certification (ADR 0039).
+- A pooled benchmark: `GET /v1/benchmark` gives the middle and the quartiles of five ratios across organisations that opted in, with your own beside them. Off by default, only readable if you are counted, and never a figure fewer than five organisations stand behind.
+- A feed for security tools: `GET /v1/feed` gives the record in order as flat items with a category, a severity and a one-line summary, and nothing an action carried. A new key role, `feed`, reads it and nothing else. Alerts are now on the signed record when they open and when they are resolved (ADR 0042).
+- `riskbound feed` prints the security feed as JSON lines, oldest first, and `--follow` keeps reading. Pipe it to a log collector.
+- The Keys page can make a feed key: for a security tool, it reads the feed and nothing else.
+- Record what a failure cost: `POST /v1/losses` ties a loss to the decision it came from, or says the action was never checked, with the amount lost and what came back. `GET /v1/losses/figures` adds them up beside the money moved. Losses are what you record yourself and are not audited (ADR 0043).
+- A Losses page: record a loss against a decision, update what came back, close it, see the loss rate for each agent, and choose whether your figures are counted in the benchmark.
+- A passport for an agent: `POST /v1/passports` signs a short statement of who runs it, the live policy, the last attack test and the last 30 days, made for one place. Another organisation on the same server can admit the agent on it: `POST /v1/passports/check`, and a policy reads it as `context.passport`. It states facts, not behaviour, and is not a certification (ADR 0041).
+- A Passports page: your organisation's id, what a passport says about each agent, the organisations whose agents you admit, and each passport shown to you with the answer it got.
+- `listen.passports` admits outside agents on a passport. Riskbound says whether each one is admitted. An admitted agent acts as one of your own registered agents, so your policy and record apply. The session closes when the passport runs out or its holder is stopped, and never fails open.
+- `passport()` asks for an agent's passport, `check_passport()` asks whether one shown to you is admitted, and `guard` takes the `passport` an action came on.
+- `passport()` asks for an agent's passport, `checkPassport()` asks whether one shown to you is admitted, and `guard` takes the `passport` an action came on.
+- People sign in to the dashboard as themselves, with a passkey, in every edition. An admin adds a person with a role, the person adds a passkey from a link that works once, and what they approve or change is recorded under their name. "People only" stops admin keys signing in to the dashboard. Needs `DASHBOARD_URL` on the API (ADR 0040).
+- A People page: add a person, change a role, make a new link for a lost device, remove a person or a passkey, and turn "people only" on. Everyone sees their own passkeys there and can add one for another device. The sign-in page has a "Sign in with a passkey" button where the server has it set up.
+- `report_tools` on both clients tells Riskbound which tools an agent is offered and returns each tool's standing.
+- `reportTools` tells Riskbound which tools an agent is offered and returns each tool's standing. The gateway uses it; code that offers tools itself can too.
+- What a tool sends back can be screened before the agent reads it: `POST /v1/results/check`. A rule that names `Action::"receive"` decides whether a result is delivered or withheld, and with no such rule it is delivered. Rules about actions are not asked, so an existing policy behaves as before. Findings go to the evidence log and can raise an alert. Fixed patterns only (ADR 0037).
+- The gateway has every tool's result checked before the agent reads it, read-only tools included. A withheld result is replaced by a message that says the tool was called. A result that cannot be checked is withheld. `results.check: false` turns it off. It adds one request for each tool call. Text only.
+- `check_result` on both clients asks whether what a tool sent back may reach the agent, before you hand it to the model.
+- `checkResult` asks whether what a tool sent back may reach the agent, before you hand it to the model. The SDK carries the answer and does not decide.
+- The Overview shows the money in the actions checked over the last 30 days, for each currency: how much was allowed, sent to a person and blocked. The same numbers are `GET /v1/usage/value`. It counts the amount each action carried, so an action with no amount is not in it, and currencies are never added together.
+
+### Changed
+
+- Enterprise: the indicative price is now `factor-v2` and reads recorded losses. They can raise the figure and never lower it, because nobody has checked that every loss was recorded. The insurer pack is version 2 and carries the losses for each agent.
+
 ## 0.16.0 (2026-12-09)
 
 ### Added
