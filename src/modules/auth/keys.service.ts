@@ -12,7 +12,7 @@ import {
 } from '../../db/schema';
 import type { Db } from '../../db/types';
 import type { EventLog } from '../decisions/event-log';
-import { SsoRequiredError } from './dashboard-sso';
+import { personRequired } from './dashboard-sso';
 import type { Principal } from './api-keys.service';
 
 export const KEYS = Symbol('KEYS');
@@ -35,10 +35,10 @@ export interface KeyView {
   revokedAt: string | null;
 }
 
-// Whether a tenant requires SSO. The DashboardSso port answers it in the
-// app: always no in Community, the tenant's SSO settings in Enterprise.
+// Whether a tenant makes people sign in as themselves, and how
+// (SIGN_IN_RULE in the app).
 export interface SsoRule {
-  requiresSso(tenantId: string): Promise<boolean>;
+  required(tenantId: string): Promise<'sso' | 'people' | null>;
 }
 
 // Agent and admin keys made, listed and revoked by an admin through the API
@@ -58,15 +58,19 @@ export class KeysService {
     private readonly sso: SsoRule,
   ) {}
 
-  // When a tenant requires SSO, only a person signed in with SSO can make
-  // keys. An admin key cannot make more keys, so a leaked key cannot copy
-  // itself. Revoking stays open to keys: it only takes access away.
+  // When a tenant makes people sign in as themselves, only a signed-in
+  // person can make keys. An admin key cannot make more keys, so a leaked
+  // key cannot copy itself. Revoking stays open to keys: it only takes
+  // access away.
   async assertMayMakeKeys(principal: Principal): Promise<void> {
     if (principal.person) return;
-    if (await this.sso.requiresSso(principal.tenantId)) {
-      throw new SsoRequiredError(
-        'This organisation requires SSO. Only a person signed in with SSO can make keys',
-      );
+    const rule = await this.sso.required(principal.tenantId);
+    if (rule) {
+      throw personRequired(rule, {
+        sso: 'This organisation requires SSO. Only a person signed in with SSO can make keys',
+        people:
+          'This organisation signs people in with a passkey. Only a signed-in person can make keys',
+      });
     }
   }
 

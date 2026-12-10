@@ -35,7 +35,77 @@ export const tenants = pgTable('tenants', {
   // When on, the gateway offers an agent only the tools a person approved,
   // as they were approved (docs/adr/0038). Off by default.
   approvedToolsOnly: boolean('approved_tools_only').notNull().default(false),
+  // When on, an admin key no longer signs a person in to the dashboard and
+  // no longer answers an approval (docs/adr/0040). Off by default.
+  peopleOnly: boolean('people_only').notNull().default(false),
   createdAt: createdAt(),
+});
+
+// People who sign in to the dashboard as themselves, with a passkey
+// (docs/adr/0040). Removed, never deleted, so the record still names them.
+export const people = pgTable('people', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  email: text('email').notNull(),
+  name: text('name').notNull(),
+  role: text('role').$type<'viewer' | 'approver' | 'admin'>().notNull(),
+  createdAt: createdAt(),
+  createdBy: text('created_by').notNull(),
+  removedAt: timestamp('removed_at', { withTimezone: true, mode: 'date' }),
+});
+
+// The public half of each person's passkeys. Nothing here can sign in.
+export const personPasskeys = pgTable('person_passkeys', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  personId: uuid('person_id')
+    .notNull()
+    .references(() => people.id),
+  credentialId: text('credential_id').notNull().unique(),
+  publicKey: text('public_key').notNull(),
+  counter: bigint('counter', { mode: 'number' }).notNull().default(0),
+  transports: text('transports'),
+  label: text('label'),
+  createdAt: createdAt(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true, mode: 'date' }),
+  removedAt: timestamp('removed_at', { withTimezone: true, mode: 'date' }),
+});
+
+// A signed-in browser of a person. Only the SHA-256 of its token is kept.
+export const personSessions = pgTable('person_sessions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  tokenHash: text('token_hash').notNull().unique(),
+  personId: uuid('person_id')
+    .notNull()
+    .references(() => people.id),
+  passkeyId: uuid('passkey_id')
+    .notNull()
+    .references(() => personPasskeys.id),
+  role: text('role').$type<'viewer' | 'approver' | 'admin'>().notNull(),
+  createdAt: createdAt(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'date' }),
+});
+
+// One-time links to add a passkey, and challenges that have been used. Only
+// the SHA-256 of each is kept.
+export const personTokens = pgTable('person_tokens', {
+  tokenHash: text('token_hash').primaryKey(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  kind: text('kind').$type<'link' | 'once'>().notNull(),
+  personId: uuid('person_id').references(() => people.id),
+  createdAt: createdAt(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true, mode: 'date' }),
 });
 
 // Attack tests: a fixed pack of known attacks tried against the live policy
@@ -335,6 +405,15 @@ export type EventType =
   | 'result.screened'
   | 'tool.changed'
   | 'tool.approved'
+  // People who sign in as themselves (docs/adr/0040).
+  | 'person.added'
+  | 'person.link_made'
+  | 'person.role_changed'
+  | 'person.removed'
+  | 'person.passkey_added'
+  | 'person.passkey_removed'
+  | 'person.signed_in'
+  | 'tenant.people_only_changed'
   | 'tenant.approved_tools_only_changed'
   | 'attack_test.ran'
   | 'attack_test.published';

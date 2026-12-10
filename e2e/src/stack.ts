@@ -118,6 +118,11 @@ export function writeRunDir(): void {
     SLACK_SIGNING_SECRET: '',
     SSO_CLIENT_SECRETS: "''",
     SSO_REDIRECT_URIS: '',
+    // Where the dashboard is, so people can sign in with a passkey
+    // (docs/adr/0040).
+    DASHBOARD_URL:
+      process.env.E2E_DASHBOARD_URL ??
+      `http://localhost:${Number(process.env.E2E_DASHBOARD_PORT ?? 13210)}`,
     // The Enterprise features in ee/ (docs/adr/0018). On unless E2E_EE=0,
     // which runs the same images as the Community edition. The images run
     // with NODE_ENV=production, so Enterprise needs a real licence

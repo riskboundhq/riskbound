@@ -118,6 +118,16 @@ const schema = z
       .optional()
       .or(z.literal('').transform(() => undefined)),
 
+    // ---- People sign in with passkeys. See docs/adr/0040.
+    // The address people open the dashboard at, for example
+    // https://app.example.com. A passkey belongs to this address and works
+    // nowhere else. Without it, nobody can add a passkey or sign in with one.
+    DASHBOARD_URL: z
+      .string()
+      .url()
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+
     // ---- SSO for the dashboard. See docs/adr/0016.
     // Client secrets as a JSON object of name to secret. Tenants' SSO
     // settings name a secret here; the secret is never stored elsewhere.

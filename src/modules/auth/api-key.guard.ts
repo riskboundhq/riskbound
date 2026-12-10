@@ -13,12 +13,12 @@ import { ForbiddenError } from '../../common/errors';
 import type { ApiKeyRole } from '../../db/schema';
 import { bindRequestTenant } from '../../db/tenant-scope';
 import {
-  DASHBOARD_SSO,
+  personRequired,
   RoleRequiredError,
   roleAllows,
-  SsoRequiredError,
-  type DashboardSso,
+  SIGN_IN_RULE,
   type PersonRole,
+  type SignInRule,
 } from './dashboard-sso';
 import { API_KEYS, ApiKeysService, type Principal } from './api-keys.service';
 
@@ -46,7 +46,7 @@ export const CurrentPrincipal = createParamDecorator(
 export class ApiKeyGuard implements CanActivate {
   constructor(
     @Inject(API_KEYS) private readonly apiKeys: ApiKeysService,
-    @Inject(DASHBOARD_SSO) private readonly sso: DashboardSso,
+    @Inject(SIGN_IN_RULE) private readonly signIn: SignInRule,
     @Inject(Reflector) private readonly reflector: Reflector,
   ) {}
 
@@ -62,9 +62,9 @@ export class ApiKeyGuard implements CanActivate {
     const key = value?.startsWith('Bearer ') ? value.slice(7).trim() : null;
     if (!key) throw new UnauthorizedException('Send the API key as a Bearer token');
 
-    // An API key, or the session token of a person signed in with SSO.
-    // Community has no SSO sessions, so the port always answers null there.
-    const session = await this.sso.findSession(key);
+    // An API key, or the session token of a person: signed in through an
+    // identity provider (Enterprise) or with a passkey (docs/adr/0040).
+    const session = await this.signIn.findSession(key);
     const principal: Principal | null = session
       ? {
           tenantId: session.tenantId,
@@ -113,18 +113,19 @@ export class ApiKeyGuard implements CanActivate {
     // tenant by row-level security (docs/adr/0015).
     bindRequestTenant(principal.tenantId);
 
-    // A tenant that requires SSO turns off admin-key sign-in for people. The
-    // dashboard says it is the caller; machines using a key do not, and keep
-    // working.
+    // A tenant that makes people sign in as themselves turns off admin-key
+    // sign-in for people. The dashboard says it is the caller; machines
+    // using a key do not, and keep working.
     const client = request.headers['x-riskbound-client'];
-    if (
-      !principal.person &&
-      client === 'dashboard' &&
-      (await this.sso.requiresSso(principal.tenantId))
-    ) {
-      throw new SsoRequiredError(
-        'This organisation signs in to the dashboard with SSO. Admin keys are for machines',
-      );
+    if (!principal.person && client === 'dashboard') {
+      const rule = await this.signIn.required(principal.tenantId);
+      if (rule) {
+        throw personRequired(rule, {
+          sso: 'This organisation signs in to the dashboard with SSO. Admin keys are for machines',
+          people:
+            'People of this organisation sign in to the dashboard with a passkey. Admin keys are for machines',
+        });
+      }
     }
 
     await this.apiKeys.markUsed(principal);

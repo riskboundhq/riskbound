@@ -12,7 +12,10 @@ import { setup } from './helpers';
 type T = Awaited<ReturnType<typeof setup>>;
 
 async function keysFor(t: T) {
-  const sso = { required: false, requiresSso: async () => sso.required };
+  const sso = {
+    on: false,
+    required: async () => (sso.on ? ('sso' as const) : null),
+  };
   const keys = new KeysService(t.appDb, t.clock, t.eventLog, sso);
   // The admin key the caller uses, as the guard would see it.
   const admin = await t.apiKeys.create(t.tenantId, 'admin', 'admin');
@@ -214,7 +217,7 @@ describe('keys: a tenant that requires SSO', () => {
   it('lets only a person signed in with SSO make keys', async () => {
     const t = await setup();
     const { keys, sso, caller, person } = await keysFor(t);
-    sso.required = true;
+    sso.on = true;
 
     const err = await failure(keys.create(caller, { name: 'bot', role: 'agent' }, 'Ana'));
     expect(err).toMatchObject({ status: 403, code: 'sso_required' });

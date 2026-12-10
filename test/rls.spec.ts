@@ -123,6 +123,26 @@ async function twoTenants() {
     await t.appDb.execute(sql`
       insert into saml_assertions (tenant_id, key, expires_at)
       values (${tenantId}, ${`assertion-${tenantId}`}, '2030-01-01T00:00:00Z')`);
+    // people, their passkeys, links and sessions (ADR 0040).
+    const [person] = rowsOf<{ id: string }>(
+      await t.appDb.execute(sql`
+        insert into people (tenant_id, email, name, role, created_by)
+        values (${tenantId}, ${`p-${tenantId}@example.com`}, 'P', 'admin', 'test')
+        returning id`),
+    );
+    const [passkey] = rowsOf<{ id: string }>(
+      await t.appDb.execute(sql`
+        insert into person_passkeys (tenant_id, person_id, credential_id, public_key)
+        values (${tenantId}, ${person!.id}, ${`cred-${tenantId}`}, 'key')
+        returning id`),
+    );
+    await t.appDb.execute(sql`
+      insert into person_tokens (tenant_id, token_hash, kind, person_id, expires_at)
+      values (${tenantId}, ${`link-${tenantId}`}, 'link', ${person!.id}, '2030-01-01T00:00:00Z')`);
+    await t.appDb.execute(sql`
+      insert into person_sessions (tenant_id, token_hash, person_id, passkey_id, role, expires_at)
+      values (${tenantId}, ${`session-${tenantId}`}, ${person!.id}, ${passkey!.id}, 'admin',
+        '2030-01-01T00:00:00Z')`);
     // attack_tests (ADR 0039).
     await t.appDb.execute(sql`
       insert into attack_tests (tenant_id, pack, ran_by, passed, failed, not_run, report)

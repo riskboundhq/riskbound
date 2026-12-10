@@ -246,6 +246,13 @@
       "when": 1797110000000,
       "tag": "0036_attack_tests",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797120000000,
+      "tag": "0037_people",
+      "breakpoints": true
     }
   ]
 }

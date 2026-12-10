@@ -90,6 +90,9 @@ services:
       # licence (docs/adr/0020).
       RISKBOUND_LICENSE: ${RISKBOUND_LICENSE:-}
       APPROVAL_TTL_SECONDS: ${APPROVAL_TTL_SECONDS:-900}
+      # Where the dashboard is, so people can sign in with a passkey
+      # (docs/adr/0040). A passkey belongs to this address.
+      DASHBOARD_URL: http://localhost:${DASHBOARD_PORT:-3210}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       # Where a raised alert is posted, if anywhere (docs/adr/0030).
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}

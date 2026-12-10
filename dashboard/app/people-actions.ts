@@ -1,0 +1,222 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
+import { ApiError, api, callWithKey } from "@/lib/api";
+import { toRole, type Role } from "@/lib/roles";
+import { readSession, writeSession } from "@/lib/session";
+import type { PersonLink } from "@/lib/types";
+
+// People who sign in to the dashboard as themselves, with a passkey
+// (ADR 0040). The backend hands out each challenge, checks each answer and
+// opens the session. These actions only carry messages between the browser
+// and the backend, and keep the session token in the cookie.
+//
+// Every action re-checks the session itself where one is needed. Actions
+// can be called directly with a POST, so the page that shows the button
+// proves nothing.
+
+export interface PeopleState {
+  error?: string;
+  // A link just made, shown once when it was not emailed.
+  link?: PersonLink & { name: string };
+}
+
+const UNREACHABLE = "Riskbound could not be reached. Try again.";
+const message = (err: unknown) => (err instanceof ApiError ? err.message : UNREACHABLE);
+
+interface Opened {
+  token: string;
+  expiresAt: string;
+  person: { email: string; name: string; role: string };
+}
+
+async function keep(opened: Opened): Promise<void> {
+  const { name, email } = opened.person;
+  await writeSession(
+    opened.token,
+    name && email ? `${name} <${email}>` : email || name,
+    "passkey",
+    new Date(opened.expiresAt).getTime(),
+    toRole(opened.person.role),
+  );
+}
+
+type Options = { options: Record<string, unknown> } | { error: string };
+
+// ---- Signing in. No session yet.
+
+export async function passkeySignInOptions(): Promise<Options> {
+  try {
+    return {
+      options: await callWithKey<Record<string, unknown>>(null, "/v1/people/sign-in/options", {
+        method: "POST",
+      }),
+    };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+export async function passkeySignIn(response: unknown): Promise<{ error: string }> {
+  try {
+    await keep(
+      await callWithKey<Opened>(null, "/v1/people/sign-in", {
+        method: "POST",
+        body: { response },
+      }),
+    );
+  } catch (err) {
+    return { error: message(err) };
+  }
+  redirect("/");
+}
+
+// ---- Adding a first passkey from a link.
+
+export async function joinOptions(linkToken: string): Promise<Options> {
+  try {
+    return {
+      options: await callWithKey<Record<string, unknown>>(
+        null,
+        "/v1/people/links/passkey-options",
+        { method: "POST", body: { link_token: linkToken } },
+      ),
+    };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+export async function joinWithPasskey(
+  linkToken: string,
+  response: unknown,
+  label: string,
+): Promise<{ error: string }> {
+  try {
+    await keep(
+      await callWithKey<Opened>(null, "/v1/people/links/passkeys", {
+        method: "POST",
+        body: { link_token: linkToken, response, label },
+      }),
+    );
+  } catch (err) {
+    return { error: message(err) };
+  }
+  redirect("/");
+}
+
+// ---- A signed-in person's own passkeys.
+
+export async function myPasskeyOptions(): Promise<Options> {
+  try {
+    return { options: await api.myPasskeyOptions() };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+export async function addMyPasskey(response: unknown, label: string): Promise<{ error?: string }> {
+  try {
+    await api.addMyPasskey(response, label);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+// Removing one of your own passkeys signs you out everywhere, so the next
+// page is the sign-in page.
+export async function removeMyPasskey(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  try {
+    await api.removeMyPasskey(String(form.get("id") ?? ""));
+  } catch (err) {
+    return { error: message(err) };
+  }
+  redirect("/login?expired=1");
+}
+
+// ---- For admins.
+
+async function actor(): Promise<string> {
+  const session = await readSession();
+  if (!session) redirect("/login");
+  return session.actor;
+}
+
+const ROLES: readonly Role[] = ["viewer", "approver", "admin"];
+const roleOf = (value: FormDataEntryValue | null): Role | null =>
+  ROLES.includes(value as Role) ? (value as Role) : null;
+
+export async function addPerson(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  const email = String(form.get("email") ?? "").trim();
+  const name = String(form.get("name") ?? "").trim();
+  const role = roleOf(form.get("role"));
+  if (!email || !name || !role) return { error: "Enter a name, an email address and a role." };
+  try {
+    const made = await api.addPerson(email, name, role, by);
+    refresh();
+    return { link: { ...made.link, name: made.person.name } };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+export async function newPersonLink(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  try {
+    const link = await api.newPersonLink(String(form.get("id") ?? ""), by);
+    refresh();
+    return { link: { ...link, name: String(form.get("name") ?? "") } };
+  } catch (err) {
+    return { error: message(err) };
+  }
+}
+
+export async function setPersonRole(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  const role = roleOf(form.get("role"));
+  if (!role) return { error: "Choose a role." };
+  try {
+    await api.setPersonRole(String(form.get("id") ?? ""), role, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function removePerson(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  try {
+    await api.removePerson(String(form.get("id") ?? ""), by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function removePasskey(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  try {
+    await api.removePasskey(String(form.get("id") ?? ""), by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function setPeopleOnly(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  try {
+    await api.setPeopleRule(form.get("on") === "true", by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}

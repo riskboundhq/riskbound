@@ -2,6 +2,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { serverEnv } from "./env";
+import type { Role } from "./roles";
 import { readSession } from "./session";
 import type {
   Agent,
@@ -26,6 +27,9 @@ import type {
   KeyView,
   Outcome,
   PendingApproval,
+  PeopleRule,
+  Person,
+  PersonLink,
   PolicyDetail,
   PolicyVersion,
   ReplayResult,
@@ -61,6 +65,9 @@ export class ApiError extends Error {
 
 // The backend's code for a call the signed-in person's role may not make.
 const ROLE_REQUIRED = "role_required";
+// And for one that only a person signed in as themselves may make, such as
+// turning "people only" on. The session is fine: the page shows the message.
+const NOT_A_PERSON = "not_a_person";
 
 // Every call says it comes from the dashboard. A tenant that requires SSO
 // then refuses an admin key here, while machines keep using theirs.
@@ -114,6 +121,12 @@ export async function callApi<T>(path: string, init?: { method?: Method; body?: 
     if (err instanceof ApiError && err.code === "sso_required" && session.kind === "key") {
       redirect("/login?sso_required=1");
     }
+    // The organisation now signs people in with a passkey, and this session
+    // holds an admin key.
+    if (err instanceof ApiError && err.code === "person_required" && session.kind === "key") {
+      redirect("/login?person_required=1");
+    }
+    if (err instanceof ApiError && err.status === 403 && err.code === NOT_A_PERSON) throw err;
     // The person's role may not do this. The session is fine, so the page or
     // action that asked shows the backend's message.
     if (err instanceof ApiError && err.status === 403 && err.code === ROLE_REQUIRED) throw err;
@@ -237,6 +250,54 @@ export const api = {
     callApi<{ tools: AgentTool[] }>("/v1/tools")
       .then((r) => r.tools)
       .catch(() => null),
+  // People who sign in as themselves (ADR 0040). Null on an older backend.
+  people: () =>
+    callApi<{ people: Person[] }>("/v1/people")
+      .then((r) => r.people)
+      .catch(() => null),
+  peopleRule: () => callApi<PeopleRule>("/v1/people/rule").catch(() => null),
+  setPeopleRule: (on: boolean, actor: string) =>
+    callApi<PeopleRule>("/v1/people/rule", { method: "PUT", body: { on, actor } }),
+  me: () =>
+    callApi<{ person: Person | null }>("/v1/people/me")
+      .then((r) => r.person)
+      .catch(() => null),
+  addPerson: (email: string, name: string, role: Role, actor: string) =>
+    callApi<{ person: Person; link: PersonLink }>("/v1/people", {
+      method: "POST",
+      body: { email, name, role, actor },
+    }),
+  setPersonRole: (id: string, role: Role, actor: string) =>
+    callApi<void>(`/v1/people/${encodeURIComponent(id)}/role`, {
+      method: "POST",
+      body: { role, actor },
+    }),
+  newPersonLink: (id: string, actor: string) =>
+    callApi<PersonLink>(`/v1/people/${encodeURIComponent(id)}/link`, {
+      method: "POST",
+      body: { actor },
+    }),
+  removePerson: (id: string, actor: string) =>
+    callApi<void>(`/v1/people/${encodeURIComponent(id)}/remove`, {
+      method: "POST",
+      body: { actor },
+    }),
+  removePasskey: (id: string, actor: string) =>
+    callApi<void>(`/v1/people/passkeys/${encodeURIComponent(id)}/remove`, {
+      method: "POST",
+      body: { actor },
+    }),
+  removeMyPasskey: (id: string) =>
+    callApi<void>(`/v1/people/me/passkeys/${encodeURIComponent(id)}/remove`, {
+      method: "POST",
+    }),
+  myPasskeyOptions: () =>
+    callApi<Record<string, unknown>>("/v1/people/me/passkey-options", { method: "POST" }),
+  addMyPasskey: (response: unknown, label: string) =>
+    callApi<{ id: string }>("/v1/people/me/passkeys", {
+      method: "POST",
+      body: { response, label },
+    }),
   toolsRule: () => callApi<ToolsRule>("/v1/tools/rule").catch(() => null),
   setToolsRule: (approvedOnly: boolean, actor: string) =>
     callApi<ToolsRule>("/v1/tools/rule", {

@@ -73,3 +73,32 @@ export class NoDashboardSso implements DashboardSso {
     return false;
   }
 }
+
+// A tenant stopped admin keys signing people in, with its own list of
+// people and their passkeys (docs/adr/0040).
+export class PersonRequiredError extends DomainError {
+  constructor(message: string) {
+    super('person_required', message, 403);
+  }
+}
+
+// Whether a tenant makes people sign in as themselves, and how: through an
+// identity provider (Enterprise), or with a passkey from its own list of
+// people. Null when an admin key still signs a person in. The auth guard,
+// approvals and keys ask this, whichever way the tenant chose.
+export const SIGN_IN_RULE = Symbol('SIGN_IN_RULE');
+export interface SignInRule {
+  required(tenantId: string): Promise<'sso' | 'people' | null>;
+  // The live session behind a bearer token, from either way of signing in.
+  findSession(token: string): Promise<{ tenantId: string; person: Person } | null>;
+}
+
+// The refusal for a caller that is not a person, by which rule is on.
+export function personRequired(
+  rule: 'sso' | 'people',
+  message: { sso: string; people: string },
+): DomainError {
+  return rule === 'sso'
+    ? new SsoRequiredError(message.sso)
+    : new PersonRequiredError(message.people);
+}

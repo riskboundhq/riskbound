@@ -5,6 +5,8 @@ import { Suspense } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { backendEdition, setupState } from "@/lib/api";
 import { DASHBOARD_EE } from "@/lib/edition";
+import { PasskeySignIn } from "@/components/passkey";
+import { callWithKey } from "@/lib/api";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -27,6 +29,9 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
         <Suspense fallback={null}>
           <SignInNote searchParams={searchParams} />
         </Suspense>
+        <Suspense fallback={null}>
+          <Passkey />
+        </Suspense>
         {DASHBOARD_EE && (
           <Suspense fallback={null}>
             <SsoLink />
@@ -44,12 +49,18 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
 }
 
 async function SignInNote({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
-  const { expired, sso_required: ssoRequired } = await searchParams;
+  const {
+    expired,
+    sso_required: ssoRequired,
+    person_required: personRequired,
+  } = await searchParams;
   const text = ssoRequired
     ? "Your organisation now signs in with SSO. Admin keys are for machines."
-    : expired
-      ? "Your sign-in stopped working. It may have been revoked or ended. Sign in again."
-      : null;
+    : personRequired
+      ? "People of your organisation now sign in with a passkey. Admin keys are for machines."
+      : expired
+        ? "Your sign-in stopped working. It may have been revoked or ended. Sign in again."
+        : null;
   if (!text) return null;
   return (
     <p role="status" className="mt-4 rounded-xl border border-border px-3 py-2 text-sm">
@@ -85,4 +96,14 @@ async function SsoLink() {
       </Link>
     </p>
   );
+}
+
+// Sign-in with a passkey, where the backend has it set up. People are added
+// by an admin on the People page; nobody signs themselves up here.
+async function Passkey() {
+  const state = await callWithKey<{ available: boolean }>(null, "/v1/people/sign-in").catch(
+    () => null,
+  );
+  if (!state?.available) return null;
+  return <PasskeySignIn />;
 }

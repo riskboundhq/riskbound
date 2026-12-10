@@ -746,3 +746,33 @@ export interface ReplayResult {
   examples: ReplayChange[];
   notes: string[];
 }
+
+// People who sign in to the dashboard as themselves, with a passkey
+// (ADR 0040).
+export interface Person {
+  id: string;
+  email: string;
+  name: string;
+  role: "viewer" | "approver" | "admin";
+  createdAt: string;
+  createdBy: string;
+  passkeys: { id: string; label: string | null; createdAt: string; lastUsedAt: string | null }[];
+  // Whether a link to add a passkey is still waiting to be used.
+  linkWaiting: boolean;
+}
+
+// A link to add a passkey. `url` is given once, and only when the link was
+// not emailed to the person: someone then has to hand it over.
+export interface PersonLink {
+  emailed: boolean;
+  url: string | null;
+  expiresAt: string;
+}
+
+export interface PeopleRule {
+  // Whether this server can sign people in with a passkey at all.
+  available: boolean;
+  on: boolean;
+  people: number;
+  adminsWhoCanSignIn: number;
+}

@@ -48,6 +48,12 @@ export async function signIn(_prev: ActionState, form: FormData): Promise<Action
     if (err instanceof ApiError && err.code === "sso_required") {
       return { error: "Your organisation signs in with SSO. Use Sign in with SSO." };
     }
+    if (err instanceof ApiError && err.code === "person_required") {
+      return {
+        error:
+          "People of your organisation sign in with a passkey. Use Sign in with a passkey. Admin keys are for machines.",
+      };
+    }
     if (err instanceof ApiError && err.status === 403) {
       return { error: "That is an agent key. Sign in with an admin key." };
     }
@@ -67,6 +73,9 @@ export async function signOut(): Promise<void> {
   // Enterprise backend makes SSO sessions.
   if (session?.kind === "sso") {
     await callWithKey(session.apiKey, "/v1/sso/sign-out", { method: "POST" }).catch(() => null);
+  }
+  if (session?.kind === "passkey") {
+    await callWithKey(session.apiKey, "/v1/people/sign-out", { method: "POST" }).catch(() => null);
   }
   await clearSession();
   redirect("/login");
