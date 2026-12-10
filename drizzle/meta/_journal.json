@@ -232,6 +232,13 @@
       "when": 1797090000000,
       "tag": "0034_operator_passkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797100000000,
+      "tag": "0035_agent_tools",
+      "breakpoints": true
     }
   ]
 }

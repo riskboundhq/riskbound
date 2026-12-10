@@ -1,3 +1,4 @@
+import { money } from "@/lib/format";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ApprovalsList } from "@/components/approvals-list";
@@ -29,6 +30,10 @@ export default function OverviewPage() {
 
       <Suspense fallback={null}>
         <UsageNote />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <ValueNote />
       </Suspense>
 
       <section>
@@ -150,6 +155,49 @@ async function Pending() {
 async function Recent() {
   const rows = await api.decisions({ limit: 10 });
   return <DecisionsTable rows={rows} />;
+}
+
+// The money in the actions Riskbound checked in the last 30 days, for each
+// currency, and what became of it. Nothing until an action carries an
+// amount, and nothing on an older backend. Currencies are never added
+// together.
+async function ValueNote() {
+  const value = await api.value();
+  if (!value || value.currencies.length === 0) return null;
+  const sum = (minor: number, currency: string) =>
+    // With no currency we cannot know where the decimal point goes.
+    currency ? money(minor, currency) : `${minor.toLocaleString("en-GB")} minor units`;
+  return (
+    <div className="rounded-xl border border-border bg-card p-5" data-testid="value-checked">
+      <p className="text-xs font-medium text-muted-foreground">
+        Money in checked actions, last {value.days} days
+      </p>
+      <ul className="mt-3 space-y-3">
+        {value.currencies.map((c) => (
+          <li
+            key={c.currency || "none"}
+            className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1"
+          >
+            <p className="tabular text-sm">
+              {sum(c.checked_minor, c.currency)}
+              <span className="text-muted-foreground">
+                {" "}
+                {c.currency ? "" : "with no currency named, "}in {c.actions.toLocaleString("en-GB")}{" "}
+                {c.actions === 1 ? "action" : "actions"}
+              </span>
+            </p>
+            <p className="tabular text-xs text-muted-foreground">
+              {sum(c.allowed_minor, c.currency)} allowed · {sum(c.held_minor, c.currency)} sent to a
+              person · {sum(c.blocked_minor, c.currency)} blocked
+            </p>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-muted-foreground">
+        Counted from the amount each action carried. An action with no amount is not in it.
+      </p>
+    </div>
+  );
 }
 
 // A self-hosted install that is not set up yet points to the first-run page.

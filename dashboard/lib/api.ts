@@ -13,7 +13,10 @@ import type {
   AlertRules,
   BehaviourOverview,
   ChainCheck,
+  AgentTool,
   BindingRule,
+  ToolsRule,
+  ValueChecked,
   CreatedKey,
   DecisionRow,
   Edition,
@@ -202,6 +205,9 @@ export const api = {
   tenant: () => callApi<Tenant>("/v1/tenant"),
   // This month's checked actions. Null on a backend from before the route.
   usage: () => callApi<Usage>("/v1/usage").catch(() => null),
+  // The money in the actions checked over the last 30 days. Null on a
+  // backend from before the route.
+  value: () => callApi<ValueChecked>("/v1/usage/value?days=30").catch(() => null),
   keys: () => callApi<KeyView[]>("/v1/keys"),
   // `agents` binds an agent key to the agents it may act for. A backend
   // from before bound keys ignores it and makes a key for any agent.
@@ -209,6 +215,23 @@ export const api = {
     callApi<CreatedKey>("/v1/keys", {
       method: "POST",
       body: { name, role, actor, ...(agents?.length ? { agents } : {}) },
+    }),
+  // The tools agents are offered, as the gateway reported them. Null on a
+  // backend from before approved tools.
+  tools: () =>
+    callApi<{ tools: AgentTool[] }>("/v1/tools")
+      .then((r) => r.tools)
+      .catch(() => null),
+  toolsRule: () => callApi<ToolsRule>("/v1/tools/rule").catch(() => null),
+  setToolsRule: (approvedOnly: boolean, actor: string) =>
+    callApi<ToolsRule>("/v1/tools/rule", {
+      method: "PUT",
+      body: { approved_only: approvedOnly, actor },
+    }),
+  approveTools: (agent: string, server: string, actor: string, tools?: string[]) =>
+    callApi<{ approved: string[] }>("/v1/tools/approve", {
+      method: "POST",
+      body: { agent, server, actor, ...(tools ? { tools } : {}) },
     }),
   // Null on a backend from before bound keys.
   bindingRule: () => callApi<BindingRule>("/v1/keys/binding-rule").catch(() => null),

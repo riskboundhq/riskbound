@@ -27,6 +27,30 @@ export interface KeyView {
 }
 
 // GET and PUT /v1/keys/binding-rule: whether the organisation only accepts
+// A tool an agent is offered, as the gateway last reported it.
+// approved: as a person approved it. new: never approved. changed: approved
+// once, and its definition is different now.
+export interface AgentTool {
+  agent: string;
+  server: string;
+  tool: string;
+  status: "approved" | "new" | "changed";
+  // What screening found in its description, as codes.
+  findings: string[];
+  firstSeenAt: string;
+  lastSeenAt: string;
+  changedAt: string | null;
+  approvedAt: string | null;
+  approvedBy: string | null;
+}
+
+// Whether the gateway offers approved tools only, and how many tools are
+// not approved.
+export interface ToolsRule {
+  approvedOnly: boolean;
+  unapproved: number;
+}
+
 // agent keys bound to an agent, and how many live agent keys are not.
 export interface BindingRule {
   boundOnly: boolean;
@@ -445,6 +469,23 @@ export interface BehaviourOverview {
 }
 
 // GET /v1/usage: checked actions in the current calendar month (UTC).
+// The money in the actions Riskbound checked, for one currency, in minor
+// units. `currency` is empty when an action named none.
+export interface CurrencyValue {
+  currency: string;
+  actions: number;
+  checked_minor: number;
+  allowed_minor: number;
+  held_minor: number;
+  blocked_minor: number;
+}
+
+export interface ValueChecked {
+  days: number;
+  since: string;
+  currencies: CurrencyValue[];
+}
+
 export interface Usage {
   period_start: string;
   period_end: string;
@@ -590,6 +631,7 @@ export const ALERT_KINDS = [
   "kill_switch_on",
   "evidence_check_failed",
   "run_limit_reached",
+  "tool_changed",
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 

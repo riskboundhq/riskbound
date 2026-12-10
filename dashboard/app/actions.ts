@@ -554,6 +554,38 @@ export async function setBoundKeysOnly(_prev: ActionState, form: FormData): Prom
   return {};
 }
 
+// Turns "approved tools only" on or off. On, the gateway stops offering
+// every tool that is not approved, so the page asks first.
+export async function setApprovedToolsOnly(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const by = await actor();
+  try {
+    await api.setToolsRule(form.get("on") === "true", by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+// Approves one tool, or every tool of one agent and server, as last seen.
+export async function approveTools(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const agent = String(form.get("agent") ?? "");
+  const server = String(form.get("server") ?? "");
+  const tool = String(form.get("tool") ?? "");
+  if (!agent || !server) return { error: "Unknown tool." };
+  try {
+    await api.approveTools(agent, server, by, tool ? [tool] : undefined);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
 export async function revokeKey(_prev: ActionState, form: FormData): Promise<ActionState> {
   const by = await actor();
   const id = String(form.get("id") ?? "");

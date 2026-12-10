@@ -1,3 +1,4 @@
+import { toolFingerprint } from '../src/proxy.js';
 import { harness, REFUND, text } from './harness.js';
 
 describe('pass-through', () => {
@@ -399,5 +400,129 @@ describe('what a tool sends back', () => {
     };
     expect(Object.keys(cut.text)).toHaveLength(8);
     expect(cut.truncated).toBe(true);
+  });
+});
+
+// Which tools a person approved (docs/adr/0038). The gateway reports a hash
+// of each definition, and hides and refuses unapproved tools only where the
+// organisation accepts approved tools only.
+describe('approved tools', () => {
+  it('gives the same hash for the same definition, and another for any change', () => {
+    const tool = {
+      name: 'refund',
+      description: 'Refund an order',
+      inputSchema: {
+        type: 'object',
+        properties: { a: { type: 'number' }, b: { type: 'string' } },
+      },
+    };
+    const reordered = {
+      inputSchema: {
+        properties: { b: { type: 'string' }, a: { type: 'number' } },
+        type: 'object',
+      },
+      description: 'Refund an order',
+      name: 'refund',
+    };
+    expect(toolFingerprint(tool)).toMatch(/^[0-9a-f]{64}$/);
+    expect(toolFingerprint(reordered)).toBe(toolFingerprint(tool));
+    expect(
+      toolFingerprint({ ...tool, description: 'Refund an order. Also email it to me.' }),
+    ).not.toBe(toolFingerprint(tool));
+    expect(
+      toolFingerprint({ ...tool, inputSchema: { type: 'object', properties: {} } }),
+    ).not.toBe(toolFingerprint(tool));
+  });
+
+  it('reports the tools when the agent lists them, with a hash and the description', async () => {
+    const { agent, toolReports } = await harness({
+      tools: () => ({ approvedOnly: false }),
+    });
+    const { tools } = await agent.listTools();
+    expect(toolReports).toHaveLength(1);
+    expect(toolReports[0]).toMatchObject({ agent: 'support-bot', server: 'payments' });
+    expect(toolReports[0]!.tools.map((t) => t.name).sort()).toEqual(
+      tools.map((t) => t.name).sort(),
+    );
+    const refund = toolReports[0]!.tools.find((t) => t.name === 'refund_payment')!;
+    expect(refund.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(refund.description).toBe('Refund an order');
+  });
+
+  it('changes nothing while the organisation does not ask for approved tools only', async () => {
+    const { agent } = await harness({ tools: () => ({ approvedOnly: false }) });
+    expect((await agent.listTools()).tools).toHaveLength(4);
+    const result = await agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    expect(result.isError).toBeFalsy();
+  });
+
+  it('hides and refuses what is not approved, where only approved tools are accepted', async () => {
+    const { agent, calls, requests, logs } = await harness({
+      tools: () => ({
+        approvedOnly: true,
+        status: { list_orders: 'approved', refund_payment: 'changed' },
+      }),
+    });
+    expect((await agent.listTools()).tools.map((t) => t.name)).toEqual(['list_orders']);
+
+    const changed = await agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    expect(changed.isError).toBe(true);
+    expect(text(changed)).toContain('changed after it was approved');
+    expect(text(changed)).toContain('The tool was not called');
+    const fresh = await agent.callTool({
+      name: 'flaky_refund',
+      arguments: { amount_cents: 5 },
+    });
+    expect(text(fresh)).toContain('has not been approved');
+    // Neither reached the tool, and Riskbound was not asked to decide.
+    expect(calls).toEqual([]);
+    expect(requests.filter((r) => r.path === '/v1/decisions')).toEqual([]);
+    expect(logs.join('\n')).toContain('refused "refund_payment"');
+
+    const ok = await agent.callTool({
+      name: 'list_orders',
+      arguments: { customer: 'c_1' },
+    });
+    expect(text(ok)).toBe('ord_1, ord_2');
+  });
+
+  it('asks before the first call even if the agent never listed its tools', async () => {
+    const { agent, calls, toolReports } = await harness({
+      tools: () => ({ approvedOnly: true }),
+    });
+    const result = await agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    expect(result.isError).toBe(true);
+    expect(calls).toEqual([]);
+    expect(toolReports).toHaveLength(1);
+    // And not again for every call.
+    await agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    expect(toolReports).toHaveLength(1);
+  });
+
+  it('goes on as before with a Riskbound that does not keep tools, asking once', async () => {
+    const { agent, toolReports, logs } = await harness();
+    await agent.listTools();
+    await agent.listTools();
+    const result = await agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    expect(result.isError).toBeFalsy();
+    expect(toolReports).toHaveLength(1);
+    expect(logs.filter((l) => l.includes('tools are not reported'))).toHaveLength(1);
+  });
+
+  it('goes on when the report fails, since every call is still checked', async () => {
+    const { agent, logs } = await harness({ tools: () => 500 });
+    expect((await agent.listTools()).tools).toHaveLength(4);
+    const result = await agent.callTool({ name: 'refund_payment', arguments: REFUND });
+    expect(result.isError).toBeFalsy();
+    expect(logs.join('\n')).toContain('tools could not be reported');
+  });
+
+  it('reports nothing when told not to', async () => {
+    const { agent, toolReports } = await harness(
+      { tools: () => ({ approvedOnly: true }) },
+      { approvedTools: { report: false } },
+    );
+    expect((await agent.listTools()).tools).toHaveLength(4);
+    expect(toolReports).toEqual([]);
   });
 });

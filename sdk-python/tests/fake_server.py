@@ -87,6 +87,11 @@ class FakeRiskbound:
             return self.decide(body)
         if method == "POST" and path == "/v1/runs/steps":
             return self.steps(body)
+        if method == "POST" and path == "/v1/tools/seen":
+            return 200, {
+                "approvedOnly": True,
+                "tools": [{"name": t["name"], "status": "new"} for t in body["tools"]],
+            }
         if method == "POST" and path == "/v1/results/check":
             return self.check(body)
         if method == "POST" and path.endswith("/result"):

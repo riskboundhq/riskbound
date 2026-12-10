@@ -897,6 +897,37 @@ test('5e. one run is held to its budget and another is stopped from the dashboar
   }
 });
 
+test('5g. the Overview adds up the money in what was checked', async ({ page }) => {
+  const admin = api(t.adminKey);
+  test.skip(
+    (await admin.raw('GET', '/v1/usage/value')).status === 404,
+    'this server does not count the money in checked actions',
+  );
+  const value = await admin.get('/v1/usage/value');
+  const usd = value.currencies.find((c: { currency: string }) => c.currency === 'USD');
+  // The refunds of the earlier flows: some allowed, one held, one blocked.
+  expect(usd.allowed_minor).toBeGreaterThan(0);
+  expect(usd.held_minor).toBeGreaterThan(0);
+  expect(usd.blocked_minor).toBeGreaterThan(0);
+  expect(usd.checked_minor).toBeGreaterThanOrEqual(
+    usd.allowed_minor + usd.held_minor + usd.blocked_minor,
+  );
+
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Finance');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.goto('/');
+  const card = page.getByTestId('value-checked');
+  await expect(card).toContainText('Money in checked actions, last 30 days');
+  await expect(card).toContainText('sent to a person');
+  await expect(card).toContainText('blocked');
+  if (process.env.E2E_SHOTS) {
+    await card.screenshot({ path: `${process.env.E2E_SHOTS}/value.png` });
+  }
+});
+
 test('6. the kill switch stops everything, and releasing it lets work go on', async () => {
   const p = payments();
   const sdk = agentSdk();

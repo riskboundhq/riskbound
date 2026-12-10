@@ -100,6 +100,26 @@ Then point the agent at the gateway, for example in an MCP client config:
 }
 ```
 
+## Approved tools
+
+The gateway tells Riskbound which tools the agent is offered, as a hash of
+each tool's name, description and inputs. A person approves them on the
+dashboard's Agents page. If an approved tool's definition changes later,
+Riskbound raises an alert (`../docs/adr/0038-approved-tools.md`).
+
+By default nothing is hidden. Where the organisation has turned on
+"approved tools only", the gateway hides every tool that is not approved,
+or that changed since, and refuses a call to one before the tool hears of
+it. An approval reaches a running session within a minute.
+
+Riskbound keeps the hashes, not the descriptions. A description is read
+once for wording that tries to steer a model, and dropped. To report
+nothing:
+
+```json
+{ "approvedTools": { "report": false } }
+```
+
 ## What tools send back
 
 Every tool's result is checked before the agent reads it, for checked

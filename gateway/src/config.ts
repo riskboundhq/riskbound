@@ -208,6 +208,15 @@ const configSchema = z.object({
       check: z.boolean().default(true),
     })
     .default({}),
+  // The gateway tells Riskbound which tools the agent is offered, by a hash
+  // of each definition, so a person can approve them and is told when one
+  // changes afterwards (docs/adr/0038). Where the organisation accepts
+  // approved tools only, the gateway hides and refuses the rest.
+  approvedTools: z
+    .object({
+      report: z.boolean().default(true),
+    })
+    .default({}),
   // The real MCP server: a command to start, or a URL to connect to.
   upstream,
   // Tools forwarded without a check, such as lookups. Keep this list short.

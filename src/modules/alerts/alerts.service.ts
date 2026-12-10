@@ -53,6 +53,8 @@ export const DEFAULT_RULES: AlertRules = {
   // A run reached its budget and its next action was blocked
   // (docs/adr/0033).
   run_limit_reached: { enabled: true, threshold: 0, windowMinutes: 0 },
+  // A tool's definition changed after a person approved it (docs/adr/0038).
+  tool_changed: { enabled: true, threshold: 0, windowMinutes: 0 },
 };
 
 const RUN_LIMIT_WORDS: Record<string, string> = {
@@ -430,6 +432,51 @@ export class AlertsService {
             findings: secrets,
             source: 'result',
             outcome: seen.outcome,
+          },
+        });
+      }
+    });
+  }
+
+  // After the gateway reported an agent's tools (docs/adr/0038). A tool
+  // whose definition changed after a person approved it, and a description
+  // that carries wording that tries to steer a model.
+  toolsSeen(
+    tenantId: string,
+    seen: {
+      agent: string;
+      server: string;
+      changed: string[];
+      injected: { tool: string; findings: string[] }[];
+    },
+  ): void {
+    if (!seen.changed.length && !seen.injected.length) return;
+    this.later(tenantId, async () => {
+      const rules = await this.cachedRules(tenantId);
+      const base = { agent: seen.agent, decisionId: null };
+      if (seen.changed.length && rules.tool_changed.enabled) {
+        const n = seen.changed.length;
+        await this.raise(tenantId, {
+          ...base,
+          kind: 'tool_changed',
+          summary:
+            n === 1
+              ? `The tool "${seen.changed[0]}" changed after it was approved.`
+              : `${n} tools changed after they were approved.`,
+          detail: { server: seen.server, tools: seen.changed.slice(0, 50) },
+        });
+      }
+      if (seen.injected.length && rules.injection_found.enabled) {
+        const first = seen.injected[0]!;
+        await this.raise(tenantId, {
+          ...base,
+          kind: 'injection_found',
+          summary: `The description of the tool "${first.tool}" carries wording that tries to steer a model.`,
+          detail: {
+            server: seen.server,
+            source: 'tool_description',
+            tools: seen.injected.slice(0, 50).map((t) => t.tool),
+            findings: [...new Set(seen.injected.flatMap((t) => t.findings))],
           },
         });
       }

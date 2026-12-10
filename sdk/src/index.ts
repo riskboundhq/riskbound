@@ -23,5 +23,7 @@ export type {
   StepAttributes,
   StepHandle,
   StepKind,
+  ToolsReport,
+  ToolsStanding,
   Via,
 } from './types';

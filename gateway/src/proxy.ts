@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
@@ -66,6 +66,48 @@ const refused = (text: string): CallToolResult => ({
   isError: true,
   content: [{ type: 'text', text }],
 });
+
+// A value as JSON with its keys in order, so the same definition always
+// gives the same text whatever order a server sends its fields in.
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}:${stable(v)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+// The hash of what a model reads about a tool: its name, its description
+// and its schemas. A change to any of them changes the hash.
+export function toolFingerprint(tool: {
+  name: string;
+  description?: string;
+  inputSchema?: unknown;
+  outputSchema?: unknown;
+  annotations?: unknown;
+  title?: string;
+}): string {
+  return createHash('sha256')
+    .update(
+      stable({
+        name: tool.name,
+        title: tool.title,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        outputSchema: tool.outputSchema,
+        annotations: tool.annotations,
+      }),
+    )
+    .digest('hex');
+}
+
+// How long the gateway goes on what Riskbound last said about the tools
+// before it asks again, so an approval reaches a running session.
+const TOOLS_FRESH_MS = 60_000;
 
 // The most text one result check takes: 8 texts of 50,000 characters (the
 // API's limits). Parts overlap a little, so wording that falls across a cut
@@ -219,6 +261,73 @@ export function createGatewayServer(options: GatewayOptions): Server {
     }
   };
 
+  // Which tools a person approved (docs/adr/0038). The gateway reports a
+  // hash of each tool's definition and is told each tool's standing, and
+  // whether the organisation accepts approved tools only. It hides and
+  // refuses the rest only then.
+  let reportingTools = config.approvedTools.report;
+  let toolStanding: { approvedOnly: boolean; status: Map<string, string> } | null = null;
+  let toolsAskedAt = 0;
+  let toolsAsking: Promise<void> | null = null;
+  const refreshTools = async (force: boolean): Promise<void> => {
+    if (!reportingTools) return;
+    if (!force && toolsAskedAt && Date.now() - toolsAskedAt < TOOLS_FRESH_MS) return;
+    toolsAsking ??= (async () => {
+      try {
+        const tools = [];
+        let cursor: string | undefined;
+        for (let page = 0; page < 20; page += 1) {
+          const listed = await upstream.listTools(cursor ? { cursor } : undefined);
+          tools.push(...listed.tools);
+          cursor = listed.nextCursor;
+          if (!cursor) break;
+        }
+        const standing = await checker.reportTools({
+          agent,
+          server: info.name.slice(0, 200),
+          tools: tools.slice(0, 300).map((t) => ({
+            name: t.name,
+            hash: toolFingerprint(t),
+            ...(t.description ? { description: t.description.slice(0, 8000) } : {}),
+          })),
+        });
+        toolStanding = {
+          approvedOnly: standing.approvedOnly === true,
+          status: new Map(standing.tools.map((t) => [t.name, t.status])),
+        };
+        toolsAskedAt = Date.now();
+      } catch (err) {
+        // A Riskbound from before approved tools has no such route. Say so
+        // once and report nothing more.
+        if (
+          err instanceof RiskboundRequestError &&
+          err.status === 404 &&
+          !(err.body && typeof err.body === 'object' && 'code' in err.body)
+        ) {
+          reportingTools = false;
+          log('tools are not reported: this Riskbound does not keep them yet');
+          return;
+        }
+        // What was last known stands. A gateway that never heard goes on
+        // without it: every call is still checked by its decision.
+        log(`tools could not be reported: ${String(err)}`);
+        toolsAskedAt = Date.now();
+      } finally {
+        toolsAsking = null;
+      }
+    })();
+    await toolsAsking;
+  };
+  // Why a tool may not be used, or null when it may.
+  const notApproved = (name: string): string | null => {
+    if (!toolStanding?.approvedOnly) return null;
+    const status = toolStanding.status.get(name);
+    if (status === 'approved') return null;
+    return status === 'changed'
+      ? 'changed after it was approved'
+      : 'has not been approved';
+  };
+
   // The run every decision of this server is counted in: one session over
   // HTTP, or the process over stdio. It is what a run budget and a run stop
   // go by (docs/adr/0033), so it is made here, once, and never depends on
@@ -345,13 +454,22 @@ export function createGatewayServer(options: GatewayOptions): Server {
   if (upstreamCaps.tools) {
     server.setRequestHandler(ListToolsRequestSchema, async (req) => {
       const page = await upstream.listTools(req.params);
-      if (!allowed) return page;
-      return { ...page, tools: page.tools.filter((t) => allowed.has(t.name)) };
+      // The first page of a listing is when the agent looks at its tools,
+      // so that is when Riskbound is told what they are.
+      await refreshTools(!req.params?.cursor);
+      return {
+        ...page,
+        tools: page.tools.filter(
+          (t) => (!allowed || allowed.has(t.name)) && notApproved(t.name) === null,
+        ),
+      };
     });
     if (!options.sharedUpstream) {
-      upstream.setNotificationHandler(ToolListChangedNotificationSchema, () =>
-        server.sendToolListChanged(),
-      );
+      upstream.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+        // The definitions may have changed: ask again before the next call.
+        toolsAskedAt = 0;
+        return server.sendToolListChanged();
+      });
     }
 
     server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
@@ -364,6 +482,17 @@ export function createGatewayServer(options: GatewayOptions): Server {
         log(`refused "${name}" for agent "${agent}": not in allowedTools`);
         return refused(
           `The tool "${name}" is not available to this agent. The tool was not called.`,
+        );
+      }
+
+      // Where the organisation accepts approved tools only, a tool that
+      // nobody approved, or that changed since, is not called at all.
+      await refreshTools(false);
+      const why = notApproved(name);
+      if (why) {
+        log(`refused "${name}" for agent "${agent}": it ${why}`);
+        return refused(
+          `The tool "${name}" ${why}, and this organisation accepts approved tools only. The tool was not called.`,
         );
       }
 

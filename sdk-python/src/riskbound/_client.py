@@ -6,7 +6,7 @@ import inspect
 import json
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from types import TracebackType
 from typing import Any, Optional, TypeVar, Union, cast, overload
 
@@ -24,6 +24,8 @@ from ._types import (
     GuardResult,
     ReportResultMode,
     ResultCheck,
+    ToolReport,
+    ToolsStanding,
     TraceLink,
 )
 
@@ -265,6 +267,26 @@ class Riskbound:
                 "POST",
                 "/v1/results/check",
                 _result_body(agent, tool, text, decision_id, truncated),
+            ),
+        )
+
+    def report_tools(
+        self, *, agent: str, server: str, tools: Sequence[ToolReport]
+    ) -> ToolsStanding:
+        """Tells Riskbound which tools an agent is offered.
+
+        Each tool is named with a SHA-256 hash of its definition. Returns
+        each tool's standing and whether the organisation accepts approved
+        tools only. The SDK only carries the answer: where approved tools
+        only is on, do not offer or call a tool that is not approved. The
+        gateway does this for you.
+        """
+        return cast(
+            ToolsStanding,
+            self._core.send(
+                "POST",
+                "/v1/tools/seen",
+                {"agent": agent, "server": server, "tools": [dict(t) for t in tools]},
             ),
         )
 
@@ -573,6 +595,22 @@ class AsyncRiskbound:
                 "POST",
                 "/v1/results/check",
                 _result_body(agent, tool, text, decision_id, truncated),
+            ),
+        )
+
+    async def report_tools(
+        self, *, agent: str, server: str, tools: Sequence[ToolReport]
+    ) -> ToolsStanding:
+        """Tells Riskbound which tools an agent is offered.
+
+        See Riskbound.report_tools.
+        """
+        return cast(
+            ToolsStanding,
+            await self._send(
+                "POST",
+                "/v1/tools/seen",
+                {"agent": agent, "server": server, "tools": [dict(t) for t in tools]},
             ),
         )
 

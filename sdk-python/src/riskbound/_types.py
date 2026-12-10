@@ -71,6 +71,34 @@ class ResultCheck(TypedDict):
     recorded: bool
 
 
+class ToolReport(TypedDict, total=False):
+    """One tool an agent is offered. name and hash are required.
+
+    hash: SHA-256 of the tool's definition, as 64 hex characters.
+    description: read by Riskbound for wording that tries to steer a model,
+    and never stored.
+    """
+
+    name: str
+    hash: str
+    description: str
+
+
+class ToolStanding(TypedDict):
+    name: str
+    status: Literal["approved", "new", "changed"]
+
+
+class ToolsStanding(TypedDict):
+    """What Riskbound answers to a report of an agent's tools.
+
+    approvedOnly: True when the organisation accepts approved tools only.
+    """
+
+    approvedOnly: bool
+    tools: list[ToolStanding]
+
+
 class TraceLink(NamedTuple):
     """A step of a run, for a guard call's `trace`.
 

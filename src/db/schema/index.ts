@@ -32,8 +32,40 @@ export const tenants = pgTable('tenants', {
   // When on, an agent key that is bound to no agent is refused, and none
   // can be made (docs/adr/0034). Off by default.
   boundKeysOnly: boolean('bound_keys_only').notNull().default(false),
+  // When on, the gateway offers an agent only the tools a person approved,
+  // as they were approved (docs/adr/0038). Off by default.
+  approvedToolsOnly: boolean('approved_tools_only').notNull().default(false),
   createdAt: createdAt(),
 });
+
+// The tools each agent is offered, by the hash of their definition, and the
+// hash a person approved (docs/adr/0038).
+export const agentTools = pgTable(
+  'agent_tools',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    agentKey: text('agent_key').notNull(),
+    server: text('server').notNull(),
+    tool: text('tool').notNull(),
+    seenHash: text('seen_hash').notNull(),
+    approvedHash: text('approved_hash'),
+    // Finding codes from screening the description. Never the text.
+    findings: jsonb('findings').$type<string[]>().notNull().default([]),
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    changedAt: timestamp('changed_at', { withTimezone: true, mode: 'date' }),
+    approvedAt: timestamp('approved_at', { withTimezone: true, mode: 'date' }),
+    approvedBy: text('approved_by'),
+  },
+  (t) => [uniqueIndex('agent_tools_uq').on(t.tenantId, t.agentKey, t.server, t.tool)],
+);
 
 export const apiKeys = pgTable(
   'api_keys',
@@ -280,7 +312,10 @@ export type EventType =
   | 'approvals.settings_changed'
   | 'run.stopped'
   | 'agent.run_budget_changed'
-  | 'result.screened';
+  | 'result.screened'
+  | 'tool.changed'
+  | 'tool.approved'
+  | 'tenant.approved_tools_only_changed';
 // Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
 // signature. See docs/adr/0007.
 export type SignatureAlgorithm = 'ed25519' | 'ecdsa-p256-sha256';
@@ -517,6 +552,7 @@ export const ALERT_KINDS = [
   'kill_switch_on',
   'evidence_check_failed',
   'run_limit_reached',
+  'tool_changed',
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 export type AlertStatus = 'open' | 'resolved';
