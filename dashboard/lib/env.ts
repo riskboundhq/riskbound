@@ -11,6 +11,16 @@ export function serverEnv() {
   return { apiUrl: apiUrl.replace(/\/+$/, ""), secret };
 }
 
+// Where a published attack test can be read by someone outside, when this
+// install has such a page: RISKBOUND_VERIFIED_URL, with the report's id
+// added to it. Without it there is only the API's own answer.
+export function verifiedUrl(id: string): string | null {
+  const base = process.env.RISKBOUND_VERIFIED_URL?.trim().replace(/\/+$/, "");
+  if (base) return `${base}/${id}`;
+  const apiBase = publicApiUrl();
+  return apiBase ? `${apiBase}/v1/verified/${id}` : null;
+}
+
 // The address agent code uses to reach the API, for the first-run steps.
 // RISKBOUND_PUBLIC_API_URL says it outright. Without it, RISKBOUND_API_URL
 // is used when it looks like an address the outside can reach. In a compose

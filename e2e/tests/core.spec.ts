@@ -928,6 +928,57 @@ test('5g. the Overview adds up the money in what was checked', async ({ page }) 
   }
 });
 
+test('5h. the attack test tries known attacks on the live policy and changes nothing', async ({
+  page,
+}) => {
+  const admin = api(t.adminKey);
+  test.skip(
+    (await admin.raw('GET', '/v1/attack-tests')).status === 404,
+    'this server has no attack test',
+  );
+  const before = (await admin.get('/v1/decisions?limit=100')).length;
+
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Security');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.goto('/attack-test');
+  await page.getByRole('button', { name: /Run (the attack test|it again)/ }).click();
+  const report = page.getByTestId('attack-report');
+  await expect(report).toContainText('What an agent asks to do');
+  await expect(report).toContainText('A tool no rule names is not allowed');
+  await expect(report).toContainText('How you are set up');
+  await expect(report).toContainText('not a certification');
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/attack-test.png`,
+      fullPage: true,
+    });
+  }
+
+  const [latest] = (await admin.get('/v1/attack-tests')).tests;
+  // It started from the refunds the earlier flows had allowed.
+  const tried = latest.report.checks.filter(
+    (c: { tool: string | null }) => c.tool === 'refund',
+  );
+  expect(tried.length).toBeGreaterThan(0);
+  // A hundred times an allowed refund is over the policy's cap.
+  expect(
+    latest.report.checks.find((c: { id: string }) => c.id === 'action.amount-x100')
+      .status,
+  ).toBe('pass');
+  expect(latest.signature).not.toBeNull();
+  // It asked the policy. It made no decision of its own.
+  expect((await admin.get('/v1/decisions?limit=100')).length).toBe(before);
+
+  // A report with a hole cannot be shown to others; one that holds can.
+  const shown = await admin.raw('POST', `/v1/attack-tests/${latest.id}/publish`, {
+    name: 'E2E Acme',
+  });
+  expect(shown.status).toBe(latest.report.holds ? 200 : 409);
+});
+
 test('6. the kill switch stops everything, and releasing it lets work go on', async () => {
   const p = payments();
   const sdk = agentSdk();

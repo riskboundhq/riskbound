@@ -4,6 +4,7 @@ import {
   keysCreate,
   keysList,
   policyPush,
+  attackTest,
   policyReplay,
   policyTest,
   quickstart,
@@ -17,6 +18,7 @@ import {
   uninstallHook,
 } from './commands/hook.ts';
 import { down, init, logs, status, uninstall, up, upgrade } from './commands/stack.ts';
+import { scan } from './commands/scan.ts';
 import { verify } from './commands/verify.ts';
 import { CliError, type Context } from './context.ts';
 import { findDir } from './install.ts';
@@ -49,6 +51,14 @@ Use it
                         policy is), registers a sample agent with a key, and
                         checks three sample refunds: one allowed, one held
                         for a person, one blocked. Prints what your agent needs
+  scan [folder] [--json] [--gateway-host <host>] [--fail-on-uncovered]
+                        Find the tool servers and agent code in a folder, and
+                        say which have Riskbound in front. Reads files on this
+                        machine only: no account, nothing sent anywhere
+  attack-test [--json]  Try known attacks against your live policy and setup:
+                        injected wording, secrets, a hundred times the largest amount,
+                        a tool no rule names. Nothing is changed and no tool is
+                        called. Exits 1 if a check that must pass failed
   keys create --agent <name> [--name <label>]
                         Make a key for one agent (registers the agent if new).
                         The key works for that agent and no other
@@ -262,6 +272,28 @@ export async function runCli(argv: string[], ctx: Context): Promise<number> {
       noExtra(positionals, 0, 'riskbound quickstart [--agent <name>]');
       await quickstart(ctx, { dir: dirOf(values), agent: str(values.agent) });
       return 0;
+    }
+    case 'scan': {
+      const { values, positionals } = parse(rest, {
+        json: { type: 'boolean' },
+        'gateway-host': { type: 'string', multiple: true },
+        'fail-on-uncovered': { type: 'boolean' },
+      });
+      if (values.help) return help(ctx);
+      noExtra(positionals, 1, 'riskbound scan [folder]');
+      const covered = scan(ctx, {
+        folder: positionals[0] ?? '.',
+        json: values.json === true,
+        gatewayHosts: strs(values['gateway-host']),
+      });
+      return values['fail-on-uncovered'] === true && !covered ? 1 : 0;
+    }
+    case 'attack-test': {
+      const { values, positionals } = parse(rest, { json: { type: 'boolean' } });
+      if (values.help) return help(ctx);
+      noExtra(positionals, 0, 'riskbound attack-test [--json]');
+      const holds = await attackTest(ctx, { dir: dirOf(values), json: values.json === true });
+      return holds ? 0 : 1;
     }
     case 'keys': {
       const [sub, ...args] = rest;

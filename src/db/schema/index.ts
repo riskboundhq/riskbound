@@ -38,6 +38,26 @@ export const tenants = pgTable('tenants', {
   createdAt: createdAt(),
 });
 
+// Attack tests: a fixed pack of known attacks tried against the live policy
+// and setup, and the report of each run (docs/adr/0039).
+export const attackTests = pgTable('attack_tests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  pack: text('pack').notNull(),
+  ranAt: timestamp('ran_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  ranBy: text('ran_by').notNull(),
+  passed: integer('passed').notNull(),
+  failed: integer('failed').notNull(),
+  notRun: integer('not_run').notNull(),
+  report: jsonb('report').$type<Record<string, unknown>>().notNull(),
+  signature: jsonb('signature').$type<Record<string, unknown>>(),
+  publicId: text('public_id'),
+  publicName: text('public_name'),
+  publishedAt: timestamp('published_at', { withTimezone: true, mode: 'date' }),
+});
+
 // The tools each agent is offered, by the hash of their definition, and the
 // hash a person approved (docs/adr/0038).
 export const agentTools = pgTable(
@@ -315,7 +335,9 @@ export type EventType =
   | 'result.screened'
   | 'tool.changed'
   | 'tool.approved'
-  | 'tenant.approved_tools_only_changed';
+  | 'tenant.approved_tools_only_changed'
+  | 'attack_test.ran'
+  | 'attack_test.published';
 // Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
 // signature. See docs/adr/0007.
 export type SignatureAlgorithm = 'ed25519' | 'ecdsa-p256-sha256';

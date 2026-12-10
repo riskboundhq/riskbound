@@ -239,6 +239,13 @@
       "when": 1797100000000,
       "tag": "0035_agent_tools",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797110000000,
+      "tag": "0036_attack_tests",
+      "breakpoints": true
     }
   ]
 }

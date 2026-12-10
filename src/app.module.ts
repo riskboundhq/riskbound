@@ -117,6 +117,14 @@ import {
   OperatorSignInService,
 } from './modules/operator-signin/operator-signin.service';
 import { RUN_CONTROL, RunControlService } from './modules/limits/run';
+import {
+  AttackTestController,
+  VerifiedController,
+} from './modules/attack-test/attack-test.controller';
+import {
+  ATTACK_TEST,
+  AttackTestService,
+} from './modules/attack-test/attack-test.service';
 import { ToolsController } from './modules/tools/tools.controller';
 import { TOOLS, ToolsService } from './modules/tools/tools.service';
 import { ResultsController } from './modules/results/results.controller';
@@ -150,6 +158,8 @@ const CONTROLLERS = [
   DecisionsController,
   ResultsController,
   ToolsController,
+  AttackTestController,
+  VerifiedController,
   ApprovalsController,
   AgentsController,
   AlertsController,
@@ -435,6 +445,19 @@ const PROVIDERS: Provider[] = [
     inject: [DB, EVENT_LOG, CLOCK, ALERTS],
     useFactory: (db: Db, eventLog: EventLog, clock: Clock, alerts: AlertsService) =>
       new ToolsService({ db, eventLog, clock, alerts }),
+  },
+  {
+    // Known attacks tried against the live policy and setup (ADR 0039).
+    provide: ATTACK_TEST,
+    inject: [DB, POLICY_STORE, ALERTS, EVENT_LOG, EVENT_SIGNER, CLOCK],
+    useFactory: (
+      db: Db,
+      policies: PolicyStore,
+      alerts: AlertsService,
+      eventLog: EventLog,
+      signer: EventSigner | null,
+      clock: Clock,
+    ) => new AttackTestService({ db, policies, alerts, eventLog, signer, clock }),
   },
   {
     provide: INVITES,

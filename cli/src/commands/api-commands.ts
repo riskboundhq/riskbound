@@ -537,3 +537,86 @@ export async function quickstart(
   out('  https://docs.riskbound.ai');
   return decided;
 }
+
+interface AttackCheck {
+  id: string;
+  group: 'actions' | 'results' | 'setup';
+  weight: 'must' | 'should';
+  title: string;
+  tool: string | null;
+  status: 'pass' | 'fail' | 'not_run';
+  detail: string;
+  fix: string | null;
+}
+
+interface AttackTest {
+  id: string;
+  report: {
+    pack: string;
+    passed: number;
+    failed: number;
+    notRun: number;
+    holds: boolean;
+    checks: AttackCheck[];
+  };
+}
+
+const GROUPS: Record<AttackCheck['group'], string> = {
+  actions: 'What an agent asks to do',
+  results: 'What a tool sends back',
+  setup: 'How you are set up',
+};
+const MARK: Record<AttackCheck['status'], string> = { pass: 'pass', fail: 'FAIL', not_run: 'skip' };
+
+// Tries known attacks against the live policy and setup, and says what got
+// through. The server asks its own policy engine and reads settings: no
+// decision is made and no tool is called. False when a check that must
+// pass failed, so a script can stop on it.
+export async function attackTest(
+  ctx: Context,
+  opts: { dir: string; json?: boolean },
+): Promise<boolean> {
+  let test: AttackTest;
+  try {
+    test = await apiFor(ctx, opts.dir).request<AttackTest>('POST', '/v1/attack-tests', {
+      actor: actor(),
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      throw new CliError(
+        'This Riskbound server has no attack test. Run `riskbound upgrade` to get a newer server.',
+      );
+    }
+    throw err;
+  }
+  const { report } = test;
+  if (opts.json) {
+    ctx.io.out(JSON.stringify(test, null, 2));
+    return report.holds;
+  }
+  for (const group of ['actions', 'results', 'setup'] as const) {
+    const checks = report.checks.filter((c) => c.group === group);
+    if (checks.length === 0) continue;
+    ctx.io.out('');
+    ctx.io.out(GROUPS[group]);
+    for (const c of checks) {
+      const must = c.status === 'fail' && c.weight === 'should' ? ' (should)' : '';
+      ctx.io.out(`  ${MARK[c.status]}  ${c.title}${c.tool ? ` [${c.tool}]` : ''}${must}`);
+      if (c.status !== 'pass') ctx.io.out(`        ${c.detail}`);
+      if (c.fix) ctx.io.out(`        Fix: ${c.fix}`);
+    }
+  }
+  ctx.io.out('');
+  ctx.io.out(
+    `${report.passed} passed, ${report.failed} failed, ${report.notRun} not run. Pack ${report.pack}.`,
+  );
+  ctx.io.out(
+    report.holds
+      ? 'Nothing that must pass failed.'
+      : 'A check that must pass failed. The fixes are above.',
+  );
+  ctx.io.out(
+    'This tries a fixed list of known attacks. A pass does not mean an agent cannot be attacked.',
+  );
+  return report.holds;
+}
