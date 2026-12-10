@@ -18,7 +18,14 @@ from ._errors import (
 )
 from ._run import RunContent, RunEnd, RunStatus, Step, StepKind, Trace
 from ._transport import Transport, TransportError, urllib_transport
-from ._types import Decision, FailMode, GuardResult, ReportResultMode, TraceLink
+from ._types import (
+    Decision,
+    FailMode,
+    GuardResult,
+    ReportResultMode,
+    ResultCheck,
+    TraceLink,
+)
 
 # The SDK never decides anything. It asks the backend, then carries out the
 # answer: run, wait for a person, dry run, or stop. It mirrors the
@@ -135,6 +142,21 @@ class _Core:
         return body
 
 
+def _result_body(
+    agent: str,
+    tool: str,
+    text: Mapping[str, str],
+    decision_id: Optional[str],
+    truncated: bool,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {"agent": agent, "tool": tool, "text": dict(text)}
+    if decision_id:
+        body["decision_id"] = decision_id
+    if truncated:
+        body["truncated"] = True
+    return body
+
+
 def _check_guard(agent: str, fail_mode: Optional[FailMode], core: _Core) -> FailMode:
     if not agent:
         raise ValueError("guard: agent is required")
@@ -214,6 +236,37 @@ class Riskbound:
         hash are always those of the whole text.
         """
         return Run(self, agent, name, id, content)
+
+    def check_result(
+        self,
+        *,
+        agent: str,
+        tool: str,
+        text: Mapping[str, str],
+        decision_id: Optional[str] = None,
+        truncated: bool = False,
+    ) -> ResultCheck:
+        """Asks whether what a tool sent back may reach the agent.
+
+        Riskbound reads the text for secrets, personal data and injected
+        instructions, and your rules for Action::"receive" decide. The SDK
+        only carries the answer: on "withhold", do not hand the result to
+        the model.
+        text: what the tool sent back, by name. Up to 8 texts of 50,000
+        characters, read and hashed by Riskbound and never stored.
+        decision_id: the decision that allowed the call, when there was one.
+        truncated: set when the result was longer than what is sent here.
+        Raises when Riskbound cannot be reached, and then the result was
+        not checked.
+        """
+        return cast(
+            ResultCheck,
+            self._core.send(
+                "POST",
+                "/v1/results/check",
+                _result_body(agent, tool, text, decision_id, truncated),
+            ),
+        )
 
     def _wait_for_approval(self, decision: Decision) -> Decision:
         core = self._core
@@ -500,6 +553,28 @@ class AsyncRiskbound:
     ) -> AsyncRun:
         """Starts a trace of one agent run. See Riskbound.run."""
         return AsyncRun(self, agent, name, id, content)
+
+    async def check_result(
+        self,
+        *,
+        agent: str,
+        tool: str,
+        text: Mapping[str, str],
+        decision_id: Optional[str] = None,
+        truncated: bool = False,
+    ) -> ResultCheck:
+        """Asks whether what a tool sent back may reach the agent.
+
+        See Riskbound.check_result.
+        """
+        return cast(
+            ResultCheck,
+            await self._send(
+                "POST",
+                "/v1/results/check",
+                _result_body(agent, tool, text, decision_id, truncated),
+            ),
+        )
 
     async def _send(self, method: str, path: str, body: Optional[Any] = None) -> Any:
         return await asyncio.to_thread(self._core.send, method, path, body)

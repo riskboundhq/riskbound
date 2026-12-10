@@ -386,6 +386,56 @@ export class AlertsService {
     });
   }
 
+  // After a tool's result was checked (docs/adr/0037). The same two alerts
+  // as for an action, saying that it was a result. A clean result returns at
+  // once, with no query.
+  resultSeen(
+    tenantId: string,
+    seen: {
+      decisionId: string | null;
+      agent: string;
+      tool: string;
+      outcome: 'deliver' | 'withhold';
+      findings: string[];
+    },
+  ): void {
+    const secrets = seen.findings.filter((c) => c.startsWith('secret_'));
+    const injection = seen.findings.filter((c) => c.startsWith('injection_'));
+    if (!secrets.length && !injection.length) return;
+
+    this.later(tenantId, async () => {
+      const rules = await this.cachedRules(tenantId);
+      const base = { agent: seen.agent, decisionId: seen.decisionId };
+      const kept = seen.outcome === 'withhold' ? 'withheld' : 'delivered';
+      if (injection.length && rules.injection_found.enabled) {
+        await this.raise(tenantId, {
+          ...base,
+          kind: 'injection_found',
+          summary: `A result from "${seen.tool}" carried wording that tries to steer a model. It was ${kept}.`,
+          detail: {
+            tool: seen.tool,
+            findings: injection,
+            source: 'result',
+            outcome: seen.outcome,
+          },
+        });
+      }
+      if (secrets.length && rules.secret_found.enabled) {
+        await this.raise(tenantId, {
+          ...base,
+          kind: 'secret_found',
+          summary: `A result from "${seen.tool}" carried a secret. It was ${kept}.`,
+          detail: {
+            tool: seen.tool,
+            findings: secrets,
+            source: 'result',
+            outcome: seen.outcome,
+          },
+        });
+      }
+    });
+  }
+
   // After the kill switch changes. Turning it off closes the alert.
   killSwitchChanged(tenantId: string, on: boolean, actor: string): void {
     this.later(tenantId, async () => {

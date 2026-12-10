@@ -279,7 +279,8 @@ export type EventType =
   | 'alerts.settings_changed'
   | 'approvals.settings_changed'
   | 'run.stopped'
-  | 'agent.run_budget_changed';
+  | 'agent.run_budget_changed'
+  | 'result.screened';
 // Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
 // signature. See docs/adr/0007.
 export type SignatureAlgorithm = 'ed25519' | 'ecdsa-p256-sha256';

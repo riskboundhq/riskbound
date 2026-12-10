@@ -16,6 +16,8 @@ export type {
   GuardResult,
   Outcome,
   ReportResultMode,
+  ResultCheck,
+  ResultCheckInput,
   RiskboundOptions,
   RunOptions,
   StepAttributes,

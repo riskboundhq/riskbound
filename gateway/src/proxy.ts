@@ -67,6 +67,43 @@ const refused = (text: string): CallToolResult => ({
   content: [{ type: 'text', text }],
 });
 
+// The most text one result check takes: 8 texts of 50,000 characters (the
+// API's limits). Parts overlap a little, so wording that falls across a cut
+// is still read whole in one of them.
+const RESULT_PART_CHARS = 50_000;
+const RESULT_PARTS = 8;
+const RESULT_OVERLAP = 500;
+
+// The text of a tool's result, cut into parts the API takes. Pictures and
+// other binary content are not read. `truncated` says the result was longer
+// than what fits.
+export function resultTexts(result: CallToolResult): {
+  text: Record<string, string>;
+  truncated: boolean;
+} {
+  const pieces: string[] = [];
+  for (const item of result.content ?? []) {
+    if (item.type === 'text') pieces.push(item.text);
+    else if (item.type === 'resource' && 'text' in item.resource) {
+      pieces.push(String(item.resource.text));
+    }
+  }
+  if (result.structuredContent !== undefined)
+    pieces.push(asText(result.structuredContent));
+  const whole = pieces.filter((p) => p.length > 0).join('\n');
+  const text: Record<string, string> = {};
+  let at = 0;
+  let part = 0;
+  while (at < whole.length && part < RESULT_PARTS) {
+    part += 1;
+    text[`part_${part}`] = whole.slice(at, at + RESULT_PART_CHARS);
+    at += RESULT_PART_CHARS - RESULT_OVERLAP;
+  }
+  // The last part read up to at + overlap; anything past that was not sent.
+  const read = part === 0 ? 0 : at + RESULT_OVERLAP;
+  return { text, truncated: read < whole.length };
+}
+
 // A trace holds at most 2,000 steps. A long session goes on in a new trace
 // before it gets there, so no step is refused.
 const STEPS_PER_RUN = 1500;
@@ -120,6 +157,67 @@ export function createGatewayServer(options: GatewayOptions): Server {
     { name: info.name, version: info.version },
     { capabilities, instructions: upstream.getInstructions() },
   );
+
+  // What a tool sent back is checked before the agent reads it
+  // (docs/adr/0037). The gateway only carries out the answer. A result that
+  // could not be checked is withheld, unless this gateway fails open.
+  const checker = createRiskbound({
+    apiKey: options.apiKey,
+    baseUrl: config.riskbound.baseUrl,
+    timeoutMs: config.riskbound.timeoutMs,
+    fetch: options.fetch,
+    via: 'gateway',
+  });
+  let checkingResults = config.results.check;
+  const checked = async (
+    tool: string,
+    result: CallToolResult,
+    decisionId?: string | null,
+  ): Promise<CallToolResult> => {
+    if (!checkingResults) return result;
+    const { text, truncated } = resultTexts(result);
+    if (Object.keys(text).length === 0) return result;
+    try {
+      const answer = await checker.checkResult({
+        agent,
+        tool,
+        ...(decisionId ? { decisionId } : {}),
+        text,
+        truncated,
+      });
+      if (answer.outcome === 'deliver') return result;
+      log(
+        `withheld the result of "${tool}" from agent "${agent}": ${answer.reasons.join(', ')}`,
+      );
+      return refused(
+        `Riskbound withheld the result of this tool (${answer.reasons.join(', ')}). The tool was called, and what it did stands.`,
+      );
+    } catch (err) {
+      // A Riskbound from before result checks has no such route. Say so
+      // once and go on as before: it cannot check, and refusing every
+      // result would break a gateway that was upgraded first.
+      if (
+        err instanceof RiskboundRequestError &&
+        err.status === 404 &&
+        !(err.body && typeof err.body === 'object' && 'code' in err.body)
+      ) {
+        checkingResults = false;
+        log('result checks turned off: this Riskbound does not have them yet');
+        return result;
+      }
+      if (
+        err instanceof RiskboundUnavailableError &&
+        config.riskbound.failMode === 'open'
+      ) {
+        log(`Riskbound unreachable, result of "${tool}" delivered unchecked`);
+        return result;
+      }
+      log(`the result of "${tool}" could not be checked: ${String(err)}`);
+      return refused(
+        'Riskbound could not check the result of this tool, so it was withheld. The tool was called, and what it did stands.',
+      );
+    }
+  };
 
   // The run every decision of this server is counted in: one session over
   // HTTP, or the process over stdio. It is what a run budget and a run stop
@@ -269,11 +367,13 @@ export function createGatewayServer(options: GatewayOptions): Server {
         );
       }
 
-      // A read-only tool is not checked, but the call is still recorded.
+      // A read-only tool's call is not checked, but it is still recorded,
+      // and what it sends back is checked like any other result.
       if (readOnly.has(name)) {
-        return traced(name, args, () =>
+        const result = (await traced(name, args, () =>
           upstream.callTool(req.params, undefined, { signal: extra.signal }),
-        );
+        )) as CallToolResult;
+        return checked(name, result);
       }
 
       const decision = toDecisionRequest(name, args, config.tools[name]);
@@ -323,10 +423,11 @@ export function createGatewayServer(options: GatewayOptions): Server {
 
       const started = performance.now();
       let decidedAt: number | null = null;
+      let decisionId: string | null = null;
       try {
         // The step is recorded around the whole check, and the decision
         // names it, so the trace shows what Riskbound decided for the call.
-        return await traced(name, args, async (step) => {
+        const result = await traced(name, args, async (step) => {
           // The exact arguments that were checked are the ones forwarded.
           const outcome = await guarded(
             decision.params,
@@ -355,10 +456,14 @@ export function createGatewayServer(options: GatewayOptions): Server {
             decisionMs: (decidedAt ?? performance.now()) - started,
             outcome: outcome.outcome,
           });
+          decisionId = outcome.decisionId;
           return outcome.value;
         });
+        return await checked(decision.tool, result, decisionId);
       } catch (err) {
-        if (err instanceof UpstreamToolError) return err.result;
+        // The tool ran and answered with an error. That text reaches the
+        // agent too, so it is checked like a result.
+        if (err instanceof UpstreamToolError) return checked(decision.tool, err.result);
         if (err instanceof RiskboundBlockedError) {
           return refused(
             `Riskbound blocked this action (${err.reasons.join(', ')}). The tool was not called.`,

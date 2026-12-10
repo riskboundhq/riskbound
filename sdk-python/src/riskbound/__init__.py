@@ -17,6 +17,8 @@ from ._types import (
     GuardResult,
     Outcome,
     ReportResultMode,
+    ResultCheck,
+    ResultFinding,
     TraceLink,
 )
 
@@ -31,6 +33,8 @@ __all__ = [
     "GuardResult",
     "Outcome",
     "ReportResultMode",
+    "ResultCheck",
+    "ResultFinding",
     "Riskbound",
     "RiskboundApprovalTimeoutError",
     "RiskboundBlockedError",

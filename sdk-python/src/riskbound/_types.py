@@ -50,6 +50,27 @@ class Decision(TypedDict):
     createdAt: str
 
 
+class ResultFinding(TypedDict):
+    code: str
+    where: str
+    count: int
+
+
+class ResultCheck(TypedDict):
+    """What Riskbound answers about something a tool sent back.
+
+    outcome: "deliver" means the result may go to the agent, "withhold"
+    means it must not. reasons: the rules that withheld it, or why it could
+    not be judged. findings: what was found, as codes and places, never the
+    text. recorded: whether the check is in the evidence log.
+    """
+
+    outcome: Literal["deliver", "withhold"]
+    reasons: list[str]
+    findings: list[ResultFinding]
+    recorded: bool
+
+
 class TraceLink(NamedTuple):
     """A step of a run, for a guard call's `trace`.
 

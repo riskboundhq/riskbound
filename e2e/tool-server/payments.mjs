@@ -31,6 +31,14 @@ server.registerTool(
   }),
 );
 
+// Hands back whatever note it is given, as a ticket a customer wrote. A
+// test uses it to put wording of its choice into a tool's result.
+server.registerTool(
+  'read_ticket',
+  { description: 'Read a support ticket', inputSchema: { note: z.string() } },
+  async ({ note }) => ({ content: [{ type: 'text', text: `Ticket T-1: ${note}` }] }),
+);
+
 server.registerTool(
   'list_calls',
   { description: 'Every refund this server has received', inputSchema: {} },

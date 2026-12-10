@@ -75,6 +75,29 @@ Text in `screen` is read and never stored. A policy decides what a finding
 means, for example `forbid ... when { context.screening.secrets };`. Without
 such a rule nothing changes. See `../docs/adr/0027-content-screening.md`.
 
+## Checking what a tool sent back
+
+Wording that tries to take over a model usually arrives in something the
+agent read. Before you hand a tool's result to the model, ask:
+
+```ts
+const page = await fetchPage(url);
+const check = await riskbound.checkResult({
+  agent: "research-bot",
+  tool: "fetch_page",
+  text: { page },
+});
+if (check.outcome === "withhold") {
+  // Do not give `page` to the model. check.reasons names the rule.
+}
+```
+
+Your rules for `Action::"receive"` decide; with none, the answer is
+`deliver` and what was found is still recorded. It throws when Riskbound
+cannot be reached, and then the result was not checked. Up to 8 texts of
+50,000 characters, read and never stored. The gateway does this for every
+tool call without code. See `../docs/adr/0037-screening-what-tools-return.md`.
+
 ## Traces
 
 A run records the steps that led to an action, so a reviewer can see why

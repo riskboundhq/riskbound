@@ -198,6 +198,16 @@ const configSchema = z.object({
       content: z.enum(['none', 'screen', 'store']).default('none'),
     })
     .default({}),
+  // What each tool sends back is checked before the agent reads it
+  // (docs/adr/0037): Riskbound reads the text for secrets, personal data
+  // and injected instructions, and the organisation's rules for
+  // Action::"receive" decide. Read-only tools are checked too: a lookup is
+  // where injected wording usually arrives. The text is read and dropped.
+  results: z
+    .object({
+      check: z.boolean().default(true),
+    })
+    .default({}),
   // The real MCP server: a command to start, or a URL to connect to.
   upstream,
   // Tools forwarded without a check, such as lookups. Keep this list short.

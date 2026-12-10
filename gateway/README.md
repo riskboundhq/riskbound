@@ -100,6 +100,28 @@ Then point the agent at the gateway, for example in an MCP client config:
 }
 ```
 
+## What tools send back
+
+Every tool's result is checked before the agent reads it, for checked
+tools and for read-only ones. Riskbound reads the text for secrets,
+personal data and wording that tries to take over a model, and your rules
+for `Action::"receive"` decide (`../docs/adr/0037-screening-what-tools-return.md`).
+With no such rule every result is delivered, and what was found still goes
+to the evidence log and can raise an alert.
+
+A withheld result is replaced by a message that names the rule and says
+the tool was called. A result that could not be checked is withheld,
+unless the gateway is set to fail open and Riskbound is unreachable. The
+text is read and dropped. To turn it off:
+
+```json
+{ "results": { "check": false } }
+```
+
+It adds one request to Riskbound for each tool call. Withholding a result
+does not undo what the tool did. Pictures and files in a result are not
+read.
+
 ## Traces
 
 The gateway records each tool call as a step of a run: the tool's name, the

@@ -100,6 +100,7 @@ describe('Streamable HTTP', () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       'flaky_refund',
       'list_orders',
+      'read_page',
       'refund_payment',
     ]);
     expect(gateway.sessionCount()).toBe(1);

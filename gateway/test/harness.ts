@@ -34,6 +34,12 @@ export interface StubOptions {
   // How POST /v1/runs/steps answers. Left out, the stub is a Riskbound
   // from before traces and answers 404.
   traces?: 'ok' | number;
+  // How POST /v1/results/check answers. Return a status number to fail it,
+  // or 'down' as if the network failed for this route only. Left out, the
+  // stub is a Riskbound from before result checks and answers 404.
+  results?: (
+    body: Record<string, unknown>,
+  ) => { outcome: 'deliver' | 'withhold'; reasons?: string[] } | number | 'down';
 }
 
 const json = (status: number, body: unknown) =>
@@ -137,6 +143,23 @@ export function riskboundStub(options: StubOptions = {}) {
         return json(options.traces, { message: 'stub failure' });
       }
     }
+    if (
+      request.method === 'POST' &&
+      request.path === '/v1/results/check' &&
+      options.results
+    ) {
+      const answer = options.results(request.body ?? {});
+      if (answer === 'down') throw new TypeError('fetch failed');
+      if (typeof answer === 'number') {
+        return json(answer, { code: 'stub', message: 'stub failure' });
+      }
+      return json(200, {
+        outcome: answer.outcome,
+        reasons: answer.reasons ?? [],
+        findings: [],
+        recorded: answer.outcome === 'withhold',
+      });
+    }
     return json(404, { message: 'not found' });
   }) as typeof fetch;
 
@@ -181,6 +204,14 @@ function paymentsServer(calls: UpstreamCall[]): McpServer {
     async (args) => {
       calls.push({ name: 'flaky_refund', args });
       return { isError: true, content: [{ type: 'text', text: 'card declined' }] };
+    },
+  );
+  server.registerTool(
+    'read_page',
+    { description: 'Read a web page', inputSchema: { chars: z.number().int() } },
+    async (args) => {
+      calls.push({ name: 'read_page', args });
+      return { content: [{ type: 'text', text: 'x'.repeat(args.chars) }] };
     },
   );
   server.registerResource(

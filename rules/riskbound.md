@@ -181,6 +181,10 @@ when { context.amount_minor > 50000 };
   `context.spent_today_minor`, `context.behaviour`,
   `context.screening` and `context.run`. A call cannot overwrite them. Their keys are in
   `policies/README.md`.
+- What a tool sends back is screened too, when calls go through the
+  gateway. A rule about results names `Action::"receive"` and sees only
+  `context.tool`, `context.agent` and `context.screening`. With no such
+  rule a result is delivered.
 - Start from a template in `policies/` when one fits.
 
 Test a policy before it goes live, and write the cases down:

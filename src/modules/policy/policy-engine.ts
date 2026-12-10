@@ -174,6 +174,113 @@ export function evaluatePolicy(
   };
 }
 
+// ---- What a tool sent back (docs/adr/0037).
+//
+// A result is checked after the tool ran, so the question is not whether
+// the action may happen but whether its result may reach the agent. Only
+// rules that name `Action::"receive"` are asked. A rule written for
+// actions, or for every action, says nothing about results: it was written
+// before results were checked, and it reads params a result does not have.
+// With no rule against it, a result is delivered.
+export const RECEIVE_ACTION = 'receive';
+const RESULT_DEFAULT_ID = 'riskbound-result-default';
+
+export interface ResultPolicyResult {
+  outcome: 'deliver' | 'withhold';
+  // Ids of the forbid rules that withheld it, or why it could not be judged.
+  reasons: string[];
+  // How many of the organisation's rules speak about results.
+  rules: number;
+}
+
+const resultRules = new WeakMap<ParsedPolicySet, ParsedPolicySet | null>();
+
+// The rules of a policy set that name the receive action, with the default
+// that delivers. Null when a rule could not be read, which withholds.
+function resultPolicySet(parsed: ParsedPolicySet): ParsedPolicySet | null {
+  const known = resultRules.get(parsed);
+  if (known !== undefined) return known;
+  const policies: Record<string, string> = {};
+  let readable = true;
+  for (const [id, text] of Object.entries(parsed.policies)) {
+    const json = cedar.policyToJson(text);
+    if (json.type === 'failure') {
+      readable = false;
+      break;
+    }
+    const scope = json.json.action as
+      | { op: 'All' }
+      | { op: '=='; entity: { type: string; id: string } }
+      | {
+          op: 'in';
+          entity?: { type: string; id: string };
+          entities?: { type: string; id: string }[];
+        };
+    const named =
+      scope.op === '=='
+        ? [scope.entity]
+        : scope.op === 'in'
+          ? (scope.entities ?? (scope.entity ? [scope.entity] : []))
+          : [];
+    if (named.some((e) => e.type === 'Action' && e.id === RECEIVE_ACTION)) {
+      policies[id] = text;
+    }
+  }
+  const set = readable
+    ? {
+        policies: {
+          ...policies,
+          [RESULT_DEFAULT_ID]: `permit(principal, action == Action::"${RECEIVE_ACTION}", resource);`,
+        },
+      }
+    : null;
+  resultRules.set(parsed, set);
+  return set;
+}
+
+export function evaluateResultPolicy(
+  parsed: ParsedPolicySet,
+  req: { agent: string; tool: string; context: Record<string, CedarValue> },
+): ResultPolicyResult {
+  const set = resultPolicySet(parsed);
+  if (!set) return { outcome: 'withhold', reasons: ['policy_error'], rules: 0 };
+  const rules = Object.keys(set.policies).length - 1;
+  const answer = authorize(set, {
+    principal: { type: 'Agent', id: req.agent },
+    action: { type: 'Action', id: RECEIVE_ACTION },
+    resource: { type: 'Tool', id: req.tool },
+    context: req.context,
+    entities: [],
+  });
+  // As for an action: a rule that errors is skipped by Cedar, and a skipped
+  // forbid would let a result through, so any error withholds.
+  if (answer.type === 'failure' || answer.response.diagnostics.errors.length > 0) {
+    return { outcome: 'withhold', reasons: ['policy_error'], rules };
+  }
+  const { decision, diagnostics } = answer.response;
+  if (decision === 'allow') return { outcome: 'deliver', reasons: [], rules };
+  return {
+    outcome: 'withhold',
+    reasons: diagnostics.reason.length > 0 ? diagnostics.reason : ['policy_error'],
+    rules,
+  };
+}
+
+// What a rule about results sees: the tool, the agent and what screening
+// found in the result, as `context.screening`, in the same shape as for an
+// action. No params: the action was decided already.
+export function buildResultContext(reserved: {
+  tool: string;
+  agent: string;
+  screening: Screening;
+}): Record<string, CedarValue> {
+  return {
+    tool: reserved.tool,
+    agent: reserved.agent,
+    screening: toScreeningContext(reserved.screening),
+  };
+}
+
 // The context a policy sees: the request params, then the keys Riskbound
 // sets itself. Reserved keys go last so request params cannot overwrite
 // them. The decision pipeline and the simulator both use this, so a

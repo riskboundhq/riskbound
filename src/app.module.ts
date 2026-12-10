@@ -117,6 +117,8 @@ import {
   OperatorSignInService,
 } from './modules/operator-signin/operator-signin.service';
 import { RUN_CONTROL, RunControlService } from './modules/limits/run';
+import { ResultsController } from './modules/results/results.controller';
+import { RESULTS, ResultsService } from './modules/results/results.service';
 import { RunControlController } from './modules/limits/run.controller';
 import { TracesController } from './modules/traces/traces.controller';
 import { TRACES, TracesService } from './modules/traces/traces.service';
@@ -144,6 +146,7 @@ export const REDIS = Symbol('REDIS');
 const CONTROLLERS = [
   HealthController,
   DecisionsController,
+  ResultsController,
   ApprovalsController,
   AgentsController,
   AlertsController,
@@ -409,6 +412,19 @@ const PROVIDERS: Provider[] = [
             }
           : null,
       ),
+  },
+  {
+    // What a tool sent back, checked before the agent reads it (ADR 0037).
+    provide: RESULTS,
+    inject: [DB, POLICY_STORE, RATE_LIMITER, EVENT_LOG, CLOCK, ALERTS],
+    useFactory: (
+      db: Db,
+      policies: PolicyStore,
+      limiter: RateLimiter,
+      eventLog: EventLog,
+      clock: Clock,
+      alerts: AlertsService,
+    ) => new ResultsService({ db, policies, limiter, eventLog, clock, alerts }),
   },
   {
     provide: INVITES,
