@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { CliError, type Context } from '../context.ts';
 
@@ -122,19 +122,27 @@ export interface ScanResult {
 
 const isGateway = (text: string) => /riskbound[-_/]?gateway|@riskbound\/gateway/i.test(text);
 
-function readJson(path: string): unknown {
+// Reads a file that is small enough, or null. The size is checked on the
+// open file and the same open file is read, so it cannot be swapped for
+// another one between the check and the read.
+function readText(path: string): string | null {
+  let fd: number | null = null;
   try {
-    if (statSync(path).size > MAX_BYTES) return null;
-    return JSON.parse(readFileSync(path, 'utf8'));
+    fd = openSync(path, 'r');
+    if (fstatSync(fd).size > MAX_BYTES) return null;
+    return readFileSync(fd, 'utf8');
   } catch {
     return null;
+  } finally {
+    if (fd !== null) closeSync(fd);
   }
 }
 
-function readText(path: string): string | null {
+function readJson(path: string): unknown {
+  const text = readText(path);
+  if (text === null) return null;
   try {
-    if (statSync(path).size > MAX_BYTES) return null;
-    return readFileSync(path, 'utf8');
+    return JSON.parse(text);
   } catch {
     return null;
   }
