@@ -93,6 +93,32 @@ export type GuardResult<T, D> =
   // Riskbound was unreachable and this guard is set to fail open.
   | { ran: true; outcome: 'fail_open'; decisionId: null; value: T };
 
+// ---- What a tool sent back.
+
+export interface ResultCheckInput {
+  // The registered name of the agent the result is for.
+  agent: string;
+  tool: string;
+  // The decision that allowed the call, when there was one.
+  decisionId?: string;
+  // What the tool sent back, by name: up to 8 texts of 50,000 characters.
+  // Read and hashed by Riskbound, never stored.
+  text: Record<string, string>;
+  // Set when the result was longer than what is sent here.
+  truncated?: boolean;
+}
+
+export interface ResultCheck {
+  // deliver: the result may go to the agent. withhold: it must not.
+  outcome: 'deliver' | 'withhold';
+  // The rules that withheld it, or why it could not be judged.
+  reasons: string[];
+  // What was found, as codes and places. Never the text.
+  findings: { code: string; where: string; count: number }[];
+  // Whether the check is in the evidence log.
+  recorded: boolean;
+}
+
 // ---- Traces: the steps of one agent run.
 
 export type StepKind = 'model' | 'retrieval' | 'tool' | 'guardrail' | 'agent' | 'other';

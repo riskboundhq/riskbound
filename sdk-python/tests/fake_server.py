@@ -72,6 +72,11 @@ class FakeRiskbound:
     result: Callable[[Any], Reply] = lambda body: (200, decision("allow", "executed"))
     # What POST /v1/runs/steps answers.
     steps: Callable[[Any], Reply] = steps_accepted
+    # What POST /v1/results/check answers.
+    check: Callable[[Any], Reply] = lambda body: (
+        200,
+        {"outcome": "deliver", "reasons": [], "findings": [], "recorded": False},
+    )
     # Seconds to wait before answering, to test timeouts.
     delay: float = 0.0
     requests: list[Request] = field(default_factory=list)
@@ -82,6 +87,8 @@ class FakeRiskbound:
             return self.decide(body)
         if method == "POST" and path == "/v1/runs/steps":
             return self.steps(body)
+        if method == "POST" and path == "/v1/results/check":
+            return self.check(body)
         if method == "POST" and path.endswith("/result"):
             return self.result(body)
         if method == "GET" and path.startswith("/v1/decisions/"):

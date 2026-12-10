@@ -102,3 +102,12 @@ def test_async_background_reports_finish_on_drain(server: Server, fake: FakeRisk
 
     asyncio.run(main())
     assert fake.of("POST", "/result")[0].body == {"status": "executed"}
+
+
+def test_async_check_result(server: Server, fake: FakeRiskbound) -> None:
+    answer = asyncio.run(
+        client(server).check_result(agent="support-bot", tool="search", text={"page": "x"})
+    )
+    assert answer["outcome"] == "deliver"
+    [ask] = fake.of("POST", "/v1/results/check")
+    assert ask.body == {"agent": "support-bot", "tool": "search", "text": {"page": "x"}}

@@ -121,6 +121,33 @@ Screening knows fixed patterns. It misses a secret with no telling prefix
 and injection that is reworded, and it will find a test card number. Scope
 a rule to the tools where a finding matters.
 
+### Rules about what a tool sends back
+
+Injected wording usually reaches an agent in something it read: a page, an
+email, the answer of another tool. The gateway has every result screened
+before the agent reads it (docs/adr/0037). A rule about results names
+`Action::"receive"`:
+
+```cedar
+// Injected wording in what a tool sent back never reaches the agent.
+@id("no-injected-results")
+forbid (principal, action == Action::"receive", resource)
+when { context.screening.injection };
+
+// A page the agent read must not hand it a secret.
+@id("no-secrets-from-the-web")
+forbid (principal, action == Action::"receive", resource == Tool::"fetch_page")
+when { context.screening.secrets };
+```
+
+- A rule about results sees `context.tool`, `context.agent` and
+  `context.screening`. It does not see the params.
+- Only rules that name `receive` are asked about results. A rule for
+  actions, or for every action, never withholds one.
+- With no rule against it a result is delivered. This is the opposite of
+  an action, where no rule means block: the tool has already run.
+- Withholding a result does not undo what the tool did.
+
 ### `context.run`: what this run has used
 
 When an action names its run, as the SDK's run helper and the gateway do,

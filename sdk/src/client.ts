@@ -10,6 +10,8 @@ import type {
   Decision,
   GuardOptions,
   GuardResult,
+  ResultCheck,
+  ResultCheckInput,
   RiskboundOptions,
   RunOptions,
 } from './types';
@@ -36,6 +38,13 @@ export interface Riskbound {
   // Starts a trace of one agent run: its steps, tied to the decisions made
   // in it. A trace is a record. It never changes what a guard decides.
   run(options: RunOptions): Run;
+
+  // Asks whether what a tool sent back may reach the agent. Riskbound reads
+  // the text for secrets, personal data and injected instructions, and your
+  // rules for Action::"receive" decide. The SDK only carries the answer: on
+  // `withhold`, do not hand the result to the model. It throws when
+  // Riskbound cannot be reached, and then the result was not checked.
+  checkResult(input: ResultCheckInput): Promise<ResultCheck>;
 }
 
 // The SDK never decides anything. It asks the backend, then carries out the
@@ -223,5 +232,13 @@ export function createRiskbound(options: RiskboundOptions): Riskbound {
   return {
     guard: (tool, guardOptions) => guard(tool, guardOptions),
     run: (runOptions) => createRun(runOptions, { call, guard, onError }),
+    checkResult: (input) =>
+      call<ResultCheck>('POST', '/v1/results/check', {
+        agent: input.agent,
+        tool: input.tool,
+        ...(input.decisionId ? { decision_id: input.decisionId } : {}),
+        text: input.text,
+        ...(input.truncated ? { truncated: true } : {}),
+      }),
   };
 }

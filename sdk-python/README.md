@@ -138,6 +138,10 @@ See `../docs/adr/0029-traces.md`.
   sent. Riskbound looks for secrets, personal data and injected wording and
   tells the policy what it found. The text is never stored
   (`../docs/adr/0027-content-screening.md`).
+- `check_result(agent=, tool=, text=)` on the client: asks whether what a
+  tool sent back may reach the agent, before you hand it to the model. On
+  `"withhold"`, do not. Your rules for `Action::"receive"` decide
+  (`../docs/adr/0037-screening-what-tools-return.md`).
 - Requests carry `via: "sdk"`, which the risk score uses
   (`../docs/adr/0010-risk-score.md`).
 - `transport=`, `sleep=` and `clock=` are for tests.
