@@ -35,7 +35,8 @@ const createKeySchema = z.object({
   name: z.string().trim().min(1).max(200),
   // Agent keys call decisions. Admin keys run the tenant. Gateway keys are
   // made under /v1/gateway-keys, since they need their agents.
-  role: z.enum(['agent', 'admin']).default('agent'),
+  // 'feed' reads the security feed and nothing else (docs/adr/0042).
+  role: z.enum(['agent', 'admin', 'feed']).default('agent'),
   // For an agent key: the agents it may act for (docs/adr/0034). Left out,
   // the key may name any agent, unless the organisation refuses such keys.
   agents: boundedArray(agentKey, { max: 200 }).optional(),

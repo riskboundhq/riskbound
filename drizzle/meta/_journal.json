@@ -253,6 +253,13 @@
       "when": 1797120000000,
       "tag": "0037_people",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797130000000,
+      "tag": "0038_passports",
+      "breakpoints": true
     }
   ]
 }

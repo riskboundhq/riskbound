@@ -85,6 +85,12 @@ export class ApiKeyGuard implements CanActivate {
         `This route needs a key with role: ${allowed.join(' or ')}`,
       );
     }
+    // A feed key reads the security feed and nothing else (docs/adr/0042).
+    // A route that names no roles is open to every other key, and closed to
+    // this one, so a new route never widens what a feed key can do.
+    if (principal.role === 'feed' && !allowed) {
+      throw new ForbiddenException('A feed key can only read the feed');
+    }
 
     // An organisation can refuse agent keys that are bound to no agent
     // (docs/adr/0034). Such a key then does nothing at all, whatever it asks.

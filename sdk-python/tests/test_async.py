@@ -8,6 +8,7 @@ import pytest
 from riskbound import (
     AsyncRiskbound,
     GuardResult,
+    PassportRef,
     RiskboundApprovalTimeoutError,
     RiskboundBlockedError,
     RiskboundUnavailableError,
@@ -120,3 +121,31 @@ def test_async_report_tools(server: Server, fake: FakeRiskbound) -> None:
         )
     )
     assert answer["approvedOnly"] is True
+
+
+def test_async_passport_and_check_passport(server: Server, fake: FakeRiskbound) -> None:
+    async def both() -> tuple[str, bool]:
+        rb = client(server)
+        issued = await rb.passport(agent="support-bot", audience="https://tools.example/mcp")
+        answer = await rb.check_passport(
+            passport=issued["passport"], audience="https://tools.example/mcp"
+        )
+        return issued["passport"], answer["admitted"]
+
+    assert asyncio.run(both()) == ("rbp1.abc", False)
+    [ask] = fake.of("POST", "/v1/passports")
+    assert ask.body == {"agent": "support-bot", "audience": "https://tools.example/mcp"}
+
+
+def test_an_async_guard_sends_the_passport_an_action_came_on(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    ref: PassportRef = {"token": "rbp1.abc", "audience": "https://tools.example/mcp"}
+
+    async def act() -> None:
+        guarded = client(server).guard("refund", agent="visitors", passport=ref)
+        await guarded({"amount_minor": 100}, lambda: "done")
+
+    asyncio.run(act())
+    [ask] = fake.of("POST", "/v1/decisions")
+    assert ask.body["passport"] == ref

@@ -10,7 +10,15 @@ import { expect, test } from '@playwright/test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { api, hasRoute, waitFor, type Api } from '../src/api';
-import { GATEWAY_PORT, logs, startGateway, stopGateway } from '../src/stack';
+import { createRiskbound } from '@riskbound/sdk';
+import {
+  createTenant,
+  GATEWAY_PORT,
+  logs,
+  startGateway,
+  stopGateway,
+} from '../src/stack';
+import { apiUrl } from '../src/target';
 import { isLocal, tenant, type Tenant } from '../src/target';
 
 test.describe.configure({ mode: 'serial' });
@@ -22,6 +30,9 @@ let admin: Api;
 let agentKey: string;
 let gatewayKey: { id: string; key: string } | null = null;
 let client: Client;
+// The local agent that outside agents act as when they come on a passport
+// (ADR 0041). Null on a server without passports.
+let visitors: string | null = null;
 
 type ToolResult = { isError?: boolean; content?: Array<{ type: string; text?: string }> };
 const text = (r: unknown) =>
@@ -52,9 +63,18 @@ test.beforeAll(async () => {
 
   const gatewayEnv: Record<string, string> = { PAYMENTS_API_KEY: 'e2e-payments-key' };
   if (await hasRoute(admin, '/v1/gateway-keys')) {
+    if (await hasRoute(admin, '/v1/passports/org')) {
+      visitors = `visitors-${t.runId}`;
+      await admin.post('/v1/agents', {
+        key: visitors,
+        name: 'Outside agents (e2e)',
+        daily_spend_cap_minor: 200_000,
+        rate_per_minute: 300,
+      });
+    }
     const made = await admin.post('/v1/gateway-keys', {
       name: `e2e gateway ${t.runId}`,
-      agents: [t.agent],
+      agents: visitors ? [t.agent, visitors] : [t.agent],
     });
     gatewayKey = { id: made.id, key: made.key };
     gatewayEnv.RISKBOUND_API_KEY = made.key;
@@ -89,6 +109,8 @@ test.beforeAll(async () => {
             keySha256: createHash('sha256').update(agentKey).digest('hex'),
           },
         ],
+        // Outside agents are admitted on a passport made for this address.
+        ...(visitors ? { passports: { audience: mcpUrl.href, agent: visitors } } : {}),
       },
     },
     gatewayEnv,
@@ -445,6 +467,120 @@ test("8f4. a person approves an agent's tools, and only approved tools are offer
     });
     // The gateway hears on the next listing.
     await client.listTools();
+  }
+});
+
+test("8f5. another organisation's agent is admitted on its passport, and stopped by its own side", async ({
+  page,
+}) => {
+  test.skip(!visitors, 'this server has no passports');
+  // The other organisation: its own tenant, policy and agent on this server.
+  const made = createTenant([`E2E Partner ${t.runId}`]);
+  expect(made.code, made.stderr).toBe(0);
+  const partnerKey = /Admin key: (\S+)/.exec(made.stdout)![1]!;
+  const partner = api(partnerKey);
+  const stored = await partner.post('/v1/policies', {
+    source: '@id("anything")\npermit (principal, action == Action::"act", resource);',
+    note: 'e2e partner',
+  });
+  await partner.post(`/v1/policies/${stored.version}/activate`, { actor: 'e2e' });
+  await partner.post('/v1/agents', { key: 'partner-bot', name: 'Partner bot (e2e)' });
+  const partnerOrg = (await partner.get('/v1/passports/org')).org.id as string;
+  expect(partnerOrg).toMatch(/^org_[a-z2-7]{20}$/);
+
+  // Its agent asks its own Riskbound for a passport made for this gateway.
+  const issue = () =>
+    createRiskbound({ apiKey: partnerKey, baseUrl: apiUrl }).passport({
+      agent: 'partner-bot',
+      audience: mcpUrl.href,
+    });
+  const connect = async (passport: string) => {
+    const visitor = new Client({ name: 'partner-agent', version: '1.0.0' });
+    await visitor.connect(
+      new StreamableHTTPClientTransport(mcpUrl, {
+        requestInit: { headers: { authorization: `Bearer ${passport}` } },
+      }),
+    );
+    return visitor;
+  };
+
+  // Nobody is admitted yet, so the gateway refuses it.
+  const first = await issue();
+  expect(first.statement.org).toEqual({ id: partnerOrg, name: `E2E Partner ${t.runId}` });
+  await expect(connect(first.passport)).rejects.toThrow();
+
+  // The host admits that organisation, by its id.
+  await admin.raw('PUT', '/v1/passports/admission', { mode: 'listed', actor: 'e2e' });
+  const listed = await admin.raw('POST', '/v1/passports/admission/orgs', {
+    org_id: partnerOrg,
+    label: 'Our partner',
+    actor: 'e2e',
+  });
+  expect(listed.status).toBe(200);
+
+  const visitor = await connect((await issue()).passport);
+  try {
+    const { tools } = await visitor.listTools();
+    expect(tools.map((x) => x.name)).toContain('refund_payment');
+    const order = `partner_${t.runId}`;
+    const refunded = (await visitor.callTool({
+      name: 'refund_payment',
+      arguments: { order_id: order, amount_cents: 4000, currency: 'USD' },
+    })) as ToolResult;
+    expect(refunded.isError ?? false).toBe(false);
+    expect((await toolCalls()).some((c) => c.order_id === order)).toBe(true);
+
+    // The host's record says whose agent it was: the decision is for its
+    // own agent for visitors, and the passport is on the Passports page.
+    const decisions: Array<{ agent: string; outcome: string }> = await admin.get(
+      '/v1/decisions?limit=5',
+    );
+    expect(decisions[0]).toMatchObject({ agent: visitors, outcome: 'allow' });
+    const admission = await admin.get('/v1/passports/admission');
+    expect(admission.seen[0]).toMatchObject({
+      orgId: partnerOrg,
+      agent: 'partner-bot',
+      admitted: true,
+    });
+
+    await page.goto('/login');
+    await page.getByLabel('Your name').fill('E2E Reviewer');
+    await page.getByLabel('Admin API key').fill(t.adminKey);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/login/);
+    await page.goto('/passports');
+    await expect(page.getByTestId('org-id')).toContainText('org_');
+    await expect(page.getByTestId('admitted-orgs')).toContainText('Our partner');
+    await expect(page.getByTestId('passports-seen')).toContainText('Admitted');
+    await expect(page.getByTestId('passport-preview')).toContainText('actions checked');
+    // Shown, not only sent: the page streams in, and a picture taken too
+    // early shows it still loading.
+    await expect(page.getByTestId('passports-seen')).toBeVisible();
+    await expect(page.getByTestId('passport-preview')).toBeVisible();
+    if (process.env.E2E_SHOTS) {
+      await page.screenshot({
+        path: `${process.env.E2E_SHOTS}/passports.png`,
+        fullPage: true,
+      });
+    }
+
+    // The partner stops its own agent. Its next action here is blocked at
+    // once, before the tool is reached, whatever the host's policy says.
+    await partner.post('/v1/agents/partner-bot/status', {
+      status: 'paused',
+      actor: 'e2e',
+    });
+    const stopped = `partner_stopped_${t.runId}`;
+    const after = (await visitor.callTool({
+      name: 'refund_payment',
+      arguments: { order_id: stopped, amount_cents: 4000, currency: 'USD' },
+    })) as ToolResult;
+    expect(after.isError).toBe(true);
+    expect(text(after)).toContain('passport_holder_stopped');
+    expect((await toolCalls()).some((c) => c.order_id === stopped)).toBe(false);
+  } finally {
+    await visitor.close().catch(() => undefined);
+    await admin.raw('PUT', '/v1/passports/admission', { mode: 'none', actor: 'e2e' });
   }
 });
 

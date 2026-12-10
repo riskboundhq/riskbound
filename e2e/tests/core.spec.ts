@@ -1080,7 +1080,7 @@ test('5i. a person is added, adds a passkey from their link and signs in as them
       await page.getByLabel('Your name').fill('E2E Reviewer');
       await page.getByLabel('Admin API key').fill(t.adminKey);
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-      await expect(page.getByRole('alert')).toContainText('sign in with a passkey');
+      await expect(page.getByText('Use Sign in with a passkey')).toBeVisible();
       expect((await admin.raw('GET', '/v1/agents')).status).toBe(200);
     } finally {
       // Off again, so the flows after this one can use the key.
@@ -1097,6 +1097,63 @@ test('5i. a person is added, adds a passkey from their link and signs in as them
       if (p.email === email) await admin.raw('POST', `/v1/people/${p.id}/remove`, {});
     }
   }
+});
+
+test('5j. a security tool reads the feed with a key that can do nothing else', async () => {
+  const admin = api(t.adminKey);
+  test.skip(!(await hasRoute(admin, '/v1/feed')), 'this server has no feed');
+  const made = await admin.post('/v1/keys', {
+    name: `e2e siem ${t.runId}`,
+    role: 'feed',
+  });
+  expect(made.key).toMatch(/^rb_feed_/);
+  const tool = api(made.key);
+
+  // Everything so far, a page at a time, from the start.
+  type Item = { seq: number; type: string; category: string; severity: string };
+  const items: Item[] = [];
+  let after = 0;
+  for (;;) {
+    const page = await tool.get(`/v1/feed?after=${after}&limit=100`);
+    items.push(...page.items);
+    after = page.next;
+    if (!page.more) break;
+  }
+  const seqs = items.map((i) => i.seq);
+  expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+  expect(new Set(seqs).size).toBe(seqs.length);
+  // The earlier flows are in it: a blocked refund, an approval, an alert.
+  expect(items.some((i) => i.type === 'decision.made' && i.severity === 'medium')).toBe(
+    true,
+  );
+  expect(items.some((i) => i.type === 'approval.resolved')).toBe(true);
+  expect(items.some((i) => i.type === 'alert.raised')).toBe(true);
+  // Nothing an action carried: no order of any flow, and no params.
+  const all = JSON.stringify(items);
+  expect(all).not.toContain('"params"');
+  expect(all).not.toContain(`_${t.runId}_`);
+  expect(all).not.toContain('order_id');
+
+  // The key reads the feed and nothing else.
+  for (const path of [
+    '/v1/agents',
+    '/v1/decisions',
+    '/v1/events/export',
+    '/v1/auth/key',
+  ]) {
+    expect((await tool.raw('GET', path)).status, path).toBe(403);
+  }
+  expect(
+    (
+      await tool.raw('POST', '/v1/decisions', {
+        agent: t.agent,
+        tool: 'refund',
+        params: { amount_minor: 100 },
+      })
+    ).status,
+  ).toBe(403);
+  await admin.post(`/v1/keys/${made.id}/revoke`, { actor: 'e2e' });
+  expect((await tool.raw('GET', '/v1/feed')).status).toBe(401);
 });
 
 test('6. the kill switch stops everything, and releasing it lets work go on', async () => {

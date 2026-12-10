@@ -15,6 +15,9 @@ import type {
   RiskboundOptions,
   ToolsReport,
   ToolsStanding,
+  IssuedPassport,
+  PassportCheck,
+  PassportRequest,
   RunOptions,
 } from './types';
 
@@ -54,6 +57,17 @@ export interface Riskbound {
   // The SDK only carries the answer: where approved tools only is on, do
   // not offer or call a tool that is not approved.
   reportTools(input: ToolsReport): Promise<ToolsStanding>;
+
+  // Asks Riskbound for a passport for an agent: a short signed statement of
+  // who runs it and what stands behind it, to show at one place. An agent's
+  // own key gets its own agent's passport.
+  passport(input: PassportRequest): Promise<IssuedPassport>;
+
+  // For the side that is shown a passport: asks Riskbound whether it is
+  // genuine, in date, made for this place, and from an organisation this one
+  // admits. The gateway does this for you. The SDK only carries the answer:
+  // do not serve a passport that is not admitted.
+  checkPassport(input: { passport: string; audience: string }): Promise<PassportCheck>;
 }
 
 // The SDK never decides anything. It asks the backend, then carries out the
@@ -182,6 +196,10 @@ export function createRiskbound(options: RiskboundOptions): Riskbound {
           screen: callOptions.screen,
           run_id: linked?.runId,
           step_id: linked?.stepId,
+          passport:
+            typeof guardOptions.passport === 'function'
+              ? guardOptions.passport()
+              : guardOptions.passport,
         });
       } catch (err) {
         if (err instanceof RiskboundUnavailableError && failMode === 'open') {
@@ -254,6 +272,17 @@ export function createRiskbound(options: RiskboundOptions): Riskbound {
         agent: input.agent,
         server: input.server,
         tools: input.tools,
+      }),
+    passport: (input) =>
+      call<IssuedPassport>('POST', '/v1/passports', {
+        agent: input.agent,
+        audience: input.audience,
+        ...(input.minutes ? { minutes: input.minutes } : {}),
+      }),
+    checkPassport: (input) =>
+      call<PassportCheck>('POST', '/v1/passports/check', {
+        passport: input.passport,
+        audience: input.audience,
       }),
   };
 }

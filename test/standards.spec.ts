@@ -120,6 +120,9 @@ describe('evidence per item', () => {
     await t.refund(60_000, { customer_email: 'x@example.com' }); // block by policy
     await t.agents.setKillSwitch(t.tenantId, true, 'on-call', 'drill');
     await t.refund(1_000); // block: kill switch
+    // The kill switch raised an alert, which is one more event on the record
+    // (docs/adr/0042).
+    await t.alerts.settled();
     return t;
   }
 
@@ -211,7 +214,7 @@ describe('evidence per item', () => {
       value: 0,
     });
     const log = report.controls.find((c) => c.control === 'decision-log')!;
-    expect(log.figures).toContainEqual({ label: 'Events in the window', value: 8 });
+    expect(log.figures).toContainEqual({ label: 'Events in the window', value: 9 });
   });
 
   it('leaves out events before the window', async () => {
@@ -222,7 +225,7 @@ describe('evidence per item', () => {
     expect(log.status).toBe('no_activity');
     expect(log.figures).toContainEqual({ label: 'Events in the window', value: 0 });
     // The chain is still checked over the whole log.
-    expect(report.evidenceLog.checked).toBe(8);
+    expect(report.evidenceLog.checked).toBe(9);
   });
 
   it('answers not found for a framework it does not map', async () => {

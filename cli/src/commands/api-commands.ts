@@ -620,3 +620,45 @@ export async function attackTest(
   );
   return report.holds;
 }
+
+interface FeedPage {
+  items: { seq: number }[];
+  next: number;
+  more: boolean;
+}
+
+// How long `feed --follow` waits when nothing is new.
+const FEED_WAIT_MS = 5000;
+
+// Prints the security feed as JSON lines: one item on each line, oldest
+// first, with nothing an action carried. For a log collector, or a look at
+// what just happened. It reads and changes nothing. `polls` is for tests:
+// how many times --follow asks before it stops.
+export async function feed(
+  ctx: Context,
+  opts: { dir: string; after?: number; category?: string; follow?: boolean; polls?: number },
+): Promise<number> {
+  const api = apiFor(ctx, opts.dir);
+  let after = opts.after ?? 0;
+  for (let asked = 0; ; ) {
+    const query = new URLSearchParams({ after: String(after), limit: '1000' });
+    if (opts.category) query.set('category', opts.category);
+    let page: FeedPage;
+    try {
+      page = await api.request<FeedPage>('GET', `/v1/feed?${query.toString()}`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        throw new CliError(
+          'This Riskbound server has no feed. Run `riskbound upgrade` to get a newer server.',
+        );
+      }
+      throw err;
+    }
+    asked += 1;
+    for (const item of page.items) ctx.io.out(JSON.stringify(item));
+    after = page.next;
+    if (page.more) continue;
+    if (!opts.follow || (opts.polls !== undefined && asked >= opts.polls)) return after;
+    await ctx.sleep(FEED_WAIT_MS);
+  }
+}

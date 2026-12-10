@@ -108,6 +108,7 @@ riskbound policy push refunds.cedar
 | `quickstart [--agent <name>]` | Makes a starter refund policy live if no policy is, registers a sample agent with a key, and checks three sample refunds as that agent: one allowed, one held, one blocked. Prints the two variables an agent needs |
 | `scan [folder] [--json] [--gateway-host <host>] [--fail-on-uncovered]` | Lists the tool servers and agent code in a folder and says which have Riskbound in front. Reads files on this machine only: no account, no server, nothing sent anywhere. Says where a secret is written in a config file, without printing it |
 | `attack-test [--json]` | Tries known attacks against your live policy and setup and says what got through, with the fix. Changes nothing and calls no tool. Exits 1 if a check that must pass failed. A fixed list, not a proof |
+| `feed [--after <seq>] [--category <list>] [--follow]` | Prints the security feed as JSON lines, oldest first: decisions, approvals, alerts, sign-ins and changes, with nothing an action carried. `--follow` keeps reading. Reads only |
 | `keys create --agent <name>` | Registers the agent if it is new and makes a key for it. The key works for that agent and no other. Shown once |
 | `keys list [--json]` | Every key of the tenant: admin, agent and gateway, with the agents each may act for |
 | `policy test <file> --tool <tool> [--params <json>] [--expect <outcome>]` | Tries a Cedar file with the simulator. Nothing is stored |

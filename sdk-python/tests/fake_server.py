@@ -92,6 +92,14 @@ class FakeRiskbound:
                 "approvedOnly": True,
                 "tools": [{"name": t["name"], "status": "new"} for t in body["tools"]],
             }
+        if method == "POST" and path == "/v1/passports":
+            return 200, {
+                "passport": "rbp1.abc",
+                "expiresAt": "2030-01-01T00:00:00.000Z",
+                "statement": {"agent": {"name": body["agent"]}, "audience": body["audience"]},
+            }
+        if method == "POST" and path == "/v1/passports/check":
+            return 200, {"admitted": False, "reason": "org_not_listed", "passport": None}
         if method == "POST" and path == "/v1/results/check":
             return self.check(body)
         if method == "POST" and path.endswith("/result"):

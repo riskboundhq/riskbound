@@ -39,12 +39,12 @@ result = await refund({"amount_minor": 48000, "currency": "USD"}, do_refund_asyn
 
 ## What happens for each outcome
 
-| Outcome | What the SDK does |
-|---|---|
-| `allow` | Runs the action and reports the result |
+| Outcome     | What the SDK does                                                                                                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `allow`     | Runs the action and reports the result                                                                                                                                                                        |
 | `ask_human` | Waits for a person, polling every `approval_poll_interval` seconds. Runs on approval; raises `RiskboundBlockedError` on rejection or expiry, `RiskboundApprovalTimeoutError` after `approval_timeout` seconds |
-| `dry_run` | Runs the `dry_run=` handler you passed, never the real action. Without a handler, policy never offers a dry run, and if it does anyway the call is blocked |
-| `block` | Raises `RiskboundBlockedError`. The action does not run |
+| `dry_run`   | Runs the `dry_run=` handler you passed, never the real action. Without a handler, policy never offers a dry run, and if it does anyway the call is blocked                                                    |
+| `block`     | Raises `RiskboundBlockedError`. The action does not run                                                                                                                                                       |
 
 ## When Riskbound cannot be reached
 
@@ -128,6 +128,34 @@ longer than 16,000 characters is cut short when sent. Its length and hash
 are always those of the whole text.
 
 See `../docs/adr/0029-traces.md`.
+
+## Passports
+
+A passport is a short signed statement from Riskbound about an agent, to
+show another organisation on the same Riskbound server before it lets the
+agent use its tools.
+
+```python
+issued = rb.passport(agent="support-bot", audience="https://tools.partner.example/mcp")
+# Send issued["passport"] as the Bearer token to the other side's gateway.
+```
+
+It lasts 15 minutes unless you pass `minutes`, 60 at most, and works only
+at the place it was made for.
+
+The side that is shown one asks Riskbound whether it is admitted. The
+gateway does this for you. Without it:
+
+```python
+answer = rb.check_passport(passport=token, audience=audience)
+if not answer["admitted"]:
+    raise PermissionError(answer["reason"])
+
+refund = rb.guard("refund", agent="visitors", passport={"token": token, "audience": audience})
+```
+
+The passport gets the agent in. Your policy still decides each action, and
+reads the passport as `context.passport`.
 
 ## Other options
 

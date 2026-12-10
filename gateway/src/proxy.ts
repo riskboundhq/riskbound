@@ -38,6 +38,10 @@ export interface GatewayOptions {
   // The only tools this agent sees and may call. Defaults to
   // config.allowedTools. Undefined means every tool.
   allowedTools?: string[];
+  // For a session opened on a passport (ADR 0041): the passport as it is
+  // now, sent with every decision so Riskbound checks it again and the
+  // policy can read it. Such a session never fails open.
+  passport?: () => { token: string; audience: string };
   // Set when several gateway servers share one upstream client. The caller
   // then forwards the upstream's tool list changes to each of them.
   sharedUpstream?: boolean;
@@ -547,7 +551,9 @@ export function createGatewayServer(options: GatewayOptions): Server {
 
       const guarded = riskbound.guard(decision.tool, {
         agent,
-        failMode: config.riskbound.failMode,
+        // An outside agent is never let through unchecked.
+        failMode: options.passport ? 'closed' : config.riskbound.failMode,
+        passport: options.passport,
       });
 
       const started = performance.now();

@@ -294,7 +294,15 @@ export class AlertsService {
         and(eq(alerts.tenantId, tenantId), eq(alerts.id, id), eq(alerts.status, 'open')),
       )
       .returning();
-    if (row) return view(row);
+    if (row) {
+      await this.record(tenantId, now, 'alert.resolved', {
+        alert_id: row.id,
+        kind: row.kind,
+        agent: row.agentKey || null,
+        actor,
+      });
+      return view(row);
+    }
     const [existing] = await this.db
       .select()
       .from(alerts)
@@ -611,6 +619,25 @@ export class AlertsService {
     return row?.n ?? 0;
   }
 
+  // Puts an alert's opening or closing on the record, where the feed for
+  // security tools reads it (docs/adr/0042). The summary of an alert holds
+  // counts, codes and names, never an action. If the record cannot be
+  // written the alert still stands: people are told either way.
+  private async record(
+    tenantId: string,
+    now: Date,
+    type: 'alert.raised' | 'alert.resolved',
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      await this.db.transaction((tx) =>
+        this.eventLog.append(tx, now, { tenantId, type, decisionId: null, payload }),
+      );
+    } catch (err) {
+      console.error(`${type} could not be recorded`, err);
+    }
+  }
+
   // Opens an alert, or adds to the one already open for this kind and
   // agent. People are told only when it opens.
   private async raise(tenantId: string, c: Candidate): Promise<void> {
@@ -641,6 +668,13 @@ export class AlertsService {
       })
       .returning({ id: alerts.id, occurrences: alerts.occurrences });
     if (!row || row.occurrences !== 1) return;
+    await this.record(tenantId, now, 'alert.raised', {
+      alert_id: row.id,
+      kind: c.kind,
+      agent: c.agent || null,
+      summary: c.summary,
+      decision_id: c.decisionId,
+    });
     await this.notifier.notify({
       tenantId,
       id: row.id,

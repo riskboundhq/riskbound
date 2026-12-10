@@ -28,10 +28,13 @@ describe('signing on append', () => {
     });
     await t.decisions.reportResult(t.tenantId, d.id, { status: 'executed' });
     await t.agents.setKillSwitch(t.tenantId, true, 'on-call', 'drill');
+    // The kill switch raises an alert, and an alert is on the record too
+    // (docs/adr/0042).
+    await t.alerts.settled();
 
     const { keyId } = await t.signer!.publicKey();
     const rows = await rowsOf(t);
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(6);
     for (const row of rows) {
       expect(row.signature).toMatch(/^[A-Za-z0-9+/]+=*$/);
       expect(row.signingKeyId).toBe(keyId);
@@ -41,13 +44,13 @@ describe('signing on append', () => {
     const { endpoint, standalone } = await checkBoth(t);
     expect(endpoint).toMatchObject({
       ok: true,
-      checked: 5,
+      checked: 6,
       brokenAtSeq: null,
       problem: null,
       fullySigned: true,
-      signatures: { signed: 5, unsigned: 0, invalid: 0, keyIds: [keyId] },
+      signatures: { signed: 6, unsigned: 0, invalid: 0, keyIds: [keyId] },
     });
-    expect(standalone).toMatchObject({ ok: true, checked: 5, signed: 5, invalid: 0 });
+    expect(standalone).toMatchObject({ ok: true, checked: 6, signed: 6, invalid: 0 });
   });
 
   it('leaves what is hashed unchanged: the hash ignores the signature columns', async () => {

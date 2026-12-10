@@ -56,7 +56,10 @@ test('1. create-tenant makes a tenant and prints its admin key once', async () =
   const admin = api(t.adminKey);
   const tenantRow = await admin.get('/v1/tenant');
   expect(tenantRow).toMatchObject({ id: t.tenantId, name, killSwitch: false });
-  expect(await admin.get('/v1/auth/key')).toMatchObject({ tenantId: t.tenantId, role: 'admin' });
+  expect(await admin.get('/v1/auth/key')).toMatchObject({
+    tenantId: t.tenantId,
+    role: 'admin',
+  });
 
   // A second run with the same name, in any case, creates nothing.
   const again = createTenant(['--name', name.toUpperCase()]);
@@ -67,7 +70,9 @@ test('1. create-tenant makes a tenant and prints its admin key once', async () =
   expect(createTenant([]).code).toBe(2);
 
   // A made-up key gets nowhere.
-  expect((await api('rb_admin_not_a_real_key').raw('GET', '/v1/tenant')).status).toBe(401);
+  expect((await api('rb_admin_not_a_real_key').raw('GET', '/v1/tenant')).status).toBe(
+    401,
+  );
 });
 
 test('2. set a policy: store a version, make it live, register the agent', async () => {
@@ -89,11 +94,16 @@ test('2. set a policy: store a version, make it live, register the agent', async
   expect(JSON.stringify(sim)).toContain('ask_human');
 
   await admin.post(`/v1/policies/${stored.version}/activate`, { actor: 'E2E Setup' });
-  const versions: Array<{ version: number; active: boolean }> = await admin.get('/v1/policies');
-  expect(versions.filter((v) => v.active).map((v) => v.version)).toEqual([stored.version]);
+  const versions: Array<{ version: number; active: boolean }> =
+    await admin.get('/v1/policies');
+  expect(versions.filter((v) => v.active).map((v) => v.version)).toEqual([
+    stored.version,
+  ]);
 
   // A policy with a syntax error is refused and changes nothing.
-  const bad = await admin.raw('POST', '/v1/policies', { source: 'permit (principal, action' });
+  const bad = await admin.raw('POST', '/v1/policies', {
+    source: 'permit (principal, action',
+  });
   expect(bad.status).toBe(400);
 
   // The agent, with the daily cap and rate from the use case. The rate is
@@ -132,7 +142,10 @@ test('2b. make the agent its own key with the key routes', async () => {
 
   // An agent key decides, nothing more: no admin routes, no making keys.
   const agentApi = api(made.key);
-  expect(await agentApi.get('/v1/auth/key')).toMatchObject({ tenantId: t.tenantId, role: 'agent' });
+  expect(await agentApi.get('/v1/auth/key')).toMatchObject({
+    tenantId: t.tenantId,
+    role: 'agent',
+  });
   expect((await agentApi.raw('GET', '/v1/tenant')).status).toBe(403);
   expect((await agentApi.raw('POST', '/v1/keys', { name: 'more' })).status).toBe(403);
 

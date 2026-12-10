@@ -39,6 +39,14 @@ const decideSchema = z.object({
     .string()
     .regex(/^[0-9a-f]{16}$/)
     .optional(),
+  // The passport of an outside agent this action is for, and where it was
+  // shown (docs/adr/0041). Checked again before the policy reads it.
+  passport: z
+    .object({
+      token: z.string().min(20).max(12_000),
+      audience: z.string().trim().min(3).max(300).optional(),
+    })
+    .optional(),
 });
 
 const listSchema = z.object({
@@ -82,6 +90,7 @@ export class DecisionsController {
         screen: body.screen,
         runId: body.run_id,
         stepId: body.step_id,
+        passport: body.passport,
       },
       principal,
     );

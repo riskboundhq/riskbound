@@ -6,7 +6,11 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { HEALTH_PATH, type HttpAgent, type ListenConfig } from './config.js';
 import { checkKey, gatewayKeyProblem, type KeyStatus } from './key-check.js';
+import { createRiskbound, RiskboundUnavailableError } from '@riskbound/sdk';
 import { createGatewayServer, endGatewayTrace, type GatewayOptions } from './proxy.js';
+
+// What every passport starts with (ADR 0041).
+const PASSPORT_PREFIX = 'rbp1.';
 
 // What `listen.agents[].keySha256` holds for a key.
 export function hashKey(key: string): string {
@@ -17,7 +21,7 @@ export function hashKey(key: string): string {
 // is made with it. The agents' keys only say who is calling (ADR 0012).
 export type HttpGatewayOptions = Omit<
   GatewayOptions,
-  'agent' | 'allowedTools' | 'sharedUpstream'
+  'agent' | 'allowedTools' | 'sharedUpstream' | 'passport'
 > & {
   // For tests: the clock idle sessions are measured with.
   now?: () => number;
@@ -39,6 +43,10 @@ interface Session {
   // session is open. Decisions use the gateway's own key, not this one.
   key: string;
   agent: string;
+  // Set for a session opened on a passport: whose agent it is, and when the
+  // passport in `key` runs out. `key` then holds the passport, and changes
+  // when the agent shows a newer one.
+  passport?: { holder: string; expiresAt: number };
   // When the last request arrived, and how many POSTs are still running.
   // A long-lived GET stream does not count, so an agent that only listens
   // still goes idle.
@@ -86,6 +94,38 @@ export async function startHttpGateway(
     await session.server.close().catch(() => undefined);
   }
 
+  // Asks Riskbound about a passport, with the gateway's own key. Riskbound
+  // checks the signature, the dates, the place and whether this organisation
+  // admits it. The gateway only carries the answer.
+  const riskbound = createRiskbound({
+    apiKey: options.apiKey,
+    baseUrl: options.config.riskbound.baseUrl,
+    timeoutMs: options.config.riskbound.timeoutMs,
+    fetch: options.fetch,
+  });
+  type Shown =
+    { ok: true; holder: string; expiresAt: number } | { ok: false; reason: string };
+  async function showPassport(token: string): Promise<Shown> {
+    const audience = listen.passports?.audience;
+    if (!audience) return { ok: false, reason: 'not_admitting' };
+    try {
+      const answer = await riskbound.checkPassport({ passport: token, audience });
+      if (!answer.admitted || !answer.passport) {
+        return { ok: false, reason: answer.reason ?? 'refused' };
+      }
+      return {
+        ok: true,
+        holder: `${answer.passport.org.id}/${answer.passport.agent.name}`,
+        expiresAt: Date.parse(answer.passport.expiresAt),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        reason: err instanceof RiskboundUnavailableError ? 'unreachable' : 'refused',
+      };
+    }
+  }
+
   let checking = false;
   async function recheckKeys() {
     if (checking) return;
@@ -103,8 +143,27 @@ export async function startHttpGateway(
           return;
         }
       }
+      // A passport is shown to Riskbound again, so a holder that was
+      // stopped, or an organisation taken off the list, loses its session.
+      await Promise.all(
+        [...sessions]
+          .filter(([, s]) => s.passport)
+          .map(async ([id, s]) => {
+            if (s.passport!.expiresAt <= Date.now()) {
+              return closeSession(id, 'its passport ran out');
+            }
+            const shown = await showPassport(s.key);
+            if (!shown.ok) {
+              return closeSession(
+                id,
+                `its passport is no longer admitted (${shown.reason})`,
+              );
+            }
+          }),
+      );
       const byKey = new Map<string, string[]>();
       for (const [id, s] of sessions) {
+        if (s.passport) continue;
         byKey.set(s.key, [...(byKey.get(s.key) ?? []), id]);
       }
       await Promise.all(
@@ -159,6 +218,7 @@ export async function startHttpGateway(
       });
     }
     const keyHash = hashKey(key);
+    if (key.startsWith(PASSPORT_PREFIX)) return handlePassport(req, res, key, keyHash);
     const entry = findAgent(listen, keyHash);
     if (!entry) {
       return sendError(res, 401, 'This key is not allowed to use this gateway', {
@@ -239,6 +299,112 @@ export async function startHttpGateway(
       void endGatewayTrace(server);
       if (transport.sessionId && sessions.delete(transport.sessionId)) {
         log(`session closed for agent "${entry.agent}"`);
+      }
+    };
+    await server.connect(transport);
+    await transport.handleRequest(req, res);
+    if (!transport.sessionId) await server.close();
+  }
+
+  // A request that carries a passport in place of a key (ADR 0041).
+  async function handlePassport(
+    req: IncomingMessage,
+    res: ServerResponse,
+    token: string,
+    tokenHash: string,
+  ) {
+    const admit = listen.passports;
+    const refuse = (reason: string) =>
+      reason === 'unreachable'
+        ? sendError(res, 503, 'Riskbound could not be reached to check this passport')
+        : sendError(res, 401, `This passport is not admitted here: ${reason}`, {
+            'www-authenticate': 'Bearer realm="riskbound-gateway", error="invalid_token"',
+          });
+    if (!admit) return refuse('not_admitting');
+
+    const sessionId = req.headers['mcp-session-id'];
+    if (typeof sessionId === 'string') {
+      const session = sessions.get(sessionId);
+      if (!session) return sendError(res, 404, 'Session not found');
+      if (!session.passport) {
+        return sendError(res, 403, 'This session belongs to another key');
+      }
+      if (!sameHash(session.keyHash, tokenHash)) {
+        // A newer passport for the same agent keeps the session. Anyone
+        // else's does not.
+        const shown = await showPassport(token);
+        if (!shown.ok) return refuse(shown.reason);
+        if (shown.holder !== session.passport.holder) {
+          return sendError(res, 403, 'This session belongs to another agent');
+        }
+        session.key = token;
+        session.keyHash = tokenHash;
+        session.passport.expiresAt = shown.expiresAt;
+      } else if (session.passport.expiresAt <= Date.now()) {
+        await closeSession(sessionId, 'its passport ran out');
+        return refuse('expired');
+      }
+      session.lastActivity = now();
+      if (req.method === 'POST') {
+        session.inFlight += 1;
+        res.once('close', () => {
+          session.inFlight -= 1;
+          session.lastActivity = now();
+        });
+      }
+      return session.transport.handleRequest(req, res);
+    }
+
+    // A new session only for a passport Riskbound admits, and only while
+    // the gateway's own key may act for the agent admitted agents act as.
+    const [shown, own] = await Promise.all([
+      showPassport(token),
+      checkKey(options.apiKey, keyCheck),
+    ]);
+    if (!shown.ok) {
+      log(`refused a session on a passport: ${shown.reason}`);
+      return refuse(shown.reason);
+    }
+    const problem = gatewayKeyProblem(own, [admit.agent]);
+    if (problem || !own.live) {
+      log(`refused a session for agent "${admit.agent}": ${problem}`);
+      return sendError(res, 503, 'This gateway cannot act for this agent right now');
+    }
+
+    // Filled in when the session opens. The server reads the passport from
+    // it at each call, so a renewed passport is the one that is sent.
+    const held: { session?: Session } = {};
+    const server = createGatewayServer({
+      ...options,
+      agent: admit.agent,
+      allowedTools: admit.allowedTools ?? options.config.allowedTools,
+      sharedUpstream: true,
+      passport: () => ({
+        token: held.session?.key ?? token,
+        audience: admit.audience,
+      }),
+    });
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (id) => {
+        held.session = {
+          server,
+          transport,
+          keyHash: tokenHash,
+          key: token,
+          agent: admit.agent,
+          passport: { holder: shown.holder, expiresAt: shown.expiresAt },
+          lastActivity: now(),
+          inFlight: 0,
+        };
+        sessions.set(id, held.session);
+        log(`session opened for agent "${admit.agent}" on a passport of ${shown.holder}`);
+      },
+    });
+    server.onclose = () => {
+      void endGatewayTrace(server);
+      if (transport.sessionId && sessions.delete(transport.sessionId)) {
+        log(`session closed for agent "${admit.agent}"`);
       }
     };
     await server.connect(transport);

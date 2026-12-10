@@ -281,6 +281,36 @@ export function buildResultContext(reserved: {
   };
 }
 
+// What the policy reads as context.passport (docs/adr/0041). The passport
+// service fills it for an action that came with a checked passport.
+export interface PassportContext {
+  [key: string]: string | number | boolean;
+  present: boolean;
+  org: string;
+  agent: string;
+  key_bound: boolean;
+  attack_test_run: boolean;
+  attack_test_holds: boolean;
+  attack_test_current: boolean;
+  attack_test_age_days: number;
+  decisions_30d: number;
+  blocked_30d: number;
+}
+
+// An action of the organisation's own agent: no passport.
+export const NO_PASSPORT: PassportContext = {
+  present: false,
+  org: '',
+  agent: '',
+  key_bound: false,
+  attack_test_run: false,
+  attack_test_holds: false,
+  attack_test_current: false,
+  attack_test_age_days: 0,
+  decisions_30d: 0,
+  blocked_30d: 0,
+};
+
 // The context a policy sees: the request params, then the keys Riskbound
 // sets itself. Reserved keys go last so request params cannot overwrite
 // them. The decision pipeline and the simulator both use this, so a
@@ -301,6 +331,9 @@ export function buildPolicyContext(
     // What the run had used before this action (docs/adr/0033). Without
     // one, the context says the action is in no known run.
     run?: RunSeen | null;
+    // The passport an outside agent was admitted on (docs/adr/0041).
+    // Without one, the context says there is none.
+    passport?: PassportContext;
   },
 ): Record<string, CedarValue> {
   return {
@@ -311,6 +344,7 @@ export function buildPolicyContext(
     behaviour: toPolicyContext(reserved.behaviour ?? unavailable()),
     screening: toScreeningContext(reserved.screening ?? screen(params)),
     run: toRunContext(reserved.run),
+    passport: reserved.passport ?? NO_PASSPORT,
   };
 }
 

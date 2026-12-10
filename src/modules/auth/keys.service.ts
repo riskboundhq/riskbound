@@ -19,7 +19,7 @@ export const KEYS = Symbol('KEYS');
 
 // The roles this service makes. A gateway key needs its agents, so
 // GatewayKeysService makes those (ADR 0012).
-export type PlainKeyRole = Extract<ApiKeyRole, 'agent' | 'admin'>;
+export type PlainKeyRole = Extract<ApiKeyRole, 'agent' | 'admin' | 'feed'>;
 
 export interface KeyView {
   id: string;

@@ -220,3 +220,47 @@ export async function setPeopleOnly(_prev: PeopleState, form: FormData): Promise
   refresh();
   return {};
 }
+
+// ---- Passports (ADR 0041): who this organisation admits.
+
+export async function setPassportAdmission(
+  _prev: PeopleState,
+  form: FormData,
+): Promise<PeopleState> {
+  const by = await actor();
+  try {
+    await api.setPassportAdmission(form.get("mode") === "listed" ? "listed" : "none", by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function admitOrg(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  const orgId = String(form.get("org_id") ?? "").trim();
+  const label = String(form.get("label") ?? "").trim();
+  if (!/^org_[a-z2-7]{20}$/.test(orgId)) {
+    return { error: "That is not an organisation id. It starts with org_ and has 24 characters." };
+  }
+  if (!label) return { error: "Give the organisation a name you will know it by." };
+  try {
+    await api.admitOrg(orgId, label, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function removeAdmittedOrg(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  try {
+    await api.removeAdmittedOrg(String(form.get("org_id") ?? ""), by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}

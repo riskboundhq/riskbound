@@ -62,7 +62,11 @@ export function fake(
         body: init?.body ? JSON.parse(String(init.body)) : undefined,
         auth: headers.authorization ?? null,
       });
-      const route = opts.routes?.find((r) => r.method === method && r.path === url.pathname);
+      // A route that names a query answers only that query. One that names
+      // none answers the path whatever the query.
+      const route =
+        opts.routes?.find((r) => r.method === method && r.path === url.pathname + url.search) ??
+        opts.routes?.find((r) => r.method === method && r.path === url.pathname);
       if (!route) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
       return new Response(route.body === undefined ? '' : JSON.stringify(route.body), { status: route.status });
     }) as typeof fetch,

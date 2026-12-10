@@ -38,8 +38,54 @@ export const tenants = pgTable('tenants', {
   // When on, an admin key no longer signs a person in to the dashboard and
   // no longer answers an approval (docs/adr/0040). Off by default.
   peopleOnly: boolean('people_only').notNull().default(false),
+  // The public id this organisation's passports carry (docs/adr/0041). Made
+  // the first time one is asked for.
+  passportOrgId: text('passport_org_id').unique(),
+  // Whether outside agents are admitted on a passport: 'none', or 'listed'
+  // for the organisations in admitted_orgs. Off by default.
+  admitPassports: text('admit_passports')
+    .$type<'none' | 'listed'>()
+    .notNull()
+    .default('none'),
   createdAt: createdAt(),
 });
+
+// The organisations whose agents this one admits on a passport
+// (docs/adr/0041), by their public id.
+export const admittedOrgs = pgTable('admitted_orgs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  orgId: text('org_id').notNull(),
+  label: text('label').notNull(),
+  addedAt: timestamp('added_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+  addedBy: text('added_by').notNull(),
+  removedAt: timestamp('removed_at', { withTimezone: true, mode: 'date' }),
+});
+
+// Each passport shown to this organisation, once, with what was answered.
+export const passportsSeen = pgTable(
+  'passports_seen',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    passportId: text('passport_id').notNull(),
+    orgId: text('org_id').notNull(),
+    orgName: text('org_name').notNull(),
+    agent: text('agent').notNull(),
+    admitted: boolean('admitted').notNull(),
+    reason: text('reason'),
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.passportId] })],
+);
 
 // People who sign in to the dashboard as themselves, with a passkey
 // (docs/adr/0040). Removed, never deleted, so the record still names them.
@@ -363,7 +409,8 @@ export const signingKeys = pgTable('signing_keys', {
 
 // 'gateway' keys belong to a Riskbound gateway and may decide only for the
 // agents they are bound to (ADR 0012).
-export type ApiKeyRole = 'agent' | 'admin' | 'gateway';
+// 'feed' keys read the security feed and nothing else (docs/adr/0042).
+export type ApiKeyRole = 'agent' | 'admin' | 'gateway' | 'feed';
 export type DecisionVia = 'sdk' | 'gateway';
 export type AgentStatus = 'active' | 'paused' | 'killed';
 export type Outcome = 'allow' | 'ask_human' | 'dry_run' | 'block';
@@ -414,6 +461,13 @@ export type EventType =
   | 'person.passkey_removed'
   | 'person.signed_in'
   | 'tenant.people_only_changed'
+  // Passports (docs/adr/0041).
+  | 'passport.issued'
+  | 'passport.presented'
+  | 'passport.admission_changed'
+  // Alerts, so the record and the feed hold them (docs/adr/0042).
+  | 'alert.raised'
+  | 'alert.resolved'
   | 'tenant.approved_tools_only_changed'
   | 'attack_test.ran'
   | 'attack_test.published';

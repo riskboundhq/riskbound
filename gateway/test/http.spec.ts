@@ -71,6 +71,7 @@ async function httpHarness(
     upstream,
     calls,
     requests: riskbound.requests,
+    passportChecks: riskbound.passportChecks,
     keyChecks: riskbound.keyChecks,
     revoked: riskbound.revoked,
     keyCheck: riskbound.keyCheck,
@@ -505,5 +506,169 @@ describe('health route', () => {
         },
       }),
     ).toThrow(/cannot be \/health/);
+  });
+});
+
+// Outside agents, admitted on a passport (ADR 0041). Riskbound says whether
+// a passport is admitted. The gateway carries the answer.
+describe('passports', () => {
+  const AUDIENCE = 'https://tools.example/mcp';
+  const PASSPORT = 'rbp1.first-passport';
+  const admitting = { passports: { audience: AUDIENCE, agent: 'visitors' } };
+
+  async function passportHarness(
+    stub: StubOptions = {},
+    listenOverrides: Record<string, unknown> = admitting,
+  ) {
+    const h = await httpHarness(
+      { passports: () => ({ admitted: true }), ...stub },
+      listenOverrides,
+    );
+    h.keys.gatewayAgents = ['support-bot', 'billing-bot', 'visitors'];
+    return h;
+  }
+
+  it('admits an agent Riskbound admits, as the local agent for visitors', async () => {
+    const { gateway, requests, passportChecks, calls, logs } = await passportHarness({
+      decide: () => ({ outcome: 'allow' }),
+    });
+    const { client } = await connect(gateway.url, PASSPORT);
+    // The passport was shown to Riskbound with the place it must be for.
+    expect(passportChecks[0]).toEqual({ passport: PASSPORT, audience: AUDIENCE });
+    expect(logs.join('\n')).toContain('on a passport of org_partner/their-bot');
+
+    const result = await client.callTool({ name: 'refund_payment', arguments: REFUND });
+    expect(text(result)).toBe('refunded 48000');
+    expect(calls).toHaveLength(1);
+    // The decision is made for the local agent, and carries the passport.
+    const decision = requests.find((r) => r.path === '/v1/decisions');
+    expect(decision?.body).toMatchObject({
+      agent: 'visitors',
+      via: 'gateway',
+      passport: { token: PASSPORT, audience: AUDIENCE },
+    });
+  });
+
+  it('refuses a passport Riskbound does not admit, and says why', async () => {
+    const { gateway } = await passportHarness({
+      passports: () => ({ admitted: false, reason: 'org_not_listed' }),
+    });
+    const res = await fetch(gateway.url, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${PASSPORT}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    });
+    expect(res.status).toBe(401);
+    const refused = (await res.json()) as { error: { message: string } };
+    expect(refused.error.message).toContain('org_not_listed');
+    expect(gateway.sessionCount()).toBe(0);
+  });
+
+  it('refuses every passport when the gateway admits none, or cannot reach Riskbound', async () => {
+    const none = await passportHarness({}, {});
+    await expect(connect(none.gateway.url, PASSPORT)).rejects.toThrow();
+    expect(none.passportChecks).toHaveLength(0);
+
+    const down = await passportHarness({ passports: () => 'down' });
+    const res = await fetch(down.gateway.url, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${PASSPORT}`,
+        'content-type': 'application/json',
+      },
+      body: '{}',
+    });
+    expect(res.status).toBe(503);
+  });
+
+  it('refuses when its own key is not bound to the agent visitors act as', async () => {
+    const h = await passportHarness();
+    h.keys.gatewayAgents = ['support-bot'];
+    await expect(connect(h.gateway.url, PASSPORT)).rejects.toThrow();
+    expect(h.gateway.sessionCount()).toBe(0);
+  });
+
+  it('keeps the session for a newer passport of the same agent, and not for another agent', async () => {
+    const seen: string[] = [];
+    const { gateway, requests } = await passportHarness({
+      decide: () => ({ outcome: 'allow' }),
+      passports: (body) => {
+        seen.push(body.passport);
+        return {
+          admitted: true,
+          agent: body.passport.includes('other') ? 'other-bot' : 'their-bot',
+        };
+      },
+    });
+    const { client, transport } = await connect(gateway.url, PASSPORT);
+    const sessionId = transport.sessionId!;
+    const post = (token: string) =>
+      fetch(gateway.url, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'mcp-session-id': sessionId,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list', params: {} }),
+      });
+
+    // Another agent's passport does not get this session.
+    expect((await post('rbp1.other-agent')).status).toBe(403);
+    // A newer passport of the same agent does. Riskbound was asked about it.
+    expect((await post('rbp1.second-passport')).status).toBe(200);
+    expect(seen).toEqual([PASSPORT, 'rbp1.other-agent', 'rbp1.second-passport']);
+    expect(gateway.sessionCount()).toBe(1);
+
+    // Each decision carries the passport the agent showed last.
+    await client.callTool({ name: 'refund_payment', arguments: REFUND });
+    const sent = requests.filter((r) => r.path === '/v1/decisions');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({ passport: { token: PASSPORT } });
+  });
+
+  it('closes the session when the passport stops being admitted', async () => {
+    let admitted = true;
+    const { gateway, logs } = await passportHarness(
+      { passports: () => ({ admitted, reason: 'holder_stopped' }) },
+      { ...admitting, keyCheckIntervalMs: 20 },
+    );
+    await connect(gateway.url, PASSPORT);
+    expect(gateway.sessionCount()).toBe(1);
+    admitted = false;
+    await vi.waitFor(() => expect(gateway.sessionCount()).toBe(0));
+    expect(logs.join('\n')).toContain('no longer admitted (holder_stopped)');
+  });
+
+  it('closes the session when the passport runs out', async () => {
+    const { gateway, logs } = await passportHarness(
+      {
+        passports: () => ({
+          admitted: true,
+          expiresAt: new Date(Date.now() + 60).toISOString(),
+        }),
+      },
+      { ...admitting, keyCheckIntervalMs: 20 },
+    );
+    await connect(gateway.url, PASSPORT);
+    await vi.waitFor(() => expect(gateway.sessionCount()).toBe(0));
+    expect(logs.join('\n')).toContain('its passport ran out');
+  });
+
+  it('never fails open for an outside agent', async () => {
+    const h = await httpHarness(
+      { passports: () => ({ admitted: true }), decide: () => 503 },
+      admitting,
+    );
+    h.keys.gatewayAgents = ['visitors'];
+    const { client } = await connect(h.gateway.url, PASSPORT);
+    const result = await client.callTool({ name: 'refund_payment', arguments: REFUND });
+    expect(result.isError).toBe(true);
+    expect(h.calls).toHaveLength(0);
   });
 });

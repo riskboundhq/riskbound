@@ -22,6 +22,9 @@ from ._types import (
     Decision,
     FailMode,
     GuardResult,
+    IssuedPassport,
+    PassportCheck,
+    PassportRef,
     ReportResultMode,
     ResultCheck,
     ToolReport,
@@ -119,6 +122,7 @@ class _Core:
         idempotency_key: Optional[str],
         screen: Optional[Mapping[str, str]] = None,
         link: Optional[tuple[str, str]] = None,
+        passport: Optional[PassportRef] = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {
             "agent": agent,
@@ -135,6 +139,10 @@ class _Core:
         # The run and step this call belongs to, when the caller keeps a trace.
         if link is not None:
             body["run_id"], body["step_id"] = link
+        # The passport an outside agent's action came on. Riskbound checks it
+        # again before the policy reads it.
+        if passport is not None:
+            body["passport"] = dict(passport)
         return body
 
     def result_body(self, status: str, detail: Optional[str]) -> dict[str, Any]:
@@ -209,9 +217,23 @@ class Riskbound:
         )
         self._sleep = sleep or time.sleep
 
-    def guard(self, tool: str, *, agent: str, fail_mode: Optional[FailMode] = None) -> Guard:
-        """Returns a function that asks Riskbound before running an action."""
-        return Guard(self, tool, agent, _check_guard(agent, fail_mode, self._core))
+    def guard(
+        self,
+        tool: str,
+        *,
+        agent: str,
+        fail_mode: Optional[FailMode] = None,
+        passport: Optional[PassportRef] = None,
+    ) -> Guard:
+        """Returns a function that asks Riskbound before running an action.
+
+        passport: for the side that admits an outside agent, the passport
+        the action came on and where it was shown. Riskbound checks it again
+        and blocks the action if it does not check out.
+        """
+        return Guard(
+            self, tool, agent, _check_guard(agent, fail_mode, self._core), passport=passport
+        )
 
     def run(
         self,
@@ -290,6 +312,37 @@ class Riskbound:
             ),
         )
 
+    def passport(
+        self, *, agent: str, audience: str, minutes: Optional[int] = None
+    ) -> IssuedPassport:
+        """Asks Riskbound for a passport for an agent.
+
+        A passport is a short signed statement of who runs the agent and
+        what stands behind it, to show at one place. audience: where it will
+        be shown, such as the address of the other side's gateway. minutes:
+        how long it lasts, 15 by default and 60 at most. An agent's own key
+        gets its own agent's passport.
+        """
+        body: dict[str, Any] = {"agent": agent, "audience": audience}
+        if minutes is not None:
+            body["minutes"] = minutes
+        return cast(IssuedPassport, self._core.send("POST", "/v1/passports", body))
+
+    def check_passport(self, *, passport: str, audience: str) -> PassportCheck:
+        """Asks Riskbound whether a passport shown to you is admitted.
+
+        It checks that the passport is genuine, in date, made for this
+        place, and from an organisation yours admits. The SDK only carries
+        the answer: do not serve a passport that is not admitted. The
+        gateway does this for you.
+        """
+        return cast(
+            PassportCheck,
+            self._core.send(
+                "POST", "/v1/passports/check", {"passport": passport, "audience": audience}
+            ),
+        )
+
     def _wait_for_approval(self, decision: Decision) -> Decision:
         core = self._core
         deadline = core.clock() + core.approval_timeout
@@ -338,11 +391,13 @@ class Guard:
         agent: str,
         fail_mode: FailMode,
         trace: Optional[Trace] = None,
+        passport: Optional[PassportRef] = None,
     ) -> None:
         self._client = client
         self.tool = tool
         self.agent = agent
         self.fail_mode: FailMode = fail_mode
+        self._passport = passport
         # Set for a guard made by a run. Each call is then one tool step.
         self._trace = trace
 
@@ -392,6 +447,7 @@ class Guard:
                         idempotency_key,
                         screen,
                         link,
+                        self._passport,
                     ),
                 ),
             )
@@ -562,8 +618,18 @@ class AsyncRiskbound:
         # before they finish.
         self._pending: set[asyncio.Task[None]] = set()
 
-    def guard(self, tool: str, *, agent: str, fail_mode: Optional[FailMode] = None) -> AsyncGuard:
-        return AsyncGuard(self, tool, agent, _check_guard(agent, fail_mode, self._core))
+    def guard(
+        self,
+        tool: str,
+        *,
+        agent: str,
+        fail_mode: Optional[FailMode] = None,
+        passport: Optional[PassportRef] = None,
+    ) -> AsyncGuard:
+        """See Riskbound.guard."""
+        return AsyncGuard(
+            self, tool, agent, _check_guard(agent, fail_mode, self._core), passport=passport
+        )
 
     def run(
         self,
@@ -611,6 +677,24 @@ class AsyncRiskbound:
                 "POST",
                 "/v1/tools/seen",
                 {"agent": agent, "server": server, "tools": [dict(t) for t in tools]},
+            ),
+        )
+
+    async def passport(
+        self, *, agent: str, audience: str, minutes: Optional[int] = None
+    ) -> IssuedPassport:
+        """Asks Riskbound for a passport for an agent. See Riskbound.passport."""
+        body: dict[str, Any] = {"agent": agent, "audience": audience}
+        if minutes is not None:
+            body["minutes"] = minutes
+        return cast(IssuedPassport, await self._send("POST", "/v1/passports", body))
+
+    async def check_passport(self, *, passport: str, audience: str) -> PassportCheck:
+        """Asks Riskbound whether a passport is admitted. See Riskbound.check_passport."""
+        return cast(
+            PassportCheck,
+            await self._send(
+                "POST", "/v1/passports/check", {"passport": passport, "audience": audience}
             ),
         )
 
@@ -673,11 +757,13 @@ class AsyncGuard:
         agent: str,
         fail_mode: FailMode,
         trace: Optional[Trace] = None,
+        passport: Optional[PassportRef] = None,
     ) -> None:
         self._client = client
         self.tool = tool
         self.agent = agent
         self.fail_mode: FailMode = fail_mode
+        self._passport = passport
         # Set for a guard made by a run. Each call is then one tool step.
         self._trace = trace
 
@@ -765,6 +851,7 @@ class AsyncGuard:
                         idempotency_key,
                         screen,
                         link,
+                        self._passport,
                     ),
                 ),
             )
