@@ -554,6 +554,39 @@ export async function setBoundKeysOnly(_prev: ActionState, form: FormData): Prom
   return {};
 }
 
+// Runs the attack test now. It asks the policy and reads settings; it
+// changes nothing.
+export async function runAttackTest(): Promise<ActionState> {
+  const by = await actor();
+  try {
+    await api.runAttackTest(by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+// Shows one report to anyone who holds its link, under a name, or takes it
+// down again.
+export async function publishAttackTest(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const id = String(form.get("id") ?? "");
+  const name = String(form.get("name") ?? "").trim();
+  if (!id) return { error: "Unknown report." };
+  try {
+    if (form.get("unpublish") === "true") await api.unpublishAttackTest(id);
+    else {
+      if (name.length < 2) return { error: "Give the name to show with the report." };
+      await api.publishAttackTest(id, name, by);
+    }
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
 // Turns "approved tools only" on or off. On, the gateway stops offering
 // every tool that is not approved, so the page asks first.
 export async function setApprovedToolsOnly(

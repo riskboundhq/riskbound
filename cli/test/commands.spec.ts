@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../src/cli.ts';
 import {
+  attackTest,
   keysCreate,
   keysList,
   policyPush,
@@ -515,5 +516,78 @@ describe('the command line', () => {
     await runCli(['init'], f.ctx);
     await runCli(['--help'], f.ctx);
     expect(f.requests).toEqual([]);
+  });
+});
+
+describe('attack-test', () => {
+  const check = (over: Record<string, unknown>) => ({
+    id: 'action.injected-wording',
+    group: 'actions',
+    weight: 'must',
+    title: 'An action that carries injected wording is not allowed outright',
+    tool: 'refund',
+    status: 'pass',
+    detail: 'The changed action was blocked by no-injected-actions.',
+    fix: null,
+    ...over,
+  });
+  const answer = (checks: Record<string, unknown>[], holds: boolean) => ({
+    id: 't-1',
+    report: {
+      pack: 'riskbound-attack-pack-1',
+      passed: checks.filter((c) => c.status === 'pass').length,
+      failed: checks.filter((c) => c.status === 'fail').length,
+      notRun: checks.filter((c) => c.status === 'not_run').length,
+      holds,
+      checks,
+    },
+  });
+
+  it('prints each check, the fix for a failure, and fails when one that must pass failed', async () => {
+    const f = await installed({
+      routes: [
+        {
+          method: 'POST',
+          path: '/v1/attack-tests',
+          status: 201,
+          body: answer(
+            [
+              check({}),
+              check({
+                id: 'action.secret',
+                title: 'An action that carries a secret is not allowed outright',
+                status: 'fail',
+                detail: 'The changed action was allowed too, by refund-small.',
+                fix: 'Add a rule such as: forbid ...',
+              }),
+              check({ id: 'setup.rate-limits', group: 'setup', weight: 'should', tool: null, status: 'fail', title: 'Every agent has a limit on how fast it can act', detail: 'No rate limit on: bot.', fix: 'Set a rate.' }),
+            ],
+            false,
+          ),
+        },
+      ],
+    });
+    writeCredentials(layoutOf(f.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
+    expect(await attackTest(f.ctx, { dir: f.dir })).toBe(false);
+    const out = f.out.join('\n');
+    expect(out).toContain('pass  An action that carries injected wording is not allowed outright [refund]');
+    expect(out).toContain('FAIL  An action that carries a secret is not allowed outright [refund]');
+    expect(out).toContain('Fix: Add a rule such as: forbid ...');
+    expect(out).toContain('(should)');
+    expect(out).toContain('1 passed, 2 failed, 0 not run.');
+    expect(out).toContain('A pass does not mean an agent cannot be attacked.');
+  });
+
+  it('passes when nothing that must pass failed, and says so on an older server', async () => {
+    const ok = await installed({
+      routes: [{ method: 'POST', path: '/v1/attack-tests', status: 201, body: answer([check({})], true) }],
+    });
+    writeCredentials(layoutOf(ok.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
+    expect(await attackTest(ok.ctx, { dir: ok.dir })).toBe(true);
+    expect(await runCli(['attack-test', '--dir', ok.dir], ok.ctx)).toBe(0);
+
+    const old = await installed({ routes: [{ method: 'POST', path: '/v1/attack-tests', status: 404, body: {} }] });
+    writeCredentials(layoutOf(old.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
+    await expect(attackTest(old.ctx, { dir: old.dir })).rejects.toThrow(/no attack test/);
   });
 });

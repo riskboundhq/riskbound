@@ -14,6 +14,7 @@ import type {
   BehaviourOverview,
   ChainCheck,
   AgentTool,
+  AttackTest,
   BindingRule,
   ToolsRule,
   ValueChecked,
@@ -216,6 +217,20 @@ export const api = {
       method: "POST",
       body: { name, role, actor, ...(agents?.length ? { agents } : {}) },
     }),
+  // Attack tests, newest first. Null on a backend from before them.
+  attackTests: () =>
+    callApi<{ tests: AttackTest[] }>("/v1/attack-tests")
+      .then((r) => r.tests)
+      .catch(() => null),
+  runAttackTest: (actor: string) =>
+    callApi<AttackTest>("/v1/attack-tests", { method: "POST", body: { actor } }),
+  publishAttackTest: (id: string, name: string, actor: string) =>
+    callApi<AttackTest>(`/v1/attack-tests/${id}/publish`, {
+      method: "POST",
+      body: { name, actor },
+    }),
+  unpublishAttackTest: (id: string) =>
+    callApi<AttackTest>(`/v1/attack-tests/${id}/unpublish`, { method: "POST", body: {} }),
   // The tools agents are offered, as the gateway reported them. Null on a
   // backend from before approved tools.
   tools: () =>

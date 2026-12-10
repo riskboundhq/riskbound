@@ -123,6 +123,10 @@ async function twoTenants() {
     await t.appDb.execute(sql`
       insert into saml_assertions (tenant_id, key, expires_at)
       values (${tenantId}, ${`assertion-${tenantId}`}, '2030-01-01T00:00:00Z')`);
+    // attack_tests (ADR 0039).
+    await t.appDb.execute(sql`
+      insert into attack_tests (tenant_id, pack, ran_by, passed, failed, not_run, report)
+      values (${tenantId}, 'pack', 'test', 1, 0, 0, '{}'::jsonb)`);
     // agent_tools, through the real path (ADR 0038).
     await new ToolsService({ db: t.appDb, eventLog: t.eventLog, clock: t.clock }).seen(
       tenantId,

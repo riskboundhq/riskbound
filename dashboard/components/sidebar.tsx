@@ -11,12 +11,13 @@ import {
   Inbox,
   KeyRound,
   LayoutDashboard,
-  type LucideIcon,
   ListChecks,
   ListTree,
   ScrollText,
   ShieldAlert,
+  Swords,
   Umbrella,
+  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -78,6 +79,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
     links: [
       { href: "/evidence", label: "Evidence", icon: FileCheck2 },
       { href: "/standards", label: "Standards", icon: BadgeCheck },
+      { href: "/attack-test", label: "Attack test", icon: Swords, adminOnly: true },
       // Enterprise: only when the Insure pages are in this build.
       ...(DASHBOARD_EE ? [{ href: "/insure", label: "Insure", icon: Umbrella }] : []),
     ],

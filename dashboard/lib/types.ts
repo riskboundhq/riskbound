@@ -27,6 +27,37 @@ export interface KeyView {
 }
 
 // GET and PUT /v1/keys/binding-rule: whether the organisation only accepts
+// One check of an attack test (ADR 0039).
+export interface AttackCheck {
+  id: string;
+  group: "actions" | "results" | "setup";
+  // must: a failure is a hole. should: a failure is a weaker setup.
+  weight: "must" | "should";
+  title: string;
+  tool: string | null;
+  status: "pass" | "fail" | "not_run";
+  detail: string;
+  fix: string | null;
+}
+
+export interface AttackTest {
+  id: string;
+  ranAt: string;
+  ranBy: string;
+  report: {
+    pack: string;
+    policyVersion: number | null;
+    passed: number;
+    failed: number;
+    notRun: number;
+    // True when no check of weight "must" failed.
+    holds: boolean;
+    checks: AttackCheck[];
+  };
+  signature: { digestSha256: string; keyId: string } | null;
+  published: { id: string; name: string; at: string } | null;
+}
+
 // A tool an agent is offered, as the gateway last reported it.
 // approved: as a person approved it. new: never approved. changed: approved
 // once, and its definition is different now.
