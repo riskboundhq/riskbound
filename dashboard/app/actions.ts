@@ -516,7 +516,7 @@ export async function createKey(_prev: KeyState, form: FormData): Promise<KeySta
   const role = String(form.get("role") ?? "agent");
   if (!name) return { error: "Give the key a name, so it can be told apart later." };
   if (name.length > 200) return { error: "The name is longer than 200 characters." };
-  if (role !== "agent" && role !== "admin" && role !== "gateway") {
+  if (role !== "agent" && role !== "admin" && role !== "gateway" && role !== "feed") {
     return { error: "Unknown role." };
   }
   try {
@@ -545,6 +545,9 @@ export async function createKey(_prev: KeyState, form: FormData): Promise<KeySta
   } catch (err) {
     if (err instanceof ApiError && err.code === "sso_required") {
       return { error: "Your organisation requires SSO. Sign in with SSO to make keys." };
+    }
+    if (err instanceof ApiError && err.code === "person_required") {
+      return { error: "Sign in with your passkey to make keys. An admin key cannot make more." };
     }
     return { error: message(err) };
   }

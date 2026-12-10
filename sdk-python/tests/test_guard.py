@@ -9,6 +9,7 @@ import pytest
 
 from riskbound import (
     GuardResult,
+    PassportRef,
     Riskbound,
     RiskboundApprovalTimeoutError,
     RiskboundBlockedError,
@@ -399,3 +400,33 @@ def test_report_tools_sends_the_hashes_and_returns_each_standing(
         "server": "payments",
         "tools": [{"name": "refund", "hash": "a" * 64, "description": "Refund an order"}],
     }
+
+
+def test_passport_asks_for_one_and_check_passport_carries_the_answer(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    issued = client(server).passport(agent="support-bot", audience="https://tools.example/mcp")
+    assert issued["passport"] == "rbp1.abc"
+    [ask] = fake.of("POST", "/v1/passports")
+    assert ask.body == {"agent": "support-bot", "audience": "https://tools.example/mcp"}
+
+    client(server).passport(agent="support-bot", audience="https://tools.example/mcp", minutes=5)
+    assert fake.of("POST", "/v1/passports")[1].body["minutes"] == 5
+
+    answer = client(server).check_passport(
+        passport="rbp1.abc", audience="https://tools.example/mcp"
+    )
+    assert answer == {"admitted": False, "reason": "org_not_listed", "passport": None}
+    [shown] = fake.of("POST", "/v1/passports/check")
+    assert shown.body == {"passport": "rbp1.abc", "audience": "https://tools.example/mcp"}
+
+
+def test_a_guard_sends_the_passport_an_action_came_on(server: Server, fake: FakeRiskbound) -> None:
+    ref: PassportRef = {"token": "rbp1.abc", "audience": "https://tools.example/mcp"}
+    guarded = client(server).guard("refund", agent="visitors", passport=ref)
+    guarded({"amount_minor": 100}, lambda: "done")
+    [ask] = fake.of("POST", "/v1/decisions")
+    assert ask.body["passport"] == ref
+    # Without one, nothing is sent.
+    client(server).guard("refund", agent="support-bot")({"amount_minor": 100}, lambda: "done")
+    assert "passport" not in fake.of("POST", "/v1/decisions")[1].body

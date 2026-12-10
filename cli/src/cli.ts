@@ -5,6 +5,7 @@ import {
   keysList,
   policyPush,
   attackTest,
+  feed,
   policyReplay,
   policyTest,
   quickstart,
@@ -59,6 +60,11 @@ Use it
                         injected wording, secrets, a hundred times the largest amount,
                         a tool no rule names. Nothing is changed and no tool is
                         called. Exits 1 if a check that must pass failed
+  feed [--after <seq>] [--category <list>] [--follow]
+                        Print the security feed as JSON lines, oldest first:
+                        decisions, approvals, alerts, sign-ins and changes,
+                        with nothing an action carried. --follow keeps
+                        reading. Pipe it to your log collector
   keys create --agent <name> [--name <label>]
                         Make a key for one agent (registers the agent if new).
                         The key works for that agent and no other
@@ -294,6 +300,29 @@ export async function runCli(argv: string[], ctx: Context): Promise<number> {
       noExtra(positionals, 0, 'riskbound attack-test [--json]');
       const holds = await attackTest(ctx, { dir: dirOf(values), json: values.json === true });
       return holds ? 0 : 1;
+    }
+    case 'feed': {
+      const { values, positionals } = parse(rest, {
+        after: { type: 'string' },
+        category: { type: 'string' },
+        follow: { type: 'boolean' },
+      });
+      if (values.help) return help(ctx);
+      noExtra(positionals, 0, 'riskbound feed [--after <seq>] [--category <list>] [--follow]');
+      const after = values.after === undefined ? 0 : Number(values.after);
+      if (!Number.isInteger(after) || after < 0) {
+        throw new CliError('--after must be a whole number, 0 or more.', 2);
+      }
+      const next = await feed(ctx, {
+        dir: dirOf(values),
+        after,
+        category: str(values.category),
+        follow: values.follow === true,
+      });
+      // Where to start next time, kept off standard output so the output
+      // stays one JSON item on each line.
+      ctx.io.err(`Read up to ${next}. Next time: riskbound feed --after ${next}`);
+      return 0;
     }
     case 'keys': {
       const [sub, ...args] = rest;

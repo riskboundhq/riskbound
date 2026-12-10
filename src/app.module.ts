@@ -74,6 +74,10 @@ import {
   PeopleController,
   PeopleSignInController,
 } from './modules/people/people.controller';
+import { FeedController } from './modules/feed/feed.controller';
+import { FEED, FeedService } from './modules/feed/feed.service';
+import { PassportController } from './modules/passport/passport.controller';
+import { PASSPORTS, PassportService } from './modules/passport/passport.service';
 import { PEOPLE, PeopleService } from './modules/people/people.service';
 import { GATEWAY_KEYS, GatewayKeysService } from './modules/auth/gateway-keys.service';
 import { KEYS, KeysService } from './modules/auth/keys.service';
@@ -167,6 +171,8 @@ const CONTROLLERS = [
   ToolsController,
   PeopleSignInController,
   PeopleController,
+  PassportController,
+  FeedController,
   AttackTestController,
   VerifiedController,
   ApprovalsController,
@@ -402,6 +408,27 @@ const PROVIDERS: Provider[] = [
       new KeysService(db, clock, eventLog, rule),
   },
   {
+    // A feed for security tools: the record, in order, cut down to what a
+    // log collector should hold (docs/adr/0042).
+    provide: FEED,
+    inject: [DB, RATE_LIMITER],
+    useFactory: (db: Db, limiter: RateLimiter) => new FeedService({ db, limiter }),
+  },
+  {
+    // A passport for an agent, and admitting an outside agent on one
+    // (docs/adr/0041). Off on a server that signs nothing.
+    provide: PASSPORTS,
+    inject: [DB, CLOCK, EVENT_LOG, RATE_LIMITER, EVENT_SIGNER, SIGNING_KEYS],
+    useFactory: (
+      db: Db,
+      clock: Clock,
+      eventLog: EventLog,
+      limiter: RateLimiter,
+      signer: EventSigner | null,
+      keys: SigningKeyStore,
+    ) => new PassportService({ db, clock, eventLog, limiter, signer, keys }),
+  },
+  {
     // People who sign in to the dashboard as themselves, with a passkey
     // (docs/adr/0040). Off until DASHBOARD_URL says where the dashboard is.
     provide: PEOPLE,
@@ -590,6 +617,7 @@ const PROVIDERS: Provider[] = [
       EVENT_LOG,
       BEHAVIOUR,
       ALERTS,
+      PASSPORTS,
     ],
     useFactory: (
       db: Db,
@@ -601,8 +629,10 @@ const PROVIDERS: Provider[] = [
       eventLog: EventLog,
       behaviour: BehaviourService,
       alerts: AlertsService,
+      passports: PassportService,
     ) =>
       new DecisionsService({
+        passports,
         db,
         policies,
         limiter,

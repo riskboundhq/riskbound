@@ -45,6 +45,18 @@ export interface StubOptions {
   // a status number to fail it. Left out, the stub is a Riskbound from
   // before approved tools and answers 404.
   tools?: () => { approvedOnly: boolean; status?: Record<string, string> } | number;
+  // How POST /v1/passports/check answers a passport. Return 'down' as if
+  // the network failed for this route only. Left out, the stub is a
+  // Riskbound from before passports and answers 404.
+  passports?: (body: { passport: string; audience: string }) =>
+    | {
+        admitted: boolean;
+        reason?: string;
+        org?: string;
+        agent?: string;
+        expiresAt?: string;
+      }
+    | 'down';
 }
 
 const json = (status: number, body: unknown) =>
@@ -65,6 +77,8 @@ export function riskboundStub(options: StubOptions = {}) {
     server: string;
     tools: { name: string; hash: string; description?: string }[];
   }> = [];
+  // Passports shown, kept apart as well.
+  const passportChecks: Array<{ passport: string; audience: string }> = [];
   // Keys Riskbound treats as revoked, and whether the key check route is
   // down. Tests change these while sessions are open.
   const revoked = new Set<string>();
@@ -98,6 +112,22 @@ export function riskboundStub(options: StubOptions = {}) {
         tenantId: keys.tenants.get(key) ?? 'tenant_1',
         role,
         ...(role === 'gateway' ? { agents: keys.gatewayAgents } : {}),
+      });
+    }
+    if (url.pathname === '/v1/passports/check') {
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      passportChecks.push(body);
+      if (!options.passports) return json(404, { message: 'not found' });
+      const answer = options.passports(body);
+      if (answer === 'down') throw new TypeError('fetch failed');
+      return json(200, {
+        admitted: answer.admitted,
+        reason: answer.admitted ? null : (answer.reason ?? 'org_not_listed'),
+        passport: {
+          org: { id: answer.org ?? 'org_partner', name: 'Partner Co' },
+          agent: { name: answer.agent ?? 'their-bot' },
+          expiresAt: answer.expiresAt ?? new Date(Date.now() + 15 * 60_000).toISOString(),
+        },
       });
     }
     if (url.pathname === '/v1/tools/seen') {
@@ -188,7 +218,16 @@ export function riskboundStub(options: StubOptions = {}) {
     return json(404, { message: 'not found' });
   }) as typeof fetch;
 
-  return { requests, keyChecks, toolReports, revoked, keyCheck, keys, fetch: fetchImpl };
+  return {
+    requests,
+    keyChecks,
+    toolReports,
+    passportChecks,
+    revoked,
+    keyCheck,
+    keys,
+    fetch: fetchImpl,
+  };
 }
 
 // A small payments server standing in for a real MCP tool server.

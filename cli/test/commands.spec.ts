@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { runCli } from '../src/cli.ts';
 import {
   attackTest,
+  feed,
   keysCreate,
   keysList,
   policyPush,
@@ -589,5 +590,45 @@ describe('attack-test', () => {
     const old = await installed({ routes: [{ method: 'POST', path: '/v1/attack-tests', status: 404, body: {} }] });
     writeCredentials(layoutOf(old.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
     await expect(attackTest(old.ctx, { dir: old.dir })).rejects.toThrow(/no attack test/);
+  });
+});
+
+describe('feed', () => {
+  const item = (seq: number) => ({ seq, type: 'decision.made', summary: `item ${seq}` });
+
+  it('prints one item on each line, reads every page, and says where it stopped', async () => {
+    const f = await installed({
+      routes: [
+        { method: 'GET', path: '/v1/feed?after=0&limit=1000', status: 200, body: { items: [item(1), item(2)], next: 2, more: true } },
+        { method: 'GET', path: '/v1/feed?after=2&limit=1000', status: 200, body: { items: [item(3)], next: 3, more: false } },
+      ],
+    });
+    writeCredentials(layoutOf(f.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
+    // Only what the feed prints from here on.
+    f.out.length = 0;
+    expect(await runCli(['feed', '--dir', f.dir], f.ctx)).toBe(0);
+    expect(f.out.map((line) => JSON.parse(line).seq)).toEqual([1, 2, 3]);
+    expect(f.err.join('\n')).toContain('riskbound feed --after 3');
+  });
+
+  it('starts where it is told, keeps to the categories asked for, and follows', async () => {
+    const f = await installed({
+      routes: [
+        { method: 'GET', path: '/v1/feed?after=7&limit=1000&category=alert', status: 200, body: { items: [item(9)], next: 9, more: false } },
+        { method: 'GET', path: '/v1/feed?after=9&limit=1000&category=alert', status: 200, body: { items: [], next: 9, more: false } },
+      ],
+    });
+    writeCredentials(layoutOf(f.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
+    f.out.length = 0;
+    expect(await feed(f.ctx, { dir: f.dir, after: 7, category: 'alert', follow: true, polls: 2 })).toBe(9);
+    expect(f.out).toHaveLength(1);
+    expect(f.requests.filter((r) => r.path.startsWith('/v1/feed')).length).toBe(2);
+    await expect(runCli(['feed', '--after', 'x', '--dir', f.dir], f.ctx)).rejects.toThrow(/whole number/);
+  });
+
+  it('says so on a server with no feed', async () => {
+    const f = await installed({ routes: [{ method: 'GET', path: '/v1/feed?after=0&limit=1000', status: 404, body: {} }] });
+    writeCredentials(layoutOf(f.dir), { adminKey: 'rb_admin_x', savedAt: 'x' });
+    await expect(feed(f.ctx, { dir: f.dir })).rejects.toThrow(/no feed/);
   });
 });

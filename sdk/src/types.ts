@@ -66,6 +66,11 @@ export interface GuardOptions {
   // The registered name of the agent that is acting.
   agent: string;
   failMode?: FailMode;
+  // For the side that admits an outside agent: the passport the action
+  // came on, and where it was shown. Riskbound checks it again before the
+  // policy reads it, and blocks the action if it does not check out. A
+  // function is read at each call, for a passport that is renewed.
+  passport?: PassportRef | (() => PassportRef | undefined);
 }
 
 export interface CallOptions<D> {
@@ -142,6 +147,76 @@ export interface ToolsStanding {
   // approved: as a person approved it. new: never approved. changed:
   // approved once, and different now.
   tools: { name: string; status: 'approved' | 'new' | 'changed' }[];
+}
+
+// ---- Passports: a signed statement about an agent, to show another
+// organisation on the same Riskbound server.
+
+export interface PassportRef {
+  // The passport as it was handed over. It starts with "rbp1.".
+  token: string;
+  // Where it was shown. A passport made for another place is refused.
+  audience?: string;
+}
+
+export interface PassportRequest {
+  // The registered name of the agent the passport is for.
+  agent: string;
+  // Where it will be shown: the address of the other side's gateway, say.
+  audience: string;
+  // How long it lasts. 15 by default, 60 at most.
+  minutes?: number;
+}
+
+// What a passport states. Facts Riskbound held when it signed, none of
+// them a promise about what the agent will do.
+export interface PassportStatement {
+  kind: string;
+  id: string;
+  issuedAt: string;
+  expiresAt: string;
+  audience: string;
+  // `name` is what the organisation calls itself. Nobody checked it.
+  org: { id: string; name: string };
+  agent: { name: string; title: string; registeredAt: string };
+  // Whether it was asked for with a key that acts for this agent only.
+  keyBound: boolean;
+  policy: { version: number; liveSince: string | null } | null;
+  controls: { boundKeysOnly: boolean; approvedToolsOnly: boolean; peopleOnly: boolean };
+  attackTest: {
+    pack: string;
+    ranAt: string;
+    policyVersion: number | null;
+    passed: number;
+    failed: number;
+    notRun: number;
+    holds: boolean;
+    current: boolean;
+  } | null;
+  record: {
+    days: number;
+    decisions: number;
+    allowed: number;
+    held: number;
+    blocked: number;
+  };
+}
+
+export interface IssuedPassport {
+  // Hand this to the other side, as a Bearer token to its gateway.
+  passport: string;
+  expiresAt: string;
+  statement: PassportStatement;
+}
+
+export interface PassportCheck {
+  admitted: boolean;
+  // Why not, as a code: expired, wrong_audience, bad_signature,
+  // holder_stopped, not_admitting, org_not_listed and others.
+  reason: string | null;
+  // What the passport says. Null when it could not be read. When the
+  // signature failed, do not believe it.
+  passport: PassportStatement | null;
 }
 
 // ---- Traces: the steps of one agent run.

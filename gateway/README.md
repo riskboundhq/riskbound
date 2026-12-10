@@ -6,9 +6,9 @@ configuration points at the gateway instead of the tool server.
 
 Each side speaks stdio or MCP Streamable HTTP, in any mix:
 
-| Side | stdio | Streamable HTTP |
-|---|---|---|
-| Agent to gateway | The agent starts the gateway (the default) | The gateway listens on a port (`listen`) |
+| Side                   | stdio                                                   | Streamable HTTP                                |
+| ---------------------- | ------------------------------------------------------- | ---------------------------------------------- |
+| Agent to gateway       | The agent starts the gateway (the default)              | The gateway listens on a port (`listen`)       |
 | Gateway to tool server | The gateway starts the tool server (`upstream.command`) | The gateway connects to a URL (`upstream.url`) |
 
 ```
@@ -17,11 +17,11 @@ Each side speaks stdio or MCP Streamable HTTP, in any mix:
                      +--> Riskbound: allow, ask a human, or block
 ```
 
-| Outcome | What the agent sees |
-|---|---|
-| allow | The tool's real result |
+| Outcome     | What the agent sees                                                                                         |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| allow       | The tool's real result                                                                                      |
 | ask a human | The call is held until someone approves or rejects it in the dashboard. Progress is reported while it waits |
-| block | An error result saying why. The tool is never called |
+| block       | An error result saying why. The tool is never called                                                        |
 
 Lists, resources and prompts pass straight through. The design is in
 `../docs/adr/0006-the-gateway-is-an-mcp-proxy.md`.
@@ -74,18 +74,18 @@ config, or if Riskbound cannot say.
 }
 ```
 
-| Field | Meaning |
-|---|---|
-| `agent` | The registered agent this gateway acts for over stdio. Not used over HTTP |
-| `riskbound.baseUrl` | The Riskbound backend |
-| `riskbound.apiKeyEnv` | Environment variable holding the gateway key, in both modes. Default `RISKBOUND_API_KEY`. Never put the key in the file |
-| `riskbound.failMode` | `closed` (default): if Riskbound cannot be reached, the tool is not called |
-| `upstream` | The real tool server. Either `command` (with `args`, `env`, `cwd`) to start it, where `${NAME}` in `env` is read from the gateway's environment, or `url` (with `headers`) to connect to it. See below |
-| `readOnlyTools` | Tools forwarded without a check. Keep it to lookups |
-| `allowedTools` | Optional. The only tools the agent sees and may call. Read-only tools must be listed too. Any other tool is refused by the gateway, without asking Riskbound or calling the tool |
-| `listen` | Optional. Serve MCP over HTTP instead of stdio. See below |
-| `traces` | Optional. Records each tool call as a step of a run. On by default, with hashes only. See below |
-| `tools` | Optional per tool: the name policy sees, and params copied from arguments (dot paths work) |
+| Field                 | Meaning                                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `agent`               | The registered agent this gateway acts for over stdio. Not used over HTTP                                                                                                                              |
+| `riskbound.baseUrl`   | The Riskbound backend                                                                                                                                                                                  |
+| `riskbound.apiKeyEnv` | Environment variable holding the gateway key, in both modes. Default `RISKBOUND_API_KEY`. Never put the key in the file                                                                                |
+| `riskbound.failMode`  | `closed` (default): if Riskbound cannot be reached, the tool is not called                                                                                                                             |
+| `upstream`            | The real tool server. Either `command` (with `args`, `env`, `cwd`) to start it, where `${NAME}` in `env` is read from the gateway's environment, or `url` (with `headers`) to connect to it. See below |
+| `readOnlyTools`       | Tools forwarded without a check. Keep it to lookups                                                                                                                                                    |
+| `allowedTools`        | Optional. The only tools the agent sees and may call. Read-only tools must be listed too. Any other tool is refused by the gateway, without asking Riskbound or calling the tool                       |
+| `listen`              | Optional. Serve MCP over HTTP instead of stdio. See below                                                                                                                                              |
+| `traces`              | Optional. Records each tool call as a step of a run. On by default, with hashes only. See below                                                                                                        |
+| `tools`               | Optional per tool: the name policy sees, and params copied from arguments (dot paths work)                                                                                                             |
 
 With no mapping, a tool is checked under its own name and its arguments are
 the params.
@@ -157,11 +157,11 @@ recorded by the gateway.
 { "traces": { "enabled": true, "content": "none" } }
 ```
 
-| `content` | What happens to the arguments and the result of each call |
-|---|---|
-| `none` (default) | Hashed in the gateway. The text never leaves it |
-| `screen` | Also sent to Riskbound, which reads it for secrets, personal data and injected wording, records what it found, and drops it |
-| `store` | Also kept for a reviewer, if your organisation has turned storing on. A text with a secret in it is never kept |
+| `content`        | What happens to the arguments and the result of each call                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `none` (default) | Hashed in the gateway. The text never leaves it                                                                             |
+| `screen`         | Also sent to Riskbound, which reads it for secrets, personal data and injected wording, records what it found, and drops it |
+| `store`          | Also kept for a reviewer, if your organisation has turned storing on. A text with a secret in it is never kept              |
 
 Recording is best effort. If the steps cannot be sent, the gateway logs it
 and tool calls go on exactly as before: every call is still checked, and
@@ -187,9 +187,9 @@ tool call is checked first, and only a call that was allowed is sent on.
 }
 ```
 
-| Field | Meaning |
-|---|---|
-| `upstream.url` | The tool server's MCP endpoint. It must be `https`. Plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`. A user name or password in the URL is refused |
+| Field              | Meaning                                                                                                                                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upstream.url`     | The tool server's MCP endpoint. It must be `https`. Plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`. A user name or password in the URL is refused  |
 | `upstream.headers` | Optional. Sent on every request to the tool server. Every value must take its secret from the gateway's environment as `${NAME}`. A value written into the file is refused |
 
 The rules:
@@ -267,6 +267,45 @@ The gateway never stores keys, only their hashes. Print the hash of a key:
 printf %s "$AGENT_KEY" | riskbound-gateway hash-key
 ```
 
+### Admit outside agents on a passport
+
+Another organisation's agent can use your tools without a key of yours, on
+a passport: a short signed statement from Riskbound about who runs the
+agent and what stands behind it (ADR 0041). Both organisations must be on
+the same Riskbound server.
+
+```json
+{
+  "listen": {
+    "port": 8300,
+    "passports": {
+      "audience": "https://tools.example.com/mcp",
+      "agent": "visitors"
+    }
+  }
+}
+```
+
+- `audience` is this gateway's public address. A passport made for another
+  place is refused.
+- `agent` is one of your own registered agents. Admitted agents act as it,
+  so your policy, limits and record apply. The gateway's own key must be
+  bound to it.
+- `agents` can be left out, for a gateway that serves only outside agents.
+
+The outside agent sends its passport as the Bearer token. The gateway
+shows it to Riskbound, which answers whether your organisation admits it:
+turn admission on and list the organisation on the dashboard's Passports
+page first. The gateway only carries the answer.
+
+Every decision in such a session carries the passport. Riskbound checks it
+again and hands it to your policy as `context.passport`, so the policy,
+not the passport, decides each action. The session closes when the
+passport runs out, when its holder is stopped, or when you take the
+organisation off your list. A newer passport of the same agent keeps the
+session. A session opened on a passport never fails open, whatever
+`failMode` says.
+
 ### Revoked keys and idle sessions
 
 A hash in the config is not enough on its own: a revoked key still has the
@@ -287,10 +326,10 @@ A session with no request for `listen.idleTimeoutMs` is closed. A call that
 is still running, such as one waiting for approval, keeps it open. The agent
 opens a new session when it comes back, and its key is checked again.
 
-| Field | Default | Meaning |
-|---|---|---|
-| `listen.keyCheckIntervalMs` | `60000` | How often each open session's key is checked again. A revoked key keeps working for at most this long, plus one request timeout |
-| `listen.idleTimeoutMs` | `900000` (15 minutes) | Close a session with no request for this long |
+| Field                       | Default               | Meaning                                                                                                                         |
+| --------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `listen.keyCheckIntervalMs` | `60000`               | How often each open session's key is checked again. A revoked key keeps working for at most this long, plus one request timeout |
+| `listen.idleTimeoutMs`      | `900000` (15 minutes) | Close a session with no request for this long                                                                                   |
 
 ### Health
 
@@ -338,10 +377,10 @@ Measured on a laptop against the production images (2026-12-09, 2,000 calls
 after warm-up, HTTP mode, a tool that answers at once):
 
 | Callers at once | Without the check, median | With the check, median | Added, median | Added, 95th |
-|---|---|---|---|---|
-| 1 | 1.3 ms | 8.8 ms | 7.4 ms | 10.1 ms |
-| 4 | 1.4 ms | 14.8 ms | 13.4 ms | 17.1 ms |
-| 16 | 3.6 ms | 65.0 ms | 61.5 ms | 87.1 ms |
+| --------------- | ------------------------- | ---------------------- | ------------- | ----------- |
+| 1               | 1.3 ms                    | 8.8 ms                 | 7.4 ms        | 10.1 ms     |
+| 4               | 1.4 ms                    | 14.8 ms                | 13.4 ms       | 17.1 ms     |
+| 16              | 3.6 ms                    | 65.0 ms                | 61.5 ms       | 87.1 ms     |
 
 The added time is the decision round trip, and it grows when many agents of
 one organisation act at once. `../docs/benchmark.md` has the method and what

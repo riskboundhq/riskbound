@@ -12,6 +12,7 @@ const ROLES = [
   { value: "agent", label: "Agent: asks for decisions from agent code" },
   { value: "admin", label: "Admin: runs this organisation through the API" },
   { value: "gateway", label: "Gateway: for a Riskbound gateway, bound to agents" },
+  { value: "feed", label: "Feed: for a security tool, reads the feed and nothing else" },
 ];
 
 const SELECT = "h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30";

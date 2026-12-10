@@ -143,6 +143,14 @@ async function twoTenants() {
       insert into person_sessions (tenant_id, token_hash, person_id, passkey_id, role, expires_at)
       values (${tenantId}, ${`session-${tenantId}`}, ${person!.id}, ${passkey!.id}, 'admin',
         '2030-01-01T00:00:00Z')`);
+    // admitted_orgs and passports_seen (ADR 0041).
+    await t.appDb.execute(sql`
+      insert into admitted_orgs (tenant_id, org_id, label, added_by)
+      values (${tenantId}, 'org_aaaaaaaaaaaaaaaaaaaa', 'A', 'test')`);
+    await t.appDb.execute(sql`
+      insert into passports_seen (tenant_id, passport_id, org_id, org_name, agent, admitted, expires_at)
+      values (${tenantId}, 'passport-1', 'org_aaaaaaaaaaaaaaaaaaaa', 'A', 'bot', true,
+        '2030-01-01T00:00:00Z')`);
     // attack_tests (ADR 0039).
     await t.appDb.execute(sql`
       insert into attack_tests (tenant_id, pack, ran_by, passed, failed, not_run, report)

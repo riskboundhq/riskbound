@@ -25,5 +25,10 @@ export type {
   StepKind,
   ToolsReport,
   ToolsStanding,
+  IssuedPassport,
+  PassportCheck,
+  PassportRef,
+  PassportRequest,
+  PassportStatement,
   Via,
 } from './types';

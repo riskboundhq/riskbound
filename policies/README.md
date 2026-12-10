@@ -3,27 +3,27 @@
 Ready-made Cedar policies for the actions agents most often get wrong. Copy
 one, change the limits, and load it into Riskbound.
 
-| Template | Tools it guards | What it stops |
-|---|---|---|
-| [refunds](refunds/) | `refund` | Large refunds. The reference policy from `docs/use-case-refunds.md` |
-| [payments](payments/) | `send_payment`, `add_payee` | Large payments, money to new payees, other currencies |
-| [purchases](purchases/) | `create_purchase_order`, `pay_invoice`, `add_vendor` | Orders from unchecked vendors, invoices nobody ordered, large totals |
-| [data-export](data-export/) | `export_customer_data` | Bulk exports, personal data leaving the company |
-| [records](records/) | `bulk_update_records`, `delete_records` | Mass changes and deletes, changes to protected tables |
-| [email](email/) | `send_email` | Mass mail, attachments to outsiders, denied domains |
-| [access](access/) | `grant_access`, `revoke_access` | Admin grants, agents granting to themselves, long grants |
-| [cloud-spend](cloud-spend/) | `provision_resource` | Costly resources, GPUs, unknown regions |
-| [code-execution](code-execution/) | `run_code` | Code outside a sandbox, known dangerous commands |
-| [coding-agents](coding-agents/) | `shell`, `read_file`, `edit_file`, `web_fetch`, `web_search` | Claude Code and other coding agents: deletes, force pushes, publishing, secrets, credentials |
+| Template                          | Tools it guards                                              | What it stops                                                                                |
+| --------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| [refunds](refunds/)               | `refund`                                                     | Large refunds. The reference policy from `docs/use-case-refunds.md`                          |
+| [payments](payments/)             | `send_payment`, `add_payee`                                  | Large payments, money to new payees, other currencies                                        |
+| [purchases](purchases/)           | `create_purchase_order`, `pay_invoice`, `add_vendor`         | Orders from unchecked vendors, invoices nobody ordered, large totals                         |
+| [data-export](data-export/)       | `export_customer_data`                                       | Bulk exports, personal data leaving the company                                              |
+| [records](records/)               | `bulk_update_records`, `delete_records`                      | Mass changes and deletes, changes to protected tables                                        |
+| [email](email/)                   | `send_email`                                                 | Mass mail, attachments to outsiders, denied domains                                          |
+| [access](access/)                 | `grant_access`, `revoke_access`                              | Admin grants, agents granting to themselves, long grants                                     |
+| [cloud-spend](cloud-spend/)       | `provision_resource`                                         | Costly resources, GPUs, unknown regions                                                      |
+| [code-execution](code-execution/) | `run_code`                                                   | Code outside a sandbox, known dangerous commands                                             |
+| [coding-agents](coding-agents/)   | `shell`, `read_file`, `edit_file`, `web_fetch`, `web_search` | Claude Code and other coding agents: deletes, force pushes, publishing, secrets, credentials |
 
 Three templates model whole support desks, for the industries where agents
 already handle money with customers:
 
-| Template | Tools it guards | What it stops |
-|---|---|---|
-| [marketplace](marketplace/) | `issue_refund`, `send_replacement`, `issue_goodwill_credit`, `change_delivery_address` | Large refunds, refund abuse, address changes after shipping |
-| [food-delivery](food-delivery/) | `refund_order`, `credit_wallet`, `pay_partner_incentive`, `cancel_order` | "Not delivered" claims on delivered orders, repeat refunders, costly cancellations. Amounts in INR |
-| [ride-hailing](ride-hailing/) | `adjust_fare`, `waive_cancellation_fee`, `pay_driver_adjustment`, `deactivate_account` | Refunds above the fare, large driver payouts, deactivation without a person |
+| Template                        | Tools it guards                                                                        | What it stops                                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [marketplace](marketplace/)     | `issue_refund`, `send_replacement`, `issue_goodwill_credit`, `change_delivery_address` | Large refunds, refund abuse, address changes after shipping                                        |
+| [food-delivery](food-delivery/) | `refund_order`, `credit_wallet`, `pay_partner_incentive`, `cancel_order`               | "Not delivered" claims on delivered orders, repeat refunders, costly cancellations. Amounts in INR |
+| [ride-hailing](ride-hailing/)   | `adjust_fare`, `waive_cancellation_fee`, `pay_driver_adjustment`, `deactivate_account` | Refunds above the fare, large driver payouts, deactivation without a person                        |
 
 Each folder has three files:
 
@@ -36,12 +36,12 @@ Each folder has three files:
 Riskbound has four outcomes. A policy grants one of three Cedar actions, and
 Riskbound asks about them in this order (`docs/adr/0002`):
 
-| Cedar action | Outcome if permitted |
-|---|---|
-| `act` | `allow`: the action runs |
-| `act_with_approval` | `ask_human`: it waits for a person |
-| `dry_run` | `dry_run`: only the caller's dry-run handler runs. Offered only when the caller has one |
-| none of them | `block` |
+| Cedar action        | Outcome if permitted                                                                    |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| `act`               | `allow`: the action runs                                                                |
+| `act_with_approval` | `ask_human`: it waits for a person                                                      |
+| `dry_run`           | `dry_run`: only the caller's dry-run handler runs. Offered only when the caller has one |
+| none of them        | `block`                                                                                 |
 
 A `forbid` beats every `permit`, so a hard limit is one `forbid` with no
 action in its scope. A `forbid` on `Action::"act"` alone sends a request to a
@@ -58,13 +58,13 @@ The behaviour model learns each agent's normal from its own accepted actions
 and describes every new action against it (docs/adr/0021). It never decides;
 a policy can. It is always present, so reading it never errors:
 
-| Key | Type | Meaning |
-|---|---|---|
-| `score` | number, 0 to 100 | How far the action is from this agent's normal |
-| `band` | `"low"`, `"medium"`, `"high"` | Below 30, below 60, from 60 |
-| `learned` | boolean | False until the agent has 20 accepted actions |
-| `available` | boolean | False if the model could not read the history |
-| `novel_tool`, `rare_tool`, `amount_above_usual`, `amount_far_above_usual`, `amount_above_max`, `new_field`, `new_value`, `unusual_hour`, `unusual_day`, `burst` | boolean | Which differences it found |
+| Key                                                                                                                                                             | Type                          | Meaning                                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------- |
+| `score`                                                                                                                                                         | number, 0 to 100              | How far the action is from this agent's normal |
+| `band`                                                                                                                                                          | `"low"`, `"medium"`, `"high"` | Below 30, below 60, from 60                    |
+| `learned`                                                                                                                                                       | boolean                       | False until the agent has 20 accepted actions  |
+| `available`                                                                                                                                                     | boolean                       | False if the model could not read the history  |
+| `novel_tool`, `rare_tool`, `amount_above_usual`, `amount_far_above_usual`, `amount_above_max`, `new_field`, `new_value`, `unusual_hour`, `unusual_day`, `burst` | boolean                       | Which differences it found                     |
 
 ```cedar
 // An action far from this agent's normal waits for a person.
@@ -91,15 +91,15 @@ Content screening reads every string in the params, and any text the caller
 sends to be screened, and says what it found (docs/adr/0027). It never
 decides; a policy can. It is always present, so reading it never errors:
 
-| Key | Type | Meaning |
-|---|---|---|
-| `any` | boolean | Something was found |
-| `secrets`, `pii`, `injection` | boolean | Something of that group was found |
-| `secret_private_key`, `secret_cloud_key`, `secret_api_token`, `secret_jwt` | boolean | Which secret |
-| `pii_email`, `pii_phone`, `pii_card`, `pii_iban`, `pii_ssn` | boolean | Which personal data |
-| `injection_override`, `injection_system_prompt`, `injection_role`, `injection_hidden_text` | boolean | Which injected wording |
-| `findings` | number | How many matches in all |
-| `truncated` | boolean | True if some text was too long or too deep to read |
+| Key                                                                                        | Type    | Meaning                                            |
+| ------------------------------------------------------------------------------------------ | ------- | -------------------------------------------------- |
+| `any`                                                                                      | boolean | Something was found                                |
+| `secrets`, `pii`, `injection`                                                              | boolean | Something of that group was found                  |
+| `secret_private_key`, `secret_cloud_key`, `secret_api_token`, `secret_jwt`                 | boolean | Which secret                                       |
+| `pii_email`, `pii_phone`, `pii_card`, `pii_iban`, `pii_ssn`                                | boolean | Which personal data                                |
+| `injection_override`, `injection_system_prompt`, `injection_role`, `injection_hidden_text` | boolean | Which injected wording                             |
+| `findings`                                                                                 | number  | How many matches in all                            |
+| `truncated`                                                                                | boolean | True if some text was too long or too deep to read |
 
 ```cedar
 // A secret never leaves, whatever the tool.
@@ -155,12 +155,12 @@ When an action names its run, as the SDK's run helper and the gateway do,
 the policy can read what the agent has used in that run so far
 (`docs/adr/0033-run-controls.md`).
 
-| Key | What it holds |
-|---|---|
-| `known` | `true` when the action named a run |
-| `actions` | Actions checked in the run before this one, whatever their outcome |
-| `spent_minor` | What the run has spent, counted as the daily cap counts |
-| `minutes` | Whole minutes since the run's first checked action |
+| Key           | What it holds                                                      |
+| ------------- | ------------------------------------------------------------------ |
+| `known`       | `true` when the action named a run                                 |
+| `actions`     | Actions checked in the run before this one, whatever their outcome |
+| `spent_minor` | What the run has spent, counted as the daily cap counts            |
+| `minutes`     | Whole minutes since the run's first checked action                 |
 
 ```cedar
 // After fifty actions in one run, a person decides.
@@ -177,6 +177,41 @@ when { !context.run.known };
 A hard budget for a run, in actions, spend or minutes, is set on the agent
 and needs no rule. The run id comes from the caller: these rules hold an
 honest agent that loops, not one that makes up a new run for every action.
+
+### `context.passport`: whose agent this is
+
+An action that came from another organisation's agent, admitted on a
+passport (ADR 0041), carries what the passport said. Riskbound has checked
+it before the policy reads it.
+
+| Field                          | What it is                                                  |
+| ------------------------------ | ----------------------------------------------------------- |
+| `present`                      | Whether the action came on a passport                       |
+| `org`                          | The other organisation's id. Empty without a passport       |
+| `agent`                        | The other organisation's name for its agent                 |
+| `key_bound`                    | Whether the passport was asked for with the agent's own key |
+| `attack_test_run`              | Whether that organisation ever ran an attack test           |
+| `attack_test_holds`            | Whether its last one held                                   |
+| `attack_test_current`          | Whether its live policy is still the one tested             |
+| `attack_test_age_days`         | How old that test is                                        |
+| `decisions_30d`, `blocked_30d` | What the agent asked for in 30 days                         |
+
+```cedar
+@id("visitors-need-a-passport")
+forbid (principal == Agent::"visitors", action, resource)
+when { !context.passport.present };
+
+@id("visitors-need-a-recent-test-that-held")
+forbid (principal == Agent::"visitors", action, resource)
+when {
+  context.passport.present &&
+  !(context.passport.attack_test_holds && context.passport.attack_test_age_days <= 30)
+};
+```
+
+With no passport every field is there: `present` is false, the texts are
+empty and the numbers are zero. A passport says what Riskbound held about
+the agent when it signed. It is not a promise about what the agent does.
 
 ## Rules every template follows
 

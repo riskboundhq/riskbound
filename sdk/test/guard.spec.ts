@@ -473,6 +473,51 @@ describe('guard', () => {
     expect(calls[0]).toEqual({ method: 'POST', path: '/v1/tools/seen', body: report });
   });
 
+  it('passport asks for one, and checkPassport carries the answer', async () => {
+    const issued = { passport: 'rbp1.abc', expiresAt: '2030-01-01T00:00:00.000Z' };
+    const first = backend(() => json(200, issued));
+    expect(
+      await client(first.fetchImpl).passport({
+        agent: 'support-bot',
+        audience: 'https://tools.example/mcp',
+      }),
+    ).toEqual(issued);
+    expect(first.calls[0]).toEqual({
+      method: 'POST',
+      path: '/v1/passports',
+      body: { agent: 'support-bot', audience: 'https://tools.example/mcp' },
+    });
+
+    const answer = { admitted: false, reason: 'org_not_listed', passport: null };
+    const second = backend(() => json(200, answer));
+    const shown = { passport: 'rbp1.abc', audience: 'https://tools.example/mcp' };
+    expect(await client(second.fetchImpl).checkPassport(shown)).toEqual(answer);
+    expect(second.calls[0]).toEqual({
+      method: 'POST',
+      path: '/v1/passports/check',
+      body: shown,
+    });
+  });
+
+  it('sends the passport an action came on with its decision', async () => {
+    const { calls, fetchImpl } = backend(() => json(200, decision({ outcome: 'allow' })));
+    let token = 'rbp1.first';
+    const guarded = client(fetchImpl).guard('refund', {
+      agent: 'visitors',
+      passport: () => ({ token, audience: 'https://tools.example/mcp' }),
+    });
+    await guarded({ amount_minor: 100 }, async () => 'done');
+    token = 'rbp1.second';
+    await guarded({ amount_minor: 100 }, async () => 'done');
+    const sent = calls
+      .filter((c) => c.path === '/v1/decisions')
+      .map((c) => (c.body as { passport: unknown }).passport);
+    expect(sent).toEqual([
+      { token: 'rbp1.first', audience: 'https://tools.example/mcp' },
+      { token: 'rbp1.second', audience: 'https://tools.example/mcp' },
+    ]);
+  });
+
   it('refuses to be set up without a key, a base URL or an agent', () => {
     expect(() => createRiskbound({ apiKey: '', baseUrl: 'http://x' })).toThrow(/apiKey/);
     expect(() => createRiskbound({ apiKey: 'k', baseUrl: '' })).toThrow(/baseUrl/);

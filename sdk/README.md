@@ -8,19 +8,19 @@ npm install @riskbound/sdk
 ```
 
 ```ts
-import { createRiskbound, RiskboundBlockedError } from "@riskbound/sdk";
+import { createRiskbound, RiskboundBlockedError } from '@riskbound/sdk';
 
 const riskbound = createRiskbound({
   apiKey: process.env.RISKBOUND_API_KEY!,
-  baseUrl: "http://localhost:8200",
+  baseUrl: 'http://localhost:8200',
 });
 
-const refund = riskbound.guard("refund", { agent: "support-bot" });
+const refund = riskbound.guard('refund', { agent: 'support-bot' });
 
 try {
   const result = await refund(
-    { order_id: "ord_2291", amount_minor: 48000, currency: "USD" },
-    () => payments.refund("ord_2291", 48000),
+    { order_id: 'ord_2291', amount_minor: 48000, currency: 'USD' },
+    () => payments.refund('ord_2291', 48000),
   );
   // result.outcome is "allow" or "ask_human"; result.value is what the action returned.
 } catch (err) {
@@ -32,12 +32,12 @@ try {
 
 ## What happens for each outcome
 
-| Outcome | What the SDK does |
-|---|---|
-| `allow` | Runs the action and reports the result |
+| Outcome     | What the SDK does                                                   |
+| ----------- | ------------------------------------------------------------------- |
+| `allow`     | Runs the action and reports the result                              |
 | `ask_human` | Waits for a person. Runs on approval; throws on rejection or expiry |
-| `dry_run` | Runs the `dryRun` handler you passed, never the real action |
-| `block` | Throws `RiskboundBlockedError`. The action does not run |
+| `dry_run`   | Runs the `dryRun` handler you passed, never the real action         |
+| `block`     | Throws `RiskboundBlockedError`. The action does not run             |
 
 ## When Riskbound cannot be reached
 
@@ -64,9 +64,9 @@ To have other text read with the action, such as a model's output before it
 is sent, pass it as `screen`:
 
 ```ts
-const reply = riskbound.guard("send_reply", { agent: "support-bot" });
+const reply = riskbound.guard('send_reply', { agent: 'support-bot' });
 
-await reply({ ticket_id: "T-1042" }, () => send(draft), {
+await reply({ ticket_id: 'T-1042' }, () => send(draft), {
   screen: { output: draft },
 });
 ```
@@ -83,11 +83,11 @@ agent read. Before you hand a tool's result to the model, ask:
 ```ts
 const page = await fetchPage(url);
 const check = await riskbound.checkResult({
-  agent: "research-bot",
-  tool: "fetch_page",
+  agent: 'research-bot',
+  tool: 'fetch_page',
   text: { page },
 });
-if (check.outcome === "withhold") {
+if (check.outcome === 'withhold') {
   // Do not give `page` to the model. check.reasons names the rule.
 }
 ```
@@ -98,23 +98,56 @@ cannot be reached, and then the result was not checked. Up to 8 texts of
 50,000 characters, read and never stored. The gateway does this for every
 tool call without code. See `../docs/adr/0037-screening-what-tools-return.md`.
 
+## Passports
+
+A passport is a short signed statement from Riskbound about an agent, to
+show another organisation on the same Riskbound server before it lets the
+agent use its tools (ADR 0041).
+
+```ts
+const { passport } = await riskbound.passport({
+  agent: 'support-bot',
+  audience: 'https://tools.partner.example/mcp',
+});
+// Send it as the Bearer token to the other side's Riskbound gateway.
+```
+
+It lasts 15 minutes unless you pass `minutes`, 60 at most, and works only
+at the place it was made for. Ask for a new one before it runs out.
+
+The side that is shown one asks Riskbound whether it is admitted. The
+gateway does this for you. Without it:
+
+```ts
+const answer = await riskbound.checkPassport({ passport, audience });
+if (!answer.admitted) throw new Error(`Not admitted: ${answer.reason}`);
+
+const refund = riskbound.guard('refund', {
+  agent: 'visitors',
+  passport: { token: passport, audience },
+});
+```
+
+The passport gets the agent in. Your policy still decides each action, and
+reads the passport as `context.passport`.
+
 ## Traces
 
 A run records the steps that led to an action, so a reviewer can see why
 the agent tried it.
 
 ```ts
-const run = riskbound.run({ agent: "support-bot", name: "ticket-8812" });
+const run = riskbound.run({ agent: 'support-bot', name: 'ticket-8812' });
 
-const docs = await run.step("retrieval", "kb_search", async (s) => {
+const docs = await run.step('retrieval', 'kb_search', async (s) => {
   const found = await search(question);
   s.set({ doc_count: found.length });
   s.io({ query: question });
   return found;
 });
 
-const refund = run.guard("refund");
-await refund({ amount_minor: 4000, currency: "USD" }, doRefund);
+const refund = run.guard('refund');
+await refund({ amount_minor: 4000, currency: 'USD' }, doRefund);
 
 await run.end();
 ```

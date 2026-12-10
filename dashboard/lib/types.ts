@@ -10,7 +10,8 @@ export interface Tenant {
 }
 
 // GET /v1/keys and POST /v1/keys (docs/adr/0017).
-export type KeyRole = "agent" | "admin" | "gateway";
+// "feed" reads the security feed and nothing else (ADR 0042).
+export type KeyRole = "agent" | "admin" | "gateway" | "feed";
 
 export interface KeyView {
   id: string;
@@ -775,4 +776,45 @@ export interface PeopleRule {
   on: boolean;
   people: number;
   adminsWhoCanSignIn: number;
+}
+
+// Passports (ADR 0041): a signed statement about an agent, and the
+// organisations whose agents this one admits.
+export interface PassportStatement {
+  org: { id: string; name: string };
+  agent: { name: string; title: string; registeredAt: string };
+  policy: { version: number; liveSince: string | null } | null;
+  controls: { boundKeysOnly: boolean; approvedToolsOnly: boolean; peopleOnly: boolean };
+  attackTest: {
+    pack: string;
+    ranAt: string;
+    policyVersion: number | null;
+    passed: number;
+    failed: number;
+    notRun: number;
+    holds: boolean;
+    current: boolean;
+  } | null;
+  record: { days: number; decisions: number; allowed: number; held: number; blocked: number };
+}
+
+export interface PassportOrg {
+  // Whether this server can sign a passport at all.
+  available: boolean;
+  org: { id: string; name: string };
+}
+
+export interface PassportAdmission {
+  available: boolean;
+  mode: "none" | "listed";
+  orgs: { orgId: string; label: string; addedAt: string; addedBy: string }[];
+  seen: {
+    passportId: string;
+    orgId: string;
+    orgName: string;
+    agent: string;
+    admitted: boolean;
+    reason: string | null;
+    firstSeenAt: string;
+  }[];
 }

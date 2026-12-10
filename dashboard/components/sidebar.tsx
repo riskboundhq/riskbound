@@ -15,6 +15,7 @@ import {
   ListTree,
   ScrollText,
   ShieldAlert,
+  Stamp,
   Swords,
   Umbrella,
   Users,
@@ -82,6 +83,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
       { href: "/evidence", label: "Evidence", icon: FileCheck2 },
       { href: "/standards", label: "Standards", icon: BadgeCheck },
       { href: "/attack-test", label: "Attack test", icon: Swords, adminOnly: true },
+      { href: "/passports", label: "Passports", icon: Stamp, adminOnly: true },
       // Enterprise: only when the Insure pages are in this build.
       ...(DASHBOARD_EE ? [{ href: "/insure", label: "Insure", icon: Umbrella }] : []),
     ],

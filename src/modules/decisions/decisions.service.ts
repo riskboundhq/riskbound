@@ -30,7 +30,13 @@ import {
   buildPolicyContext,
   evaluatePolicy,
   toCedarContext,
+  type PassportContext,
 } from '../policy/policy-engine';
+import {
+  toPassportContext,
+  type Passport,
+  type PassportService,
+} from '../passport/passport.service';
 import type { PolicyStore } from '../policy/policy.store';
 import {
   findingsOf,
@@ -63,6 +69,10 @@ export interface DecideInput {
   // go by (docs/adr/0033). The step id is recorded and never read.
   runId?: string;
   stepId?: string;
+  // The passport of an outside agent this action is for, and where it was
+  // shown (docs/adr/0041). It is checked again here. An action that names a
+  // passport which does not check out is blocked.
+  passport?: { token: string; audience?: string };
 }
 
 // The key that is asking, from the auth guard. Never from the body.
@@ -108,6 +118,9 @@ export interface DecisionsDeps {
   // Told about each decision after it is answered, so it can raise an
   // alert (docs/adr/0030). It never changes or delays a decision.
   alerts?: AlertsService;
+  // Checks the passport an action came with (docs/adr/0041). Without it,
+  // an action that names a passport is blocked.
+  passports?: PassportService;
 }
 
 const block = (reason: string, policyVersion: number | null = null): Verdict => ({
@@ -225,6 +238,27 @@ export class DecisionsService {
       console.error('content screening failed', err);
     }
 
+    // The passport the action came with, checked again now: the holder may
+    // have been stopped since the session opened. It never decides. It is
+    // handed to the policy, which does.
+    let passport: Passport | null = null;
+    let passportRefusal: string | null = null;
+    if (input.passport) {
+      try {
+        const checked = this.deps.passports
+          ? await this.deps.passports.check(tenantId, {
+              passport: input.passport.token,
+              audience: input.passport.audience ?? null,
+            })
+          : null;
+        if (checked?.admitted) passport = checked.passport;
+        else passportRefusal = `passport_${checked?.reason ?? 'not_checked'}`;
+      } catch (err) {
+        console.error('passport check failed', err);
+        passportRefusal = 'passport_error';
+      }
+    }
+
     // Filled in by evaluate when the action names a run: what the run had
     // used before this action.
     const seen: { run: RunSeen | null } = { run: null };
@@ -232,18 +266,21 @@ export class DecisionsService {
       ? block('via_not_trusted')
       : !screening
         ? block('screening_error')
-        : await this.evaluate({
-            seen,
-            tenantId,
-            killSwitch: tenant.killSwitch,
-            agent,
-            input,
-            amountMinor,
-            context,
-            behaviour,
-            screening,
-            now,
-          });
+        : passportRefusal
+          ? block(passportRefusal)
+          : await this.evaluate({
+              seen,
+              tenantId,
+              killSwitch: tenant.killSwitch,
+              agent,
+              input,
+              amountMinor,
+              context,
+              behaviour,
+              screening,
+              passport: passport ? toPassportContext(passport, now) : undefined,
+              now,
+            });
     const behaviourRecord = recordOf(behaviour);
     const screeningStored = screening ? screeningRecord(screening) : null;
 
@@ -312,6 +349,17 @@ export class DecisionsService {
             claimed_via: input.via ?? null,
             behaviour: behaviourRecord,
             screening: screeningStored,
+            // Whose agent this was, when it came on a passport.
+            ...(passport
+              ? {
+                  passport: {
+                    id: passport.id,
+                    org_id: passport.org.id,
+                    org_name: passport.org.name,
+                    agent: passport.agent.name,
+                  },
+                }
+              : {}),
             ...(input.runId
               ? {
                   run_id: input.runId,
@@ -488,6 +536,7 @@ export class DecisionsService {
     context: ReturnType<typeof toCedarContext>;
     behaviour: Assessment;
     screening: Screening;
+    passport?: PassportContext;
     now: Date;
   }): Promise<Verdict> {
     const { tenantId, agent, input, amountMinor, behaviour, screening, now } = args;
@@ -548,6 +597,7 @@ export class DecisionsService {
           behaviour,
           screening,
           run: args.seen.run,
+          passport: args.passport,
         }),
         dryRunSupported: input.dryRunSupported ?? false,
       });

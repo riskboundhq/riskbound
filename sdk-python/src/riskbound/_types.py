@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Generic, Literal, NamedTuple, Optional, TypedDict, TypeVar
+from typing import Any, Generic, Literal, NamedTuple, Optional, TypedDict, TypeVar
 
 # The wire contract is the backend's /v1/decisions routes, in
 # ../src/modules/decisions, and matches the TypeScript SDK (../sdk/src/types.ts).
@@ -131,3 +131,42 @@ class GuardResult(Generic[T]):
     outcome: Literal["allow", "ask_human", "dry_run", "fail_open"]
     decision_id: Optional[str]
     value: T
+
+
+class PassportRef(TypedDict, total=False):
+    """A passport an action came on, for the side that admits an outside agent.
+
+    token: the passport as it was handed over. It starts with "rbp1.".
+    audience: where it was shown. A passport made for another place is
+    refused.
+    """
+
+    token: str
+    audience: str
+
+
+class IssuedPassport(TypedDict):
+    """A passport for an agent: a short signed statement, to show at one place.
+
+    passport: hand this to the other side, as a Bearer token to its gateway.
+    statement: what it says. Facts Riskbound held when it signed, none of
+    them a promise about what the agent will do.
+    """
+
+    passport: str
+    expiresAt: str
+    statement: dict[str, Any]
+
+
+class PassportCheck(TypedDict):
+    """What Riskbound answers about a passport shown to your organisation.
+
+    reason: why it was not admitted, as a code, such as "expired",
+    "wrong_audience", "bad_signature", "holder_stopped", "not_admitting" or
+    "org_not_listed". passport: what it says, or None when it could not be
+    read. When the signature failed, do not believe it.
+    """
+
+    admitted: bool
+    reason: Optional[str]
+    passport: Optional[dict[str, Any]]

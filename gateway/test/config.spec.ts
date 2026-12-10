@@ -79,6 +79,43 @@ describe('config', () => {
   });
 });
 
+describe('passports', () => {
+  const base = {
+    riskbound: { baseUrl: 'http://riskbound.test' },
+    upstream: { command: 'node' },
+  };
+
+  it('lets a gateway admit outside agents on a passport, with or without its own agents', () => {
+    const config = parseConfig({
+      ...base,
+      listen: {
+        port: 8300,
+        passports: { audience: 'https://tools.example/mcp', agent: 'visitors' },
+      },
+    });
+    expect(config.listen?.agents).toEqual([]);
+    expect(config.listen?.passports).toEqual({
+      audience: 'https://tools.example/mcp',
+      agent: 'visitors',
+    });
+  });
+
+  it('refuses a listener that serves nobody, and passports with no place or agent', () => {
+    expect(() => parseConfig({ ...base, listen: { port: 8300 } })).toThrow(
+      /agents, passports, or both/,
+    );
+    expect(() =>
+      parseConfig({ ...base, listen: { port: 8300, passports: { agent: 'visitors' } } }),
+    ).toThrow(/audience/);
+    expect(() =>
+      parseConfig({
+        ...base,
+        listen: { port: 8300, passports: { audience: 'https://tools.example/mcp' } },
+      }),
+    ).toThrow(/agent/);
+  });
+});
+
 describe('mapping', () => {
   it('copies mapped arguments, including nested ones, and renames the tool', () => {
     expect(

@@ -23,6 +23,22 @@ const httpAgent = z.object({
   allowedTools: toolList.optional(),
 });
 
+// Outside agents, admitted on a passport (ADR 0041). A passport is a short
+// signed statement from Riskbound about another organisation's agent. The
+// gateway shows each one to Riskbound, which says whether your organisation
+// admits it. Every admitted agent acts as one of your own registered
+// agents, so your policy, limits and record apply to it.
+const passports = z.object({
+  // What a passport must have been made for: this gateway's public address.
+  // A passport made for another place is refused.
+  audience: z.string().trim().min(3).max(300),
+  // Your registered agent that admitted agents act as. The gateway's own
+  // key must be bound to it.
+  agent: z.string().min(1),
+  // Replaces the top-level allowedTools for admitted agents.
+  allowedTools: toolList.optional(),
+});
+
 // Where the HTTP gateway answers health checks, without a key.
 export const HEALTH_PATH = '/health';
 
@@ -35,7 +51,9 @@ const listen = z.object({
     .startsWith('/')
     .refine((p) => p !== HEALTH_PATH, `cannot be ${HEALTH_PATH}`)
     .default('/mcp'),
-  agents: z.array(httpAgent).min(1),
+  agents: z.array(httpAgent).default([]),
+  // Leave out to admit nobody on a passport.
+  passports: passports.optional(),
   // How often each open session's key is checked with Riskbound again. A
   // key that is revoked, or that Riskbound cannot vouch for, loses its
   // sessions at the next check.
@@ -231,6 +249,7 @@ export type GatewayConfig = z.infer<typeof configSchema>;
 export type ToolMapping = z.infer<typeof toolMapping>;
 export type HttpAgent = z.infer<typeof httpAgent>;
 export type ListenConfig = z.infer<typeof listen>;
+export type PassportsConfig = z.infer<typeof passports>;
 export type StdioUpstream = z.infer<typeof stdioUpstream>;
 export type HttpUpstream = z.infer<typeof httpUpstream>;
 export type UpstreamConfig = StdioUpstream | HttpUpstream;
@@ -256,6 +275,11 @@ export function parseConfig(raw: unknown): GatewayConfig {
   const config = parsed.data;
   if (!config.listen && !config.agent) {
     throw new ConfigError('Invalid gateway config: agent is required without listen');
+  }
+  if (config.listen && config.listen.agents.length === 0 && !config.listen.passports) {
+    throw new ConfigError(
+      'Invalid gateway config: listen needs agents, passports, or both',
+    );
   }
   const hashes = config.listen?.agents.map((a) => a.keySha256) ?? [];
   if (new Set(hashes).size !== hashes.length) {

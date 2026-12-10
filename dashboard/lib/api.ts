@@ -26,6 +26,9 @@ import type {
   FrameworkList,
   KeyView,
   Outcome,
+  PassportAdmission,
+  PassportOrg,
+  PassportStatement,
   PendingApproval,
   PeopleRule,
   Person,
@@ -225,7 +228,7 @@ export const api = {
   keys: () => callApi<KeyView[]>("/v1/keys"),
   // `agents` binds an agent key to the agents it may act for. A backend
   // from before bound keys ignores it and makes a key for any agent.
-  createKey: (name: string, role: "agent" | "admin", actor: string, agents?: string[]) =>
+  createKey: (name: string, role: "agent" | "admin" | "feed", actor: string, agents?: string[]) =>
     callApi<CreatedKey>("/v1/keys", {
       method: "POST",
       body: { name, role, actor, ...(agents?.length ? { agents } : {}) },
@@ -250,6 +253,23 @@ export const api = {
     callApi<{ tools: AgentTool[] }>("/v1/tools")
       .then((r) => r.tools)
       .catch(() => null),
+  // Passports (ADR 0041). Null on an older backend.
+  passportOrg: () => callApi<PassportOrg>("/v1/passports/org").catch(() => null),
+  passportPreview: (agent: string) =>
+    callApi<PassportStatement>(`/v1/passports/preview?agent=${encodeURIComponent(agent)}`),
+  passportAdmission: () => callApi<PassportAdmission>("/v1/passports/admission").catch(() => null),
+  setPassportAdmission: (mode: "none" | "listed", actor: string) =>
+    callApi<PassportAdmission>("/v1/passports/admission", { method: "PUT", body: { mode, actor } }),
+  admitOrg: (orgId: string, label: string, actor: string) =>
+    callApi<PassportAdmission>("/v1/passports/admission/orgs", {
+      method: "POST",
+      body: { org_id: orgId, label, actor },
+    }),
+  removeAdmittedOrg: (orgId: string, actor: string) =>
+    callApi<PassportAdmission>("/v1/passports/admission/orgs/remove", {
+      method: "POST",
+      body: { org_id: orgId, actor },
+    }),
   // People who sign in as themselves (ADR 0040). Null on an older backend.
   people: () =>
     callApi<{ people: Person[] }>("/v1/people")
