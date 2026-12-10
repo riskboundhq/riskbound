@@ -497,7 +497,7 @@ describe('on a hosted service', () => {
       organisation: 'API test',
       invited_by: 'Ada Admin <ada@example.com>',
     });
-    expect(sent[0]!.url.startsWith('https://app.example.com/join/rbj_')).toBe(true);
+    expect(sent[0]!.url).toMatch(/^https:\/\/app\.example\.com\/join\/rbj_/);
   });
 });
 
