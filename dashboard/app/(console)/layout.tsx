@@ -64,7 +64,7 @@ async function TopBar() {
         <div className="flex items-center gap-5 text-sm">
           <span className="hidden text-muted-foreground sm:inline">{session.actor}</span>
           {/* A person who is not an admin sees what they are signed in as. */}
-          {session.kind === "sso" && !can(session.role, "admin") && (
+          {session.kind !== "key" && !can(session.role, "admin") && (
             <span
               data-testid="session-role"
               className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground"

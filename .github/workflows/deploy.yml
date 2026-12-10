@@ -112,6 +112,8 @@ jobs:
           # Optional. An Enterprise licence (docs/adr/0020). Empty is Community.
           RISKBOUND_LICENSE: ${{ secrets.RISKBOUND_LICENSE }}
           SSO_REDIRECT_URIS: ${{ vars.SSO_REDIRECT_URIS }}
+          # Optional. Where people open the dashboard, for passkeys (docs/adr/0040).
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
           GATEWAY_ENV: ${{ secrets.GATEWAY_ENV }}
           GATEWAY_CONFIG_JSON: ${{ vars.GATEWAY_CONFIG_JSON }}
           APPROVAL_TTL_SECONDS: ${{ vars.APPROVAL_TTL_SECONDS || '900' }}
@@ -194,6 +196,7 @@ jobs:
             echo "RISKBOUND_OPERATOR_KEY=$RISKBOUND_OPERATOR_KEY"
             echo "SSO_CLIENT_SECRETS='$SSO_CLIENT_SECRETS'"
             echo "SSO_REDIRECT_URIS=$SSO_REDIRECT_URIS"
+            echo "DASHBOARD_URL=$DASHBOARD_URL"
             echo "RISKBOUND_LICENSE=$RISKBOUND_LICENSE"
           } > out/.env
           # Without a gateway config the gateway does not start, but the file

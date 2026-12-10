@@ -66,8 +66,15 @@ import { API_KEYS, ApiKeysService } from './modules/auth/api-keys.service';
 import {
   DASHBOARD_SSO,
   NoDashboardSso,
+  SIGN_IN_RULE,
   type DashboardSso,
+  type SignInRule,
 } from './modules/auth/dashboard-sso';
+import {
+  PeopleController,
+  PeopleSignInController,
+} from './modules/people/people.controller';
+import { PEOPLE, PeopleService } from './modules/people/people.service';
 import { GATEWAY_KEYS, GatewayKeysService } from './modules/auth/gateway-keys.service';
 import { KEYS, KeysService } from './modules/auth/keys.service';
 import { DecisionsController } from './modules/decisions/decisions.controller';
@@ -158,6 +165,8 @@ const CONTROLLERS = [
   DecisionsController,
   ResultsController,
   ToolsController,
+  PeopleSignInController,
+  PeopleController,
   AttackTestController,
   VerifiedController,
   ApprovalsController,
@@ -388,9 +397,57 @@ const PROVIDERS: Provider[] = [
     // Agent and admin keys through the API, and the SSO rule for making
     // any key (docs/adr/0017).
     provide: KEYS,
-    inject: [DB, CLOCK, EVENT_LOG, DASHBOARD_SSO],
-    useFactory: (db: Db, clock: Clock, eventLog: EventLog, sso: DashboardSso) =>
-      new KeysService(db, clock, eventLog, sso),
+    inject: [DB, CLOCK, EVENT_LOG, SIGN_IN_RULE],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog, rule: SignInRule) =>
+      new KeysService(db, clock, eventLog, rule),
+  },
+  {
+    // People who sign in to the dashboard as themselves, with a passkey
+    // (docs/adr/0040). Off until DASHBOARD_URL says where the dashboard is.
+    provide: PEOPLE,
+    inject: [DB, CLOCK, EVENT_LOG, RATE_LIMITER, DASHBOARD_SSO, ENV],
+    useFactory: (
+      db: Db,
+      clock: Clock,
+      eventLog: EventLog,
+      limiter: RateLimiter,
+      sso: DashboardSso,
+      env: Env,
+    ) =>
+      new PeopleService({
+        db,
+        clock,
+        eventLog,
+        limiter,
+        dashboardUrl: env.DASHBOARD_URL ?? null,
+        ssoRequired: (tenantId) => sso.requiresSso(tenantId),
+        // On a hosted service, the receiver that emails a person their link.
+        receiver:
+          env.USAGE_ALERT_WEBHOOK_URL && env.RISKBOUND_OPERATOR_KEY
+            ? {
+                url: env.USAGE_ALERT_WEBHOOK_URL,
+                secret: env.RISKBOUND_OPERATOR_KEY,
+                fetch,
+              }
+            : null,
+      }),
+  },
+  {
+    // One answer for the guard, approvals and keys: must a person sign in as
+    // themselves here, and whose session is this. An identity provider's
+    // rule comes first, because where it is on a passkey does not sign in.
+    provide: SIGN_IN_RULE,
+    inject: [DASHBOARD_SSO, PEOPLE],
+    useFactory: (sso: DashboardSso, people: PeopleService): SignInRule => ({
+      required: async (tenantId) =>
+        (await sso.requiresSso(tenantId))
+          ? 'sso'
+          : (await people.required(tenantId))
+            ? 'people'
+            : null,
+      findSession: async (token) =>
+        (await sso.findSession(token)) ?? (await people.findSession(token)),
+    }),
   },
   {
     provide: SETUP,

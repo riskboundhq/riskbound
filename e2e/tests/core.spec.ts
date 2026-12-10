@@ -979,6 +979,126 @@ test('5h. the attack test tries known attacks on the live policy and changes not
   expect(shown.status).toBe(latest.report.holds ? 200 : 409);
 });
 
+test('5i. a person is added, adds a passkey from their link and signs in as themselves', async ({
+  page,
+  browser,
+}) => {
+  const admin = api(t.adminKey);
+  test.skip(
+    !(await hasRoute(admin, '/v1/people/sign-in')),
+    'this server has no sign-in for people',
+  );
+  const state = await admin.get('/v1/people/sign-in');
+  test.skip(!state.available, 'this server has no dashboard address set');
+
+  // An admin, signed in with the key, adds a person.
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Reviewer');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.goto('/people');
+  const email = `e2e-${Date.now()}@example.com`;
+  await page.getByLabel('Name').fill('Pat Person');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Role', { exact: true }).selectOption('admin');
+  await page.getByRole('button', { name: 'Add person' }).click();
+  // Nothing takes the email in this run, so the link is shown once to the
+  // admin to hand over.
+  const link = (await page.getByTestId('person-link').textContent())!.trim();
+  expect(link).toMatch(/\/join\/rbj_/);
+  await expect(page.getByTestId('people')).toContainText(email);
+  await expect(page.getByTestId('people')).toContainText('None yet. A link is waiting');
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/people.png`,
+      fullPage: true,
+    });
+  }
+
+  // The person, in a browser of their own, on a device that holds passkeys
+  // and checks its owner.
+  const context = await browser.newContext();
+  const theirs = await context.newPage();
+  const device = await context.newCDPSession(theirs);
+  await device.send('WebAuthn.enable');
+  await device.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  try {
+    await theirs.goto(link);
+    await expect(theirs.getByText('you were added to')).toBeVisible();
+    if (process.env.E2E_SHOTS) {
+      await theirs.screenshot({ path: `${process.env.E2E_SHOTS}/join.png` });
+    }
+    await theirs.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(theirs).not.toHaveURL(/\/join|\/login/);
+    await expect(theirs.getByText(`Pat Person <${email}>`)).toBeVisible();
+
+    // The link is used up.
+    const again = await context.newPage();
+    await again.goto(link);
+    await expect(again.getByText('This link does not work')).toBeVisible();
+    await again.close();
+
+    // They see their own passkey, and the list shows it.
+    await theirs.goto('/people');
+    await expect(theirs.getByTestId('my-passkeys')).toBeVisible();
+    await expect(theirs.getByTestId('people')).toContainText('1 passkey');
+
+    // They sign out and back in, with the passkey alone.
+    await theirs.getByRole('button', { name: 'Sign out' }).click();
+    await expect(theirs).toHaveURL(/\/login/);
+    await theirs.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    await expect(theirs).not.toHaveURL(/\/login/);
+    await expect(theirs.getByText(`Pat Person <${email}>`)).toBeVisible();
+
+    // Signed in as a person, they stop admin keys signing in to the dashboard.
+    await theirs.goto('/people');
+    const rule = theirs.getByTestId('people-rule');
+    await rule.getByRole('button', { name: 'People only' }).click();
+    await theirs.getByRole('button', { name: 'People only' }).last().click();
+    await expect(rule).toContainText('An admin key does not');
+    if (process.env.E2E_SHOTS) {
+      await theirs.screenshot({
+        path: `${process.env.E2E_SHOTS}/people-only.png`,
+        fullPage: true,
+      });
+    }
+    try {
+      // The admin with the key is sent back to the sign-in page, and the key
+      // no longer signs in there. A machine with the key keeps working.
+      await page.goto('/agents');
+      await expect(page).toHaveURL(/\/login\?person_required/);
+      await page.getByLabel('Your name').fill('E2E Reviewer');
+      await page.getByLabel('Admin API key').fill(t.adminKey);
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await expect(page.getByRole('alert')).toContainText('sign in with a passkey');
+      expect((await admin.raw('GET', '/v1/agents')).status).toBe(200);
+    } finally {
+      // Off again, so the flows after this one can use the key.
+      await theirs.goto('/people');
+      await rule.getByRole('button', { name: 'Let admin keys sign in again' }).click();
+      await theirs.getByRole('button', { name: 'Let admin keys sign in' }).last().click();
+      await expect(rule).toContainText('An admin key still signs in');
+    }
+  } finally {
+    await context.close();
+    // The person is removed, so nothing of this flow is left to sign in.
+    const people = await admin.get('/v1/people');
+    for (const p of people.people as { id: string; email: string }[]) {
+      if (p.email === email) await admin.raw('POST', `/v1/people/${p.id}/remove`, {});
+    }
+  }
+});
+
 test('6. the kill switch stops everything, and releasing it lets work go on', async () => {
   const p = payments();
   const sdk = agentSdk();

@@ -12,15 +12,15 @@ export const SESSION_COOKIE = "rb_session";
 const MAX_AGE_SECONDS = 12 * 60 * 60;
 
 export interface Session {
-  // An admin key, or the session token of a person signed in with SSO
-  // (Enterprise).
+  // An admin key, or the session token of a person: signed in with SSO
+  // (Enterprise) or with a passkey.
   apiKey: string;
   // Who is signed in. With SSO it comes from the identity provider and the
   // backend records the person whatever the dashboard sends.
   actor: string;
-  kind: "key" | "sso";
-  // What the person may do. Always "admin" for a key. With SSO it comes from
-  // the backend when the person signs in, and stays for the whole session.
+  kind: "key" | "sso" | "passkey";
+  // What the person may do. Always "admin" for a key. For a person it comes
+  // from the backend when they sign in, and stays for the whole session.
   // It decides what the dashboard shows: the backend checks every call.
   role: Role;
   expiresAt: number;

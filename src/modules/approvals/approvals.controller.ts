@@ -14,11 +14,7 @@ import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, People, Roles } from '../auth/api-key.guard';
 import { actorOf, type Principal } from '../auth/api-keys.service';
-import {
-  DASHBOARD_SSO,
-  SsoRequiredError,
-  type DashboardSso,
-} from '../auth/dashboard-sso';
+import { personRequired, SIGN_IN_RULE, type SignInRule } from '../auth/dashboard-sso';
 import { boundedArray } from '../../common/bounded-array';
 import {
   APPROVAL_EMAIL,
@@ -59,7 +55,7 @@ const emailWire = (e: ApprovalEmail) => ({
 export class ApprovalsController {
   constructor(
     @Inject(APPROVALS) private readonly approvals: ApprovalsService,
-    @Inject(DASHBOARD_SSO) private readonly sso: DashboardSso,
+    @Inject(SIGN_IN_RULE) private readonly signIn: SignInRule,
     @Inject(APPROVAL_EMAIL) private readonly emailSettings: ApprovalEmailSettings,
   ) {}
 
@@ -98,13 +94,18 @@ export class ApprovalsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body(new ZodPipe(resolveSchema)) body: z.infer<typeof resolveSchema>,
   ) {
-    // With SSO required, an approval must name a person the identity
-    // provider vouched for, so an admin key cannot answer one. Slack
-    // approvers are named people too and keep working (ADR 0011).
-    if (!principal.person && (await this.sso.requiresSso(principal.tenantId))) {
-      throw new SsoRequiredError(
-        'This organisation requires SSO. Approvals are answered by a person signed in with SSO, or in Slack',
-      );
+    // Where people must sign in as themselves, an approval must name a
+    // person who did, so an admin key cannot answer one. Slack approvers
+    // are named people too and keep working (ADR 0011).
+    if (!principal.person) {
+      const rule = await this.signIn.required(principal.tenantId);
+      if (rule) {
+        throw personRequired(rule, {
+          sso: 'This organisation requires SSO. Approvals are answered by a person signed in with SSO, or in Slack',
+          people:
+            'This organisation signs people in with a passkey. Approvals are answered by a signed-in person, or in Slack',
+        });
+      }
     }
     return this.approvals.resolve(principal.tenantId, id, {
       approve: body.approve,

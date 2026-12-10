@@ -15,7 +15,7 @@ import { setup, type Setup } from './helpers';
 // only accepts bound keys.
 
 async function keysFor(t: Setup) {
-  const sso = { requiresSso: async () => false };
+  const sso = { required: async () => null };
   const keys = new KeysService(t.appDb, t.clock, t.eventLog, sso);
   const admin = await t.apiKeys.create(t.tenantId, 'admin', 'admin');
   const caller = (await t.apiKeys.verify(admin.key))!;

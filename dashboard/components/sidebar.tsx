@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   Swords,
   Umbrella,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -59,6 +60,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
     links: [
       { href: "/policies", label: "Policies", icon: ScrollText },
       { href: "/keys", label: "Keys", icon: KeyRound, adminOnly: true },
+      { href: "/people", label: "People", icon: Users },
       // Enterprise: only when the single sign-on settings page is in this
       // build. Shown to an admin, and only when the backend runs SSO.
       ...(DASHBOARD_EE

@@ -147,6 +147,7 @@ Per environment (different values in each; the script sets the first four):
 | `SSO_CLIENT_SECRETS` | secret | Optional. SSO client secrets for the dashboard, one line of JSON, name to secret, no single quotes. A tenant's SSO settings name the secret (ADR 0016) |
 | `TRACE_RETENTION_DAYS` | variable | Optional, 90 by default. How long the steps of a closed trace are kept before they are deleted. The seal of each run stays in the evidence log. 0 keeps them for ever |
 | `SSO_REDIRECT_URIS` | variable | Optional. The dashboard's SSO addresses, comma-separated: `https://<dashboard>/login/sso/callback` for OpenID Connect and `https://<dashboard>/login/sso/saml` for SAML. Without it SSO sign-in is refused |
+| `DASHBOARD_URL` | variable | Optional. The address people open the dashboard at, `https://<dashboard>`, with no path. With it, an admin adds people on the People page and each signs in with a passkey (ADR 0040). A passkey belongs to this address: change it and every passkey stops working. Without it nobody signs in with a passkey |
 | `GATEWAY_ENV` | secret | Optional. `NAME=value` lines for the tool server |
 | `GATEWAY_CONFIG_JSON` | variable | Optional. Set it and the gateway starts |
 | `APPROVAL_TTL_SECONDS` | variable | Optional, default 900 |
