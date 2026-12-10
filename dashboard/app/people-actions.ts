@@ -264,3 +264,105 @@ export async function removeAdmittedOrg(_prev: PeopleState, form: FormData): Pro
   refresh();
   return {};
 }
+
+// ---- What a failure cost (ADR 0043).
+
+const LOSS_KINDS = [
+  "wrong_amount",
+  "wrong_recipient",
+  "duplicate",
+  "should_not_have_run",
+  "unauthorised",
+  "data",
+  "other",
+] as const;
+
+// "12.50" or "1,250" as minor units. Null for anything else.
+function toMinor(value: FormDataEntryValue | null): number | null {
+  const text = String(value ?? "")
+    .trim()
+    .replace(/,/g, "");
+  if (!/^\d{1,12}(\.\d{1,2})?$/.test(text)) return null;
+  return Math.round(Number(text) * 100);
+}
+
+export async function recordLoss(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  const decisionId = String(form.get("decision_id") ?? "").trim();
+  const agent = String(form.get("agent") ?? "").trim();
+  const kind = LOSS_KINDS.find((k) => k === form.get("kind"));
+  const amount = toMinor(form.get("amount"));
+  const recovered = String(form.get("recovered") ?? "").trim() ? toMinor(form.get("recovered")) : 0;
+  const currency = String(form.get("currency") ?? "")
+    .trim()
+    .toUpperCase();
+  const when = String(form.get("occurred_on") ?? "").trim();
+  const note = String(form.get("note") ?? "").trim();
+  if (!kind) return { error: "Choose what went wrong." };
+  if (amount === null) return { error: "Enter the amount lost as a number, such as 120.50." };
+  if (recovered === null) return { error: "Enter what came back as a number, or leave it empty." };
+  if (recovered > amount) return { error: "What came back cannot be more than what was lost." };
+  if (decisionId && !/^[0-9a-f-]{36}$/i.test(decisionId)) {
+    return { error: "That is not a decision id. Copy it from the Decisions page." };
+  }
+  if (!decisionId && !agent) {
+    return { error: "Give the decision the loss came from, or choose the agent." };
+  }
+  if (!decisionId && !/^[A-Z]{3,8}$/.test(currency)) {
+    return { error: "Enter the currency, such as USD." };
+  }
+  if (when && !/^\d{4}-\d{2}-\d{2}$/.test(when)) return { error: "Enter the day it happened." };
+  try {
+    await api.recordLoss(
+      {
+        decisionId: decisionId || undefined,
+        agent: decisionId ? undefined : agent,
+        kind,
+        amountMinor: amount,
+        recoveredMinor: recovered,
+        currency: currency || undefined,
+        occurredAt: when ? `${when}T12:00:00.000Z` : undefined,
+        note: note || undefined,
+      },
+      by,
+    );
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function updateLoss(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  const id = String(form.get("id") ?? "");
+  const status = form.get("status");
+  const given = String(form.get("recovered") ?? "").trim();
+  const recovered = given ? toMinor(given) : undefined;
+  if (recovered === null) return { error: "Enter what came back as a number." };
+  try {
+    await api.updateLoss(
+      id,
+      {
+        recoveredMinor: recovered,
+        status: status === "open" || status === "closed" ? status : undefined,
+      },
+      by,
+    );
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function setBenchmarkOptIn(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  try {
+    await api.setBenchmarkOptIn(form.get("on") === "true", by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}

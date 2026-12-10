@@ -818,3 +818,63 @@ export interface PassportAdmission {
     firstSeenAt: string;
   }[];
 }
+
+// What a failure cost (ADR 0043).
+export type LossKind =
+  | "wrong_amount"
+  | "wrong_recipient"
+  | "duplicate"
+  | "should_not_have_run"
+  | "unauthorised"
+  | "data"
+  | "other";
+
+export interface Loss {
+  id: string;
+  decisionId: string | null;
+  // What Riskbound had answered, or null when the action was never checked.
+  decisionOutcome: Outcome | null;
+  agent: string;
+  tool: string | null;
+  kind: LossKind;
+  amountMinor: number;
+  recoveredMinor: number;
+  netMinor: number;
+  currency: string;
+  occurredAt: string;
+  status: "open" | "closed";
+  note: string | null;
+  recordedAt: string;
+  recordedBy: string;
+}
+
+export interface LossFigures {
+  agent: string;
+  currency: string;
+  losses: number;
+  notChecked: number;
+  grossMinor: number;
+  recoveredMinor: number;
+  netMinor: number;
+  movedMinor: number;
+  ranActions: number;
+  lossRateBps: number | null;
+  byKind: { kind: LossKind; losses: number; netMinor: number }[];
+}
+
+export type BenchmarkMetric =
+  "blocked_share" | "held_share" | "failed_share" | "losses_per_10k_actions" | "loss_rate_bps";
+
+export interface Benchmark {
+  windowDays: number;
+  minOrganisations: number;
+  minDecisions: number;
+  own: { decisions: number; enough: boolean } & Record<BenchmarkMetric, number | null>;
+  pooled: {
+    metric: BenchmarkMetric;
+    organisations: number;
+    p25: number;
+    median: number;
+    p75: number;
+  }[];
+}

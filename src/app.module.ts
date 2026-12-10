@@ -76,6 +76,11 @@ import {
 } from './modules/people/people.controller';
 import { FeedController } from './modules/feed/feed.controller';
 import { FEED, FeedService } from './modules/feed/feed.service';
+import {
+  BenchmarkController,
+  LossesController,
+} from './modules/losses/losses.controller';
+import { LOSSES, LossesService } from './modules/losses/losses.service';
 import { PassportController } from './modules/passport/passport.controller';
 import { PASSPORTS, PassportService } from './modules/passport/passport.service';
 import { PEOPLE, PeopleService } from './modules/people/people.service';
@@ -173,6 +178,8 @@ const CONTROLLERS = [
   PeopleController,
   PassportController,
   FeedController,
+  LossesController,
+  BenchmarkController,
   AttackTestController,
   VerifiedController,
   ApprovalsController,
@@ -406,6 +413,13 @@ const PROVIDERS: Provider[] = [
     inject: [DB, CLOCK, EVENT_LOG, SIGN_IN_RULE],
     useFactory: (db: Db, clock: Clock, eventLog: EventLog, rule: SignInRule) =>
       new KeysService(db, clock, eventLog, rule),
+  },
+  {
+    // What a failure cost, and the pooled benchmark (docs/adr/0043).
+    provide: LOSSES,
+    inject: [DB, CLOCK, EVENT_LOG],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog) =>
+      new LossesService({ db, clock, eventLog }),
   },
   {
     // A feed for security tools: the record, in order, cut down to what a

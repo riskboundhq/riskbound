@@ -38,6 +38,10 @@ export interface PricingAgent {
   // 0 to 1. Self-reported by the client (ADR 0010 gaps).
   gatewayShare: number;
   stopControlUses: number;
+  // What the organisation recorded as lost through this agent in the
+  // window, in the pricing currency (ADR 0043). Recorded by the
+  // organisation itself and not audited.
+  losses: PricingLosses;
   watch: {
     method: string;
     overall: number | null;
@@ -45,6 +49,23 @@ export interface PricingAgent {
     parts: PricingWatchPart[];
   };
 }
+
+export interface PricingLosses {
+  count: number;
+  // Of those, the ones from actions that never went through Riskbound.
+  notChecked: number;
+  grossMinor: number;
+  recoveredMinor: number;
+  netMinor: number;
+}
+
+export const NO_LOSSES: PricingLosses = {
+  count: 0,
+  notChecked: 0,
+  grossMinor: 0,
+  recoveredMinor: 0,
+  netMinor: 0,
+};
 
 export interface PricingEvidence {
   // The chain and every signature check out.

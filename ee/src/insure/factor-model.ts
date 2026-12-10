@@ -25,7 +25,12 @@ import type {
 // the multipliers. A change to any constant here is a new METHOD.
 
 const MODEL_NAME = 'factor';
-const METHOD = 'factor-v1';
+// v2 reads recorded losses (ADR 0043). v1 had no loss input.
+const METHOD = 'factor-v2';
+
+// How many recorded losses give them full weight against the model's own
+// figure. Below that the two are blended, by the square root of the share.
+export const FULL_WEIGHT_LOSSES = 30;
 
 // Below these an agent does not have enough history, and the range widens.
 const MIN_HISTORY_DAYS = 30;
@@ -104,7 +109,8 @@ export class FactorPriceModel implements RiskPriceModel {
     const active = agents.filter((a) => a.baseMinor > 0 || hasRequests(input, a.agent));
     const notes: string[] = [
       'Indicative only. Not a quote, not insurance and not financial advice. Cover is placed by licensed partner insurers.',
-      'Riskbound holds no loss or claims data. No losses are assumed or invented: the figure is base rates times exposure, adjusted by controls and record.',
+      'The figure is base rates times exposure, adjusted by controls and record, and raised where recorded losses run higher. Losses are what the organisation recorded itself. Nobody audited them, and none is assumed or invented.',
+      'Recorded losses can raise the figure and never lower it: nobody has checked that every loss was recorded.',
     ];
     if (this.rates.placeholder) {
       notes.push(
@@ -282,6 +288,50 @@ export class FactorPriceModel implements RiskPriceModel {
         ? `Used ${a.stopControlUses} time${a.stopControlUses === 1 ? '' : 's'}, so they are known to work.`
         : 'In place but never used, so not shown to work. No credit.',
     );
+
+    // Recorded losses, scaled to a year and weighed against the figure so
+    // far. More losses on record get more weight. The result is never
+    // below the figure the model reached without them.
+    const lost = a.losses;
+    if (lost.count > 0) {
+      const observed = round(lost.netMinor * toYear);
+      const weight = round4(Math.min(1, Math.sqrt(lost.count / FULL_WEIGHT_LOSSES)));
+      const blended = round(weight * observed + (1 - weight) * agentTotal);
+      const next = Math.max(agentTotal, blended);
+      factors.push({
+        id: 'loss_experience',
+        name: 'Recorded losses',
+        kind: 'multiplier',
+        scope: 'agent',
+        agent: a.key,
+        tool: null,
+        input: {
+          losses: lost.count,
+          not_checked: lost.notChecked,
+          gross_minor: lost.grossMinor,
+          recovered_minor: lost.recoveredMinor,
+          net_minor: lost.netMinor,
+          observed_annual_minor: observed,
+          weight,
+          full_weight_at: FULL_WEIGHT_LOSSES,
+        },
+        multiplier: agentTotal > 0 ? round4(next / agentTotal) : null,
+        effectMinor: next - agentTotal,
+        why:
+          next > agentTotal
+            ? `${lost.count} recorded loss${lost.count === 1 ? '' : 'es'}, ${money(lost.netMinor, cur)} after what came back, is ${money(observed, cur)} a year. That is more than the figure so far, and with ${lost.count} on record it gets a weight of ${pct(weight)}.`
+            : `${lost.count} recorded loss${lost.count === 1 ? '' : 'es'}, ${money(lost.netMinor, cur)} after what came back, is ${money(observed, cur)} a year. That is not more than the figure so far, so nothing changes. Recorded losses never lower it.`,
+      });
+      agentTotal = next;
+    } else {
+      step(
+        'loss_experience',
+        'Recorded losses',
+        1,
+        { losses: 0 },
+        'No loss is on record for this agent. No credit: nobody has checked that every loss was recorded.',
+      );
+    }
 
     if (a.requests > 0) {
       if (a.historyDays < MIN_HISTORY_DAYS) {

@@ -45,6 +45,7 @@ export const FEED_CATEGORIES = [
   'tool',
   'passport',
   'evidence',
+  'loss',
 ] as const;
 export type FeedCategory = (typeof FEED_CATEGORIES)[number];
 export type FeedSeverity = 'info' | 'low' | 'medium' | 'high';
@@ -88,6 +89,7 @@ const SAFE = new Set([
   'audience',
   'change',
   'claimed_via',
+  'decision_outcome',
   'email',
   'expires_at',
   'failed',
@@ -98,6 +100,7 @@ const SAFE = new Set([
   'key_id',
   'kind',
   'label',
+  'loss_id',
   'mode',
   'not_run',
   'occurrences',
@@ -212,6 +215,7 @@ function categoryOf(type: string): FeedCategory {
   if (type.startsWith('approval.')) return 'approval';
   if (type.startsWith('alert.')) return 'alert';
   if (type.startsWith('passport.')) return 'passport';
+  if (type.startsWith('loss.')) return 'loss';
   if (type.startsWith('agent.')) return 'agent';
   if (type.startsWith('run.')) return 'run';
   if (type.startsWith('tool.')) return 'tool';
@@ -242,6 +246,7 @@ function severityOf(type: string, p: Record<string, unknown>): FeedSeverity {
   }
   if (type === 'result.screened') return p.outcome === 'withhold' ? 'medium' : 'low';
   if (type === 'tool.changed') return 'medium';
+  if (type === 'loss.recorded') return 'medium';
   if (type === 'passport.presented') return p.admitted === false ? 'low' : 'info';
   if (type === 'agent.status_changed') return 'low';
   if (type === 'run.stopped') return 'low';
@@ -309,6 +314,10 @@ function summaryOf(type: string, p: Record<string, unknown>): string {
       return `A passport of ${text(p.org_name) ?? 'another organisation'} was ${p.admitted ? 'admitted' : `refused (${String(p.reason)})`}`;
     case 'passport.issued':
       return `A passport was made for ${agent ?? 'an agent'}`;
+    case 'loss.recorded':
+      return `A loss was recorded for ${agent ?? 'an agent'}${by}`;
+    case 'loss.updated':
+      return `A recorded loss was changed${by}`;
     case 'run.stopped':
       return `A run was stopped${by}`;
     default:

@@ -13,7 +13,8 @@ import { verifySignature } from '../../../src/modules/evidence/verify';
 
 export const PACK_FORMAT = 'riskbound-insurer-pack';
 // A change to the shape of the pack is a new version.
-export const PACK_VERSION = '1';
+// 2 added the losses the organisation recorded (ADR 0043).
+export const PACK_VERSION = '2';
 
 export const DISCLAIMER =
   'Indicative only. This is not a quote, not an offer of insurance and not insurance or financial advice. Riskbound does not carry risk or sell insurance. Cover is placed by licensed partner insurers, who set their own terms and price.';

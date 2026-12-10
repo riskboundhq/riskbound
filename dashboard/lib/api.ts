@@ -26,6 +26,10 @@ import type {
   FrameworkList,
   KeyView,
   Outcome,
+  Benchmark,
+  Loss,
+  LossFigures,
+  LossKind,
   PassportAdmission,
   PassportOrg,
   PassportStatement,
@@ -253,6 +257,57 @@ export const api = {
     callApi<{ tools: AgentTool[] }>("/v1/tools")
       .then((r) => r.tools)
       .catch(() => null),
+  // What a failure cost, and the pooled benchmark (ADR 0043). Null on an
+  // older backend.
+  losses: () =>
+    callApi<{ losses: Loss[] }>("/v1/losses?limit=200")
+      .then((r) => r.losses)
+      .catch(() => null),
+  lossFigures: (windowDays: number) =>
+    callApi<{ figures: LossFigures[] }>(`/v1/losses/figures?window_days=${windowDays}`)
+      .then((r) => r.figures)
+      .catch(() => []),
+  recordLoss: (
+    input: {
+      decisionId?: string;
+      agent?: string;
+      kind: LossKind;
+      amountMinor: number;
+      recoveredMinor: number;
+      currency?: string;
+      occurredAt?: string;
+      note?: string;
+    },
+    actor: string,
+  ) =>
+    callApi<Loss>("/v1/losses", {
+      method: "POST",
+      body: {
+        decision_id: input.decisionId,
+        agent: input.agent,
+        kind: input.kind,
+        amount_minor: input.amountMinor,
+        recovered_minor: input.recoveredMinor,
+        currency: input.currency,
+        occurred_at: input.occurredAt,
+        note: input.note,
+        actor,
+      },
+    }),
+  updateLoss: (
+    id: string,
+    change: { recoveredMinor?: number; status?: "open" | "closed" },
+    actor: string,
+  ) =>
+    callApi<Loss>(`/v1/losses/${encodeURIComponent(id)}`, {
+      method: "POST",
+      body: { recovered_minor: change.recoveredMinor, status: change.status, actor },
+    }),
+  benchmarkOptIn: () => callApi<{ on: boolean }>("/v1/benchmark/opt-in").catch(() => null),
+  setBenchmarkOptIn: (on: boolean, actor: string) =>
+    callApi<{ on: boolean }>("/v1/benchmark/opt-in", { method: "PUT", body: { on, actor } }),
+  benchmark: (windowDays: number) =>
+    callApi<Benchmark>(`/v1/benchmark?window_days=${windowDays}`).catch(() => null),
   // Passports (ADR 0041). Null on an older backend.
   passportOrg: () => callApi<PassportOrg>("/v1/passports/org").catch(() => null),
   passportPreview: (agent: string) =>

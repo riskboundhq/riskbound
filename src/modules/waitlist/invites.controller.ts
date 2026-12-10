@@ -8,7 +8,9 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
+import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import {
   acceptInviteSchema,
@@ -18,6 +20,7 @@ import {
   type CreateInvite,
   type InvitesService,
 } from './invites.service';
+import { LOSSES, windowSchema, type LossesService } from '../losses/losses.service';
 import {
   setLimitSchema,
   USAGE,
@@ -32,7 +35,24 @@ export class OperatorController {
   constructor(
     @Inject(INVITES) private readonly invites: InvitesService,
     @Inject(USAGE) private readonly usage: UsageService,
+    @Inject(LOSSES) private readonly losses: LossesService,
   ) {}
+
+  // The pooled benchmark, for the operator to publish (docs/adr/0043): the
+  // middle and the quartiles of each ratio across organisations that opted
+  // in. Never a figure fewer than five organisations stand behind, and never
+  // anything about one organisation.
+  @Get('benchmark')
+  async benchmark(
+    @Headers('authorization') authorization: string | undefined,
+    @Query(new ZodPipe(windowSchema)) query: z.infer<typeof windowSchema>,
+  ) {
+    this.invites.requireOperator(authorization);
+    return {
+      windowDays: query.window_days,
+      pooled: await this.losses.pooled(query.window_days),
+    };
+  }
 
   // Every tenant with this month's usage and its limit (docs/adr/0025).
   @Get('tenants')

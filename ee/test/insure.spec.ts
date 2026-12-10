@@ -11,7 +11,9 @@ import {
   perActionWithoutPerson,
   toolLimits,
 } from '../src/insure/policy-limits';
-import type { PriceInput, PricingAgent } from '../src/insure/price-model';
+import { LossesService } from '../../src/modules/losses/losses.service';
+import { FULL_WEIGHT_LOSSES } from '../src/insure/factor-model';
+import { NO_LOSSES, type PriceInput, type PricingAgent } from '../src/insure/price-model';
 import { newSigningKey, REFUND_POLICY, setup } from '../../test/helpers';
 
 type T = Awaited<ReturnType<typeof setup>>;
@@ -28,6 +30,7 @@ function insure(t: T, signer = t.signer) {
     rates: PLACEHOLDER_BASE_RATES,
     signer,
     clock: t.clock,
+    losses: new LossesService({ db: t.appDb, clock: t.clock, eventLog: t.eventLog }),
   });
 }
 
@@ -59,6 +62,7 @@ function agent(over: Partial<PricingAgent> = {}): PricingAgent {
     ratePerMinute: 30,
     gatewayShare: 0.5,
     stopControlUses: 0,
+    losses: NO_LOSSES,
     watch: {
       method: 'v1',
       overall: 40,
@@ -251,7 +255,7 @@ describe('insure: factor math', () => {
     expect(p.enoughHistory).toBe(false);
     expect(p.notes.join(' ')).toMatch(/does not verify/);
     expect(p.indicativeAnnualMinor).toBeGreaterThan(
-      model.price(input()).indicativeAnnualMinor,
+      model.price(input({ agents: [agent()] })).indicativeAnnualMinor,
     );
   });
 
@@ -266,10 +270,101 @@ describe('insure: factor math', () => {
 
   it('marks base rates as placeholders and invents no losses', () => {
     const p = model.price(input());
+    expect(p.method).toBe('factor-v2');
     expect(p.baseRates).toMatchObject({ source: 'placeholder', placeholder: true });
     expect(p.notes.join(' ')).toMatch(/placeholders/);
-    expect(p.notes.join(' ')).toMatch(/no loss or claims data/);
+    expect(p.notes.join(' ')).toMatch(/none is assumed or invented/);
+    expect(p.notes.join(' ')).toMatch(/never lower it/);
     expect(p.notes[0]).toMatch(/Not a quote/);
+    // No loss on record: no credit and no charge.
+    const none = p.factors.find((x) => x.id === 'loss_experience')!;
+    expect(none).toMatchObject({ multiplier: 1, effectMinor: 0 });
+    expect(none.why).toMatch(/No credit/);
+  });
+
+  describe('recorded losses', () => {
+    const withLosses = (count: number, netMinor: number) =>
+      model.price(
+        input({
+          agents: [
+            agent({
+              losses: {
+                count,
+                notChecked: 1,
+                grossMinor: netMinor + 500,
+                recoveredMinor: 500,
+                netMinor,
+              },
+            }),
+          ],
+        }),
+      );
+    // What the agent's figure is before recorded losses and the evidence.
+    const before = (p: ReturnType<typeof model.price>) => {
+      let total = 0;
+      for (const f of p.factors) {
+        if (f.id === 'loss_experience') break;
+        total += f.effectMinor;
+      }
+      return total;
+    };
+
+    it('raise the figure by their weight when they run higher than the model', () => {
+      // 3 losses, 1,000.00 net in a full year, against a figure of about 258.
+      const p = withLosses(3, 100_000);
+      const f = p.factors.find((x) => x.id === 'loss_experience')!;
+      const weight = Math.round(Math.sqrt(3 / FULL_WEIGHT_LOSSES) * 10_000) / 10_000;
+      const was = before(p);
+      const blended = Math.round(weight * 100_000 + (1 - weight) * was);
+      expect(f.input).toMatchObject({
+        losses: 3,
+        not_checked: 1,
+        net_minor: 100_000,
+        observed_annual_minor: 100_000,
+        weight,
+      });
+      expect(f.effectMinor).toBe(blended - was);
+      expect(f.effectMinor).toBeGreaterThan(0);
+      expect(f.why).toMatch(/3 recorded losses/);
+      // The factors still add up to the figure, to the cent.
+      expect(p.factors.reduce((s, x) => s + x.effectMinor, 0)).toBe(
+        p.indicativeAnnualMinor,
+      );
+      expect(p.indicativeAnnualMinor).toBeGreaterThan(
+        model.price(input({ agents: [agent()] })).indicativeAnnualMinor,
+      );
+    });
+
+    it('get full weight at thirty, and then the losses are the figure', () => {
+      const p = withLosses(FULL_WEIGHT_LOSSES, 400_000);
+      const f = p.factors.find((x) => x.id === 'loss_experience')!;
+      expect(f.input).toMatchObject({ weight: 1 });
+      expect(before(p) + f.effectMinor).toBe(400_000);
+    });
+
+    it('never lower the figure', () => {
+      const without = model.price(input({ agents: [agent()] })).indicativeAnnualMinor;
+      const p = withLosses(30, 1_000);
+      const f = p.factors.find((x) => x.id === 'loss_experience')!;
+      expect(f).toMatchObject({ multiplier: 1, effectMinor: 0 });
+      expect(f.why).toMatch(/never lower it/);
+      expect(p.indicativeAnnualMinor).toBe(without);
+    });
+
+    it('are scaled to a year from a short window', () => {
+      const p = model.price(
+        input({
+          agents: [
+            agent({
+              historyDays: 73,
+              losses: { ...NO_LOSSES, count: 2, grossMinor: 10_000, netMinor: 10_000 },
+            }),
+          ],
+        }),
+      );
+      const f = p.factors.find((x) => x.id === 'loss_experience')!;
+      expect(f.input).toMatchObject({ observed_annual_minor: 50_000 });
+    });
   });
 });
 
@@ -426,13 +521,14 @@ describe('insure: the signed pack', () => {
     const signed = await insure(t).pack(t.tenantId, 90);
     expect(signed.pack).toMatchObject({
       format: 'riskbound-insurer-pack',
-      version: '1',
+      version: '2',
       tenant_id: t.tenantId,
       currency: 'USD',
     });
     expect(signed.pack.disclaimer).toMatch(/not insurance or financial advice/);
     expect(signed.pack.evidence).toMatchObject({ ok: true, fully_signed: true });
-    expect(signed.pack.track_record.loss_data).toMatch(/no loss/);
+    expect(signed.pack.track_record.loss_data).toMatch(/not audited/);
+    expect(signed.pack.track_record.losses).toEqual([]);
     expect(signed.pack.price.factors.length).toBeGreaterThan(0);
 
     const key = await t.signer!.publicKey();
@@ -444,6 +540,45 @@ describe('insure: the signed pack', () => {
       problem: null,
       digest: packDigest(signed.pack),
     });
+  });
+
+  it('carries what the organisation recorded as lost, and prices it', async () => {
+    const t = await setup();
+    const d = await t.refund(5_000);
+    const losses = new LossesService({
+      db: t.appDb,
+      clock: t.clock,
+      eventLog: t.eventLog,
+    });
+    await losses.record(
+      t.tenantId,
+      {
+        decision_id: d.id,
+        kind: 'wrong_amount',
+        amount_minor: 5_000,
+        recovered_minor: 1_000,
+      },
+      'Fin Ance',
+    );
+    const signed = await insure(t).pack(t.tenantId, 90);
+    expect(signed.pack.track_record.losses).toEqual([
+      expect.objectContaining({
+        agent: 'support-bot',
+        currency: 'USD',
+        losses: 1,
+        not_checked: 0,
+        gross_minor: 5_000,
+        recovered_minor: 1_000,
+        net_minor: 4_000,
+        moved_minor: 5_000,
+        by_kind: [{ kind: 'wrong_amount', losses: 1, net_minor: 4_000 }],
+      }),
+    ]);
+    const factor = signed.pack.price.factors.find((f) => f.id === 'loss_experience')!;
+    expect(factor.input).toMatchObject({ losses: 1, net_minor: 4_000 });
+    expect(factor.effectMinor).toBeGreaterThan(0);
+    // No note and no person's words in the pack.
+    expect(JSON.stringify(signed.pack)).not.toContain('Fin Ance');
   });
 
   it('catches a changed pack, a forged digest and the wrong key', async () => {
