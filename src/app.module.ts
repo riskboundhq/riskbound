@@ -117,6 +117,8 @@ import {
   OperatorSignInService,
 } from './modules/operator-signin/operator-signin.service';
 import { RUN_CONTROL, RunControlService } from './modules/limits/run';
+import { ToolsController } from './modules/tools/tools.controller';
+import { TOOLS, ToolsService } from './modules/tools/tools.service';
 import { ResultsController } from './modules/results/results.controller';
 import { RESULTS, ResultsService } from './modules/results/results.service';
 import { RunControlController } from './modules/limits/run.controller';
@@ -147,6 +149,7 @@ const CONTROLLERS = [
   HealthController,
   DecisionsController,
   ResultsController,
+  ToolsController,
   ApprovalsController,
   AgentsController,
   AlertsController,
@@ -425,6 +428,13 @@ const PROVIDERS: Provider[] = [
       clock: Clock,
       alerts: AlertsService,
     ) => new ResultsService({ db, policies, limiter, eventLog, clock, alerts }),
+  },
+  {
+    // The tools each agent is offered, and which a person approved (ADR 0038).
+    provide: TOOLS,
+    inject: [DB, EVENT_LOG, CLOCK, ALERTS],
+    useFactory: (db: Db, eventLog: EventLog, clock: Clock, alerts: AlertsService) =>
+      new ToolsService({ db, eventLog, clock, alerts }),
   },
   {
     provide: INVITES,

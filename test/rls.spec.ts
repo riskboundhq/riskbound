@@ -21,6 +21,7 @@ import type { Db } from '../src/db/types';
 import { ApiKeysService } from '../src/modules/auth/api-keys.service';
 import { InMemoryRateLimiter } from '../src/modules/limits/rate-limiter';
 import { ApprovalEmailSettings } from '../src/modules/approvals/approval-email';
+import { ToolsService } from '../src/modules/tools/tools.service';
 import { RunControlService } from '../src/modules/limits/run';
 import { TracesService } from '../src/modules/traces/traces.service';
 import { createAppDb, createTestDatabase, REFUND_POLICY, setup } from './helpers';
@@ -122,6 +123,18 @@ async function twoTenants() {
     await t.appDb.execute(sql`
       insert into saml_assertions (tenant_id, key, expires_at)
       values (${tenantId}, ${`assertion-${tenantId}`}, '2030-01-01T00:00:00Z')`);
+    // agent_tools, through the real path (ADR 0038).
+    await new ToolsService({ db: t.appDb, eventLog: t.eventLog, clock: t.clock }).seen(
+      tenantId,
+      {
+        agent: 'support-bot',
+        server: 'payments',
+        tools: [
+          { name: 'refund', hash: 'a'.repeat(64) },
+          { name: 'list_orders', hash: 'b'.repeat(64) },
+        ],
+      },
+    );
     // approval_settings, through the real path (ADR 0035).
     await new ApprovalEmailSettings(t.appDb, t.clock, t.eventLog, true).set(
       tenantId,

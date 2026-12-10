@@ -7,6 +7,7 @@ one, change the limits, and load it into Riskbound.
 |---|---|---|
 | [refunds](refunds/) | `refund` | Large refunds. The reference policy from `docs/use-case-refunds.md` |
 | [payments](payments/) | `send_payment`, `add_payee` | Large payments, money to new payees, other currencies |
+| [purchases](purchases/) | `create_purchase_order`, `pay_invoice`, `add_vendor` | Orders from unchecked vendors, invoices nobody ordered, large totals |
 | [data-export](data-export/) | `export_customer_data` | Bulk exports, personal data leaving the company |
 | [records](records/) | `bulk_update_records`, `delete_records` | Mass changes and deletes, changes to protected tables |
 | [email](email/) | `send_email` | Mass mail, attachments to outsiders, denied domains |

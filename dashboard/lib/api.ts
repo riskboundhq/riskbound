@@ -13,7 +13,9 @@ import type {
   AlertRules,
   BehaviourOverview,
   ChainCheck,
+  AgentTool,
   BindingRule,
+  ToolsRule,
   CreatedKey,
   DecisionRow,
   Edition,
@@ -209,6 +211,23 @@ export const api = {
     callApi<CreatedKey>("/v1/keys", {
       method: "POST",
       body: { name, role, actor, ...(agents?.length ? { agents } : {}) },
+    }),
+  // The tools agents are offered, as the gateway reported them. Null on a
+  // backend from before approved tools.
+  tools: () =>
+    callApi<{ tools: AgentTool[] }>("/v1/tools")
+      .then((r) => r.tools)
+      .catch(() => null),
+  toolsRule: () => callApi<ToolsRule>("/v1/tools/rule").catch(() => null),
+  setToolsRule: (approvedOnly: boolean, actor: string) =>
+    callApi<ToolsRule>("/v1/tools/rule", {
+      method: "PUT",
+      body: { approved_only: approvedOnly, actor },
+    }),
+  approveTools: (agent: string, server: string, actor: string, tools?: string[]) =>
+    callApi<{ approved: string[] }>("/v1/tools/approve", {
+      method: "POST",
+      body: { agent, server, actor, ...(tools ? { tools } : {}) },
     }),
   // Null on a backend from before bound keys.
   bindingRule: () => callApi<BindingRule>("/v1/keys/binding-rule").catch(() => null),

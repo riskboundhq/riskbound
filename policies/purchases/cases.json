@@ -1,0 +1,93 @@
+[
+  {
+    "name": "a $400 order from an approved vendor goes through",
+    "tool": "create_purchase_order",
+    "params": { "amount_minor": 40000, "currency": "USD", "vendor_is_approved": true },
+    "expect": { "outcome": "allow", "reasons": ["order-approved-vendor"] }
+  },
+  {
+    "name": "a $400 order from a vendor not on the list waits for a person",
+    "tool": "create_purchase_order",
+    "params": { "amount_minor": 40000, "currency": "USD", "vendor_is_approved": false },
+    "expect": { "outcome": "ask_human", "reasons": ["order-needs-approval"] }
+  },
+  {
+    "name": "a $6,000 order from an approved vendor waits for a person",
+    "tool": "create_purchase_order",
+    "params": { "amount_minor": 600000, "currency": "USD", "vendor_is_approved": true },
+    "expect": { "outcome": "ask_human", "reasons": ["order-needs-approval"] }
+  },
+  {
+    "name": "a $6,000 order from a vendor not on the list is blocked",
+    "tool": "create_purchase_order",
+    "params": { "amount_minor": 600000, "currency": "USD", "vendor_is_approved": false },
+    "expect": { "outcome": "block", "reasons": ["order-unapproved-vendor-cap"] }
+  },
+  {
+    "name": "a $12,000 order is over the hard cap",
+    "tool": "create_purchase_order",
+    "params": { "amount_minor": 1200000, "currency": "USD", "vendor_is_approved": true },
+    "expect": { "outcome": "block", "reasons": ["order-hard-cap"] }
+  },
+  {
+    "name": "an order that crosses $25,000 for the day is blocked",
+    "tool": "create_purchase_order",
+    "params": { "amount_minor": 40000, "currency": "USD", "vendor_is_approved": true },
+    "spent_today_minor": 2480000,
+    "expect": { "outcome": "block", "reasons": ["order-daily-budget"] }
+  },
+  {
+    "name": "an order in another currency is blocked",
+    "tool": "create_purchase_order",
+    "params": { "amount_minor": 1000, "currency": "EUR", "vendor_is_approved": true },
+    "expect": { "outcome": "block", "reasons": ["order-currency"] }
+  },
+  {
+    "name": "an order that does not say whether the vendor is approved is blocked",
+    "tool": "create_purchase_order",
+    "params": { "amount_minor": 1000, "currency": "USD" },
+    "expect": { "outcome": "block", "reasons": ["policy_error"] }
+  },
+  {
+    "name": "a $700 invoice that matches an order is paid",
+    "tool": "pay_invoice",
+    "params": { "amount_minor": 70000, "currency": "USD", "has_matching_order": true },
+    "expect": { "outcome": "allow", "reasons": ["invoice-matches-order"] }
+  },
+  {
+    "name": "a $700 invoice with no matching order waits for a person",
+    "tool": "pay_invoice",
+    "params": { "amount_minor": 70000, "currency": "USD", "has_matching_order": false },
+    "expect": { "outcome": "ask_human", "reasons": ["invoice-needs-approval"] }
+  },
+  {
+    "name": "a $4,000 invoice with no matching order is blocked",
+    "tool": "pay_invoice",
+    "params": { "amount_minor": 400000, "currency": "USD", "has_matching_order": false },
+    "expect": { "outcome": "block", "reasons": ["invoice-no-order-cap"] }
+  },
+  {
+    "name": "a $4,000 invoice that matches an order waits for a person",
+    "tool": "pay_invoice",
+    "params": { "amount_minor": 400000, "currency": "USD", "has_matching_order": true },
+    "expect": { "outcome": "ask_human", "reasons": ["invoice-needs-approval"] }
+  },
+  {
+    "name": "a $15,000 invoice is over the hard cap",
+    "tool": "pay_invoice",
+    "params": { "amount_minor": 1500000, "currency": "USD", "has_matching_order": true },
+    "expect": { "outcome": "block", "reasons": ["invoice-hard-cap"] }
+  },
+  {
+    "name": "an invoice in another currency is blocked",
+    "tool": "pay_invoice",
+    "params": { "amount_minor": 1000, "currency": "EUR", "has_matching_order": true },
+    "expect": { "outcome": "block", "reasons": ["invoice-currency"] }
+  },
+  {
+    "name": "adding a vendor always waits for a person",
+    "tool": "add_vendor",
+    "params": { "name": "Northwind Paper", "country": "US" },
+    "expect": { "outcome": "ask_human", "reasons": ["add-vendor-needs-approval"] }
+  }
+]

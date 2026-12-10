@@ -59,6 +59,11 @@ const RULES: Record<AlertKind, { title: string; text: string; numbers: NumberFie
     text: "One run of an agent used up its budget of actions, spend or time, and its next action was blocked. Budgets are set on the Agents page.",
     numbers: [],
   },
+  tool_changed: {
+    title: "Tool changed after approval",
+    text: "A tool's name, description or inputs are no longer what a person approved. Tools are approved on the Agents page.",
+    numbers: [],
+  },
 };
 
 // Without `canChange` (a person who is not an admin) the rules are shown

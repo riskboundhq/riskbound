@@ -369,6 +369,85 @@ when { context.screening.injection };
   }
 });
 
+test("8f4. a person approves an agent's tools, and only approved tools are offered", async ({
+  page,
+}) => {
+  test.skip(
+    (await admin.raw('GET', '/v1/tools/rule')).status === 404,
+    'this server does not keep tools',
+  );
+  type Listed = { tool: string; agent: string; server: string; status: string };
+  const listed = async (): Promise<Listed[]> =>
+    ((await admin.get('/v1/tools')).tools as Listed[]).filter((x) => x.agent === t.agent);
+  const names = async () => (await client.listTools()).tools.map((x) => x.name).sort();
+
+  // Listing tells Riskbound what the agent is offered. Nothing is approved
+  // yet, and nothing is held back: the rule is off.
+  const all = await names();
+  expect(all).toEqual(
+    expect.arrayContaining(['refund_payment', 'list_orders', 'read_ticket']),
+  );
+  const seen = await waitFor('the tools to be on record', async () => {
+    const rows = await listed();
+    return rows.length >= all.length ? rows : null;
+  });
+  expect(seen.every((x) => x.status === 'new')).toBe(true);
+  const server = seen[0]!.server;
+
+  // A person approves the lookups, on the Agents page, and turns the rule on.
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Security');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.goto('/agents');
+  const tools = page.getByTestId('agent-tools');
+  await expect(tools).toContainText('refund_payment');
+  for (const tool of ['list_orders', 'list_calls', 'read_ticket']) {
+    await tools
+      .getByRole('row')
+      .filter({ hasText: tool })
+      .getByRole('button', { name: 'Approve', exact: true })
+      .click();
+    await expect(tools.getByRole('row').filter({ hasText: tool })).toContainText(
+      'Approved',
+    );
+  }
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/tools.png`, fullPage: true });
+  }
+  await page.getByRole('button', { name: 'Offer approved tools only' }).click();
+  await page.getByRole('button', { name: 'Offer approved tools only' }).last().click();
+  await expect(page.getByTestId('tools-rule')).toContainText('approved tools only.');
+
+  try {
+    // The agent now sees the approved tools and no others.
+    expect(await names()).toEqual(['list_calls', 'list_orders', 'read_ticket']);
+    const order = `gw_${t.runId}_unapproved`;
+    const held = await refund(order, 100);
+    expect(held.isError).toBe(true);
+    expect(text(held)).toContain('has not been approved');
+    expect((await toolCalls()).map((c) => c.order_id)).not.toContain(order);
+
+    // Approving the refund gives it back.
+    await admin.post('/v1/tools/approve', {
+      agent: t.agent,
+      server,
+      tools: ['refund_payment'],
+      actor: 'E2E Security',
+    });
+    expect(await names()).toContain('refund_payment');
+    expect((await refund(order, 100)).isError ?? false).toBe(false);
+  } finally {
+    await admin.raw('PUT', '/v1/tools/rule', {
+      approved_only: false,
+      actor: 'E2E Security',
+    });
+    // The gateway hears on the next listing.
+    await client.listTools();
+  }
+});
+
 test('8g. gateway keys: revoking the gateway key stops its tool calls', async () => {
   test.skip(!gatewayKey, 'This server has no gateway keys (/v1/gateway-keys)');
   await admin.post(`/v1/gateway-keys/${gatewayKey!.id}/revoke`, {

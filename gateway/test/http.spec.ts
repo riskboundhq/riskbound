@@ -144,7 +144,8 @@ describe('Streamable HTTP', () => {
 
     await support.client.callTool({ name: 'refund_payment', arguments: REFUND });
     expect(requests[0]?.body).toMatchObject({ agent: 'support-bot' });
-    expect(authHeaders).toEqual([`Bearer ${GATEWAY_KEY}`]);
+    // Every request to Riskbound, whatever it is for, carries the gateway's key.
+    expect([...new Set(authHeaders)]).toEqual([`Bearer ${GATEWAY_KEY}`]);
     expect(calls).toEqual([]);
     expect(gateway.sessionCount()).toBe(2);
   });

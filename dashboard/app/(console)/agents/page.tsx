@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AddAgent } from "@/components/add-agent";
 import { AgentActions } from "@/components/agent-actions";
+import { ToolsRuleBox, ToolsTable } from "@/components/agent-tools";
 import { StatusBadge } from "@/components/badges";
 import { RunBudget } from "@/components/run-budget";
 import { Empty, Loading, PageHeader } from "@/components/page-header";
@@ -33,7 +34,44 @@ export default function AgentsPage() {
       <Suspense fallback={<Loading />}>
         <List />
       </Suspense>
+      <Suspense fallback={null}>
+        <Tools />
+      </Suspense>
     </div>
+  );
+}
+
+// The tools agents are offered through the gateway, and which are approved.
+// Nothing is shown on a backend from before approved tools, or before a
+// gateway has reported any.
+async function Tools() {
+  const [{ role }, tools, rule] = await Promise.all([
+    requireSession(),
+    api.tools(),
+    api.toolsRule(),
+  ]);
+  if (!tools || !rule) return null;
+  const admin = can(role, "admin");
+  return (
+    <section className="space-y-4 pt-6">
+      <div>
+        <h2 className="text-lg font-medium">Tools</h2>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          What each agent is offered through the gateway. Approving a tool approves its name,
+          description and inputs as they are now. If any of them changes, you are told and the tool
+          waits to be approved again.
+        </p>
+      </div>
+      {admin && <ToolsRuleBox rule={rule} />}
+      {tools.length === 0 ? (
+        <Empty>
+          No tools on record yet. The gateway reports an agent&apos;s tools the first time the agent
+          lists or calls them.
+        </Empty>
+      ) : (
+        <ToolsTable tools={tools} canApprove={admin} />
+      )}
+    </section>
   );
 }
 

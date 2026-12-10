@@ -40,6 +40,11 @@ export interface StubOptions {
   results?: (
     body: Record<string, unknown>,
   ) => { outcome: 'deliver' | 'withhold'; reasons?: string[] } | number | 'down';
+  // How POST /v1/tools/seen answers: whether only approved tools may be
+  // used, and the standing of each tool by name (others are "new"). Return
+  // a status number to fail it. Left out, the stub is a Riskbound from
+  // before approved tools and answers 404.
+  tools?: () => { approvedOnly: boolean; status?: Record<string, string> } | number;
 }
 
 const json = (status: number, body: unknown) =>
@@ -54,6 +59,12 @@ export function riskboundStub(options: StubOptions = {}) {
   const requests: RiskboundRequest[] = [];
   // Key checks are kept apart from the decision traffic tests look at.
   const keyChecks: string[] = [];
+  // Tool reports are kept apart too.
+  const toolReports: Array<{
+    agent: string;
+    server: string;
+    tools: { name: string; hash: string; description?: string }[];
+  }> = [];
   // Keys Riskbound treats as revoked, and whether the key check route is
   // down. Tests change these while sessions are open.
   const revoked = new Set<string>();
@@ -87,6 +98,20 @@ export function riskboundStub(options: StubOptions = {}) {
         tenantId: keys.tenants.get(key) ?? 'tenant_1',
         role,
         ...(role === 'gateway' ? { agents: keys.gatewayAgents } : {}),
+      });
+    }
+    if (url.pathname === '/v1/tools/seen') {
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      toolReports.push(body);
+      const answer = options.tools?.();
+      if (answer === undefined) return json(404, { message: 'not found' });
+      if (typeof answer === 'number') return json(answer, { message: 'stub failure' });
+      return json(200, {
+        approvedOnly: answer.approvedOnly,
+        tools: body.tools.map((t: { name: string }) => ({
+          name: t.name,
+          status: answer.status?.[t.name] ?? 'new',
+        })),
       });
     }
     const request: RiskboundRequest = {
@@ -163,7 +188,7 @@ export function riskboundStub(options: StubOptions = {}) {
     return json(404, { message: 'not found' });
   }) as typeof fetch;
 
-  return { requests, keyChecks, revoked, keyCheck, keys, fetch: fetchImpl };
+  return { requests, keyChecks, toolReports, revoked, keyCheck, keys, fetch: fetchImpl };
 }
 
 // A small payments server standing in for a real MCP tool server.
@@ -325,7 +350,15 @@ export async function harness(
   const agent = new Client({ name: 'test-agent', version: '1.0.0' });
   await agent.connect(agentSide);
 
-  return { agent, gateway, calls, requests: riskbound.requests, logs, timings };
+  return {
+    agent,
+    gateway,
+    calls,
+    requests: riskbound.requests,
+    toolReports: riskbound.toolReports,
+    logs,
+    timings,
+  };
 }
 
 export const REFUND = { order_id: 'ord_2291', amount_cents: 48000, currency: 'USD' };

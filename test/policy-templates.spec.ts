@@ -72,6 +72,7 @@ describe('policy templates', () => {
       'food-delivery',
       'marketplace',
       'payments',
+      'purchases',
       'records',
       'refunds',
       'ride-hailing',
