@@ -260,6 +260,13 @@
       "when": 1797130000000,
       "tag": "0038_passports",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797140000000,
+      "tag": "0039_losses",
+      "breakpoints": true
     }
   ]
 }

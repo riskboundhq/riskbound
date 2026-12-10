@@ -43,6 +43,9 @@ export const tenants = pgTable('tenants', {
   passportOrgId: text('passport_org_id').unique(),
   // Whether outside agents are admitted on a passport: 'none', or 'listed'
   // for the organisations in admitted_orgs. Off by default.
+  // Whether this organisation's figures are counted in the pooled benchmark,
+  // and whether it may read it (docs/adr/0043). Off by default.
+  benchmarkOptIn: boolean('benchmark_opt_in').notNull().default(false),
   admitPassports: text('admit_passports')
     .$type<'none' | 'listed'>()
     .notNull()
@@ -468,6 +471,10 @@ export type EventType =
   // Alerts, so the record and the feed hold them (docs/adr/0042).
   | 'alert.raised'
   | 'alert.resolved'
+  // What a failure cost, and the pooled benchmark (docs/adr/0043).
+  | 'loss.recorded'
+  | 'loss.updated'
+  | 'tenant.benchmark_opt_in_changed'
   | 'tenant.approved_tools_only_changed'
   | 'attack_test.ran'
   | 'attack_test.published';
@@ -861,3 +868,50 @@ export const alerts = pgTable(
 // user_sessions tables are made by migration 0010, and their Drizzle
 // definitions are in ee/src/db/schema.ts. Community code never reads them
 // (docs/adr/0018).
+
+// What a failure cost (docs/adr/0043): a loss an agent's action caused, as
+// a person recorded it.
+export const LOSS_KINDS = [
+  'wrong_amount',
+  'wrong_recipient',
+  'duplicate',
+  'should_not_have_run',
+  'unauthorised',
+  'data',
+  'other',
+] as const;
+export type LossKind = (typeof LOSS_KINDS)[number];
+
+export const losses = pgTable(
+  'losses',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    // Null when the action never went through Riskbound.
+    decisionId: uuid('decision_id').references(() => decisions.id),
+    decisionOutcome: text('decision_outcome').$type<Outcome>(),
+    agentKey: text('agent_key').notNull(),
+    tool: text('tool'),
+    kind: text('kind').$type<LossKind>().notNull(),
+    amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+    recoveredMinor: bigint('recovered_minor', { mode: 'number' }).notNull().default(0),
+    currency: text('currency').notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true, mode: 'date' }).notNull(),
+    status: text('status').$type<'open' | 'closed'>().notNull().default('open'),
+    // A person's own words. Never written to the evidence log.
+    note: text('note'),
+    recordedAt: timestamp('recorded_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    recordedBy: text('recorded_by').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index('losses_tenant_time_idx').on(t.tenantId, t.occurredAt),
+    index('losses_tenant_agent_idx').on(t.tenantId, t.agentKey),
+  ],
+);

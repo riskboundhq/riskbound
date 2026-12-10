@@ -16,6 +16,7 @@ import { POLICY_STORE, type PolicyStore } from '../../src/modules/policy/policy.
 import { WATCH, type WatchService } from '../../src/modules/watch/watch.service';
 import { createKmsSigner } from './evidence/kms-signer-factory';
 import { PLACEHOLDER_BASE_RATES } from './insure/base-rates';
+import { LOSSES, type LossesService } from '../../src/modules/losses/losses.service';
 import { FactorPriceModel } from './insure/factor-model';
 import { InsureController } from './insure/insure.controller';
 import { INSURE, InsureService } from './insure/insure.service';
@@ -89,7 +90,16 @@ export function createEnterpriseEdition(): EnterpriseEdition {
     },
     {
       provide: INSURE,
-      inject: [DB, WATCH, POLICY_STORE, EVIDENCE, PRICE_MODEL, EVENT_SIGNER, CLOCK],
+      inject: [
+        DB,
+        WATCH,
+        POLICY_STORE,
+        EVIDENCE,
+        PRICE_MODEL,
+        EVENT_SIGNER,
+        CLOCK,
+        LOSSES,
+      ],
       useFactory: (
         db: Db,
         watch: WatchService,
@@ -98,8 +108,10 @@ export function createEnterpriseEdition(): EnterpriseEdition {
         model: RiskPriceModel,
         signer: EventSigner | null,
         clock: Clock,
+        losses: LossesService,
       ) =>
         new InsureService({
+          losses,
           db,
           watch,
           policies,

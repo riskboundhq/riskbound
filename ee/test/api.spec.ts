@@ -84,7 +84,7 @@ describe('insure over HTTP', () => {
 
     const price = await http('GET', '/v1/insure/price?window_days=30', { key: adminKey });
     expect(price.status).toBe(200);
-    expect(price.body.price.method).toBe('factor-v1');
+    expect(price.body.price.method).toBe('factor-v2');
     expect(price.body.price.baseRates.placeholder).toBe(true);
     expect(price.body.disclaimer).toMatch(/not a quote/);
 
@@ -94,7 +94,7 @@ describe('insure over HTTP', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-disposition')).toContain('riskbound-insurer-pack');
     const signed = JSON.parse(await res.text());
-    expect(signed.pack).toMatchObject({ format: 'riskbound-insurer-pack', version: '1' });
+    expect(signed.pack).toMatchObject({ format: 'riskbound-insurer-pack', version: '2' });
     expect(signed.pack.evidence.ok).toBe(true);
     // Checked with the key the server lists, not the one inside the pack.
     const keys = await http('GET', '/v1/events/keys', { key: adminKey });

@@ -15,6 +15,7 @@ import {
   ListTree,
   ScrollText,
   ShieldAlert,
+  ReceiptText,
   Stamp,
   Swords,
   Umbrella,
@@ -54,6 +55,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
       { href: "/agents", label: "Agents", icon: Bot },
       { href: "/watch", label: "Risk", icon: Activity },
       { href: "/failures", label: "Failures", icon: ShieldAlert },
+      { href: "/losses", label: "Losses", icon: ReceiptText },
     ],
   },
   {

@@ -151,6 +151,10 @@ async function twoTenants() {
       insert into passports_seen (tenant_id, passport_id, org_id, org_name, agent, admitted, expires_at)
       values (${tenantId}, 'passport-1', 'org_aaaaaaaaaaaaaaaaaaaa', 'A', 'bot', true,
         '2030-01-01T00:00:00Z')`);
+    // losses (ADR 0043).
+    await t.appDb.execute(sql`
+      insert into losses (tenant_id, agent_key, kind, amount_minor, currency, occurred_at, recorded_by)
+      values (${tenantId}, 'bot', 'other', 100, 'USD', '2026-01-01T00:00:00Z', 'test')`);
     // attack_tests (ADR 0039).
     await t.appDb.execute(sql`
       insert into attack_tests (tenant_id, pack, ran_by, passed, failed, not_run, report)

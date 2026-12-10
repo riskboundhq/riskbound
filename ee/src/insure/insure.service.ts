@@ -12,6 +12,7 @@ import type {
   VerifyReport,
 } from '../../../src/modules/evidence/evidence.service';
 import type { EventSigner } from '../../../src/modules/evidence/signer';
+import type { LossesService } from '../../../src/modules/losses/losses.service';
 import type { PolicyStore } from '../../../src/modules/policy/policy.store';
 import type { RiskScore } from '../../../src/modules/watch/risk-score';
 import type {
@@ -27,12 +28,14 @@ import {
   toolLimits,
   type ToolPolicyLimits,
 } from './policy-limits';
-import type {
-  PriceInput,
-  PriceResult,
-  PricingAgent,
-  PricingEvidence,
-  RiskPriceModel,
+import {
+  NO_LOSSES,
+  type PriceInput,
+  type PriceResult,
+  type PricingAgent,
+  type PricingEvidence,
+  type PricingLosses,
+  type RiskPriceModel,
 } from './price-model';
 
 export const INSURE = Symbol('INSURE');
@@ -137,6 +140,8 @@ export class InsureService {
       evidence: EvidenceService;
       model: RiskPriceModel;
       rates: BaseRateTable;
+      // What the organisation recorded as lost (ADR 0043).
+      losses: LossesService;
       // Null when the server signs nothing (development only).
       signer: EventSigner | null;
       clock: Clock;
@@ -195,7 +200,25 @@ export class InsureService {
         agents: g.exposure.agents.map((a) => ({ key: a.key, ...a.controls })),
       },
       track_record: {
-        loss_data: 'none: Riskbound holds no loss or claims data',
+        loss_data:
+          'recorded by the organisation itself, not audited by Riskbound or anyone else',
+        losses: g.losses.map((f) => ({
+          agent: f.agent,
+          currency: f.currency,
+          losses: f.losses,
+          not_checked: f.notChecked,
+          gross_minor: f.grossMinor,
+          recovered_minor: f.recoveredMinor,
+          net_minor: f.netMinor,
+          moved_minor: f.movedMinor,
+          ran_actions: f.ranActions,
+          loss_rate_bps: f.lossRateBps,
+          by_kind: f.byKind.map((k) => ({
+            kind: k.kind,
+            losses: k.losses,
+            net_minor: k.netMinor,
+          })),
+        })),
         agents: g.exposure.agents.map((a) => ({
           key: a.key,
           history_days: a.volumes.historyDays,
@@ -274,6 +297,22 @@ export class InsureService {
     const agents: AgentExposure[] = [];
     const pricing: PricingAgent[] = [];
     const excluded = new Map<string, { amountMinor: number; actions: number }>();
+
+    // What the organisation recorded as lost in the window. The price reads
+    // the losses in the pricing currency. The pack carries all of them.
+    const recorded = await this.deps.losses.figures(tenantId, windowDays);
+    const lossesOf = (agent: string): PricingLosses => {
+      const f = recorded.find((r) => r.agent === agent && r.currency === currency);
+      return f
+        ? {
+            count: f.losses,
+            notChecked: f.notChecked,
+            grossMinor: f.grossMinor,
+            recoveredMinor: f.recoveredMinor,
+            netMinor: f.netMinor,
+          }
+        : NO_LOSSES;
+    };
 
     for (const { inventory: inv, score } of assessed.agents) {
       const historyDays = inv.firstSeenAt
@@ -416,6 +455,7 @@ export class InsureService {
         ratePerMinute: inv.ratePerMinute,
         gatewayShare,
         stopControlUses: si.stopControlUses,
+        losses: lossesOf(inv.key),
         watch: {
           method: score.method,
           overall: score.overall,
@@ -444,7 +484,7 @@ export class InsureService {
         .map(([c, x]) => ({ currency: c, ...x }))
         .sort((a, b) => a.currency.localeCompare(b.currency)),
     };
-    return { exposure, input, verify };
+    return { exposure, input, verify, losses: recorded };
   }
 }
 
@@ -498,6 +538,20 @@ export interface InsurerPack {
   };
   track_record: {
     loss_data: string;
+    // What was recorded as lost in the window, for each agent and currency.
+    losses: {
+      agent: string;
+      currency: string;
+      losses: number;
+      not_checked: number;
+      gross_minor: number;
+      recovered_minor: number;
+      net_minor: number;
+      moved_minor: number;
+      ran_actions: number;
+      loss_rate_bps: number | null;
+      by_kind: { kind: string; losses: number; net_minor: number }[];
+    }[];
     agents: {
       key: string;
       history_days: number;

@@ -1156,6 +1156,96 @@ test('5j. a security tool reads the feed with a key that can do nothing else', a
   expect((await tool.raw('GET', '/v1/feed')).status).toBe(401);
 });
 
+test('5k. a loss is recorded against the decision it came from, and the price reads it', async ({
+  page,
+}) => {
+  const admin = api(t.adminKey);
+  test.skip(!(await hasRoute(admin, '/v1/losses')), 'this server does not record losses');
+  // A refund that ran, from the earlier flows.
+  const decisions: Array<{ id: string; agent: string; outcome: string; status: string }> =
+    await admin.get('/v1/decisions?limit=200');
+  const ran = decisions.find(
+    (d) => d.agent === t.agent && d.outcome === 'allow' && d.status === 'executed',
+  );
+  expect(ran).toBeTruthy();
+
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Finance');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.goto('/losses');
+  const form = page.getByTestId('record-loss');
+  await form.getByLabel('Decision it came from').fill(ran!.id);
+  await form.getByLabel('What went wrong').selectOption('wrong_recipient');
+  await form.getByLabel('Amount lost').fill('40.00');
+  await form.getByLabel('Got back so far').fill('10');
+  await form.getByLabel('Note').fill('e2e: refunded the wrong order');
+  await form.getByRole('button', { name: 'Record loss' }).click();
+
+  const table = page.getByTestId('losses');
+  await expect(table).toContainText('Wrong person or account');
+  await expect(table).toContainText('Allowed');
+  await expect(page.getByTestId('loss-figures')).toContainText(t.agent);
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/losses.png`,
+      fullPage: true,
+    });
+  }
+
+  // On the record, tied to the decision, with the agent and currency taken
+  // from it. The note is on the page and not in the record.
+  const { losses } = await admin.get('/v1/losses');
+  expect(losses[0]).toMatchObject({
+    decisionId: ran!.id,
+    decisionOutcome: 'allow',
+    agent: t.agent,
+    kind: 'wrong_recipient',
+    amountMinor: 4000,
+    recoveredMinor: 1000,
+    netMinor: 3000,
+    currency: 'USD',
+    recordedBy: 'E2E Finance',
+  });
+  const feed = await admin.get('/v1/feed?category=loss&limit=1000');
+  expect(feed.items.at(-1)).toMatchObject({ type: 'loss.recorded', decisionId: ran!.id });
+  expect(JSON.stringify(feed.items)).not.toContain('wrong order');
+
+  // The indicative price reads it, where this server has Insure.
+  const price = await admin.raw('GET', '/v1/insure/price?window_days=90');
+  if (price.status === 200) {
+    const body = price.body as {
+      price: {
+        method: string;
+        factors: { id: string; agent: string; input: { losses: number } }[];
+      };
+    };
+    expect(body.price.method).toBe('factor-v2');
+    const factor = body.price.factors.find(
+      (f) => f.id === 'loss_experience' && f.agent === t.agent,
+    );
+    expect(factor!.input.losses).toBe(1);
+  }
+
+  // The benchmark says nothing until an organisation is counted, and then
+  // nothing pooled while fewer than five are.
+  expect((await admin.raw('GET', '/v1/benchmark')).status).toBe(403);
+  const box = page.getByTestId('benchmark');
+  await box.getByRole('button', { name: 'Count us in' }).click();
+  await page.getByRole('button', { name: 'Count us in' }).last().click();
+  await expect(box).toContainText('Your figures are counted');
+  await expect(box).toContainText('Too few');
+  const pooled = await admin.get('/v1/benchmark');
+  expect(pooled.pooled).toEqual([]);
+  await admin.raw('PUT', '/v1/benchmark/opt-in', { on: false, actor: 'e2e' });
+
+  // Closed, it is final.
+  await table.getByRole('button', { name: 'Close' }).first().click();
+  await page.getByRole('button', { name: 'Close loss' }).click();
+  await expect(table).toContainText('closed');
+});
+
 test('6. the kill switch stops everything, and releasing it lets work go on', async () => {
   const p = payments();
   const sdk = agentSdk();
