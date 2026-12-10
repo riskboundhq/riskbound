@@ -19,6 +19,9 @@ from ._types import (
     ReportResultMode,
     ResultCheck,
     ResultFinding,
+    ToolReport,
+    ToolsStanding,
+    ToolStanding,
     TraceLink,
 )
 
@@ -47,6 +50,9 @@ __all__ = [
     "RunStatus",
     "Step",
     "StepKind",
+    "ToolReport",
+    "ToolStanding",
+    "ToolsStanding",
     "TraceLink",
     "Transport",
     "TransportError",

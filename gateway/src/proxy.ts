@@ -271,7 +271,7 @@ export function createGatewayServer(options: GatewayOptions): Server {
   let toolsAsking: Promise<void> | null = null;
   const refreshTools = async (force: boolean): Promise<void> => {
     if (!reportingTools) return;
-    if (!force && toolStanding && Date.now() - toolsAskedAt < TOOLS_FRESH_MS) return;
+    if (!force && toolsAskedAt && Date.now() - toolsAskedAt < TOOLS_FRESH_MS) return;
     toolsAsking ??= (async () => {
       try {
         const tools = [];
@@ -282,43 +282,32 @@ export function createGatewayServer(options: GatewayOptions): Server {
           cursor = listed.nextCursor;
           if (!cursor) break;
         }
-        const res = await (options.fetch ?? fetch)(
-          `${config.riskbound.baseUrl.replace(/\/+$/, '')}/v1/tools/seen`,
-          {
-            method: 'POST',
-            headers: {
-              authorization: `Bearer ${options.apiKey}`,
-              'content-type': 'application/json',
-            },
-            body: JSON.stringify({
-              agent,
-              server: info.name.slice(0, 200),
-              tools: tools.slice(0, 300).map((t) => ({
-                name: t.name,
-                hash: toolFingerprint(t),
-                ...(t.description ? { description: t.description.slice(0, 8000) } : {}),
-              })),
-            }),
-            signal: AbortSignal.timeout(config.riskbound.timeoutMs),
-          },
-        );
-        if (res.status === 404) {
-          // A Riskbound from before approved tools. Say so once.
+        const standing = await checker.reportTools({
+          agent,
+          server: info.name.slice(0, 200),
+          tools: tools.slice(0, 300).map((t) => ({
+            name: t.name,
+            hash: toolFingerprint(t),
+            ...(t.description ? { description: t.description.slice(0, 8000) } : {}),
+          })),
+        });
+        toolStanding = {
+          approvedOnly: standing.approvedOnly === true,
+          status: new Map(standing.tools.map((t) => [t.name, t.status])),
+        };
+        toolsAskedAt = Date.now();
+      } catch (err) {
+        // A Riskbound from before approved tools has no such route. Say so
+        // once and report nothing more.
+        if (
+          err instanceof RiskboundRequestError &&
+          err.status === 404 &&
+          !(err.body && typeof err.body === 'object' && 'code' in err.body)
+        ) {
           reportingTools = false;
           log('tools are not reported: this Riskbound does not keep them yet');
           return;
         }
-        if (!res.ok) throw new Error(`Riskbound answered ${res.status}`);
-        const body = (await res.json()) as {
-          approvedOnly: boolean;
-          tools: { name: string; status: string }[];
-        };
-        toolStanding = {
-          approvedOnly: body.approvedOnly === true,
-          status: new Map(body.tools.map((t) => [t.name, t.status])),
-        };
-        toolsAskedAt = Date.now();
-      } catch (err) {
         // What was last known stands. A gateway that never heard goes on
         // without it: every call is still checked by its decision.
         log(`tools could not be reported: ${String(err)}`);

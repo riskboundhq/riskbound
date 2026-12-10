@@ -119,6 +119,31 @@ export interface ResultCheck {
   recorded: boolean;
 }
 
+// ---- The tools an agent is offered.
+
+export interface ToolsReport {
+  // The registered name of the agent the tools are offered to.
+  agent: string;
+  // The tool server's own name.
+  server: string;
+  tools: {
+    name: string;
+    // SHA-256 of the tool's definition, as 64 hex characters.
+    hash: string;
+    // Read by Riskbound for wording that tries to steer a model, and never
+    // stored.
+    description?: string;
+  }[];
+}
+
+export interface ToolsStanding {
+  // True when the organisation accepts approved tools only.
+  approvedOnly: boolean;
+  // approved: as a person approved it. new: never approved. changed:
+  // approved once, and different now.
+  tools: { name: string; status: 'approved' | 'new' | 'changed' }[];
+}
+
 // ---- Traces: the steps of one agent run.
 
 export type StepKind = 'model' | 'retrieval' | 'tool' | 'guardrail' | 'agent' | 'other';

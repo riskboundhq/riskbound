@@ -469,6 +469,23 @@ export interface BehaviourOverview {
 }
 
 // GET /v1/usage: checked actions in the current calendar month (UTC).
+// The money in the actions Riskbound checked, for one currency, in minor
+// units. `currency` is empty when an action named none.
+export interface CurrencyValue {
+  currency: string;
+  actions: number;
+  checked_minor: number;
+  allowed_minor: number;
+  held_minor: number;
+  blocked_minor: number;
+}
+
+export interface ValueChecked {
+  days: number;
+  since: string;
+  currencies: CurrencyValue[];
+}
+
 export interface Usage {
   period_start: string;
   period_end: string;

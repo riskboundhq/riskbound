@@ -18,6 +18,32 @@ export class QuotaExceededError extends DomainError {
   }
 }
 
+// The money in the actions Riskbound checked, for one currency. Amounts are
+// in minor units, as the callers sent them.
+export interface CurrencyValue {
+  // The ISO code the callers sent, in upper case. Empty when an action
+  // carried an amount and named no currency.
+  currency: string;
+  // Actions that carried an amount.
+  actions: number;
+  // Everything that was checked, whatever the answer.
+  checked_minor: number;
+  // What was allowed outright.
+  allowed_minor: number;
+  // What was sent to a person first.
+  held_minor: number;
+  // What was blocked.
+  blocked_minor: number;
+}
+
+export interface ValueView {
+  days: number;
+  since: string;
+  // One entry for each currency, the largest first. Never added together:
+  // a dollar and a yen are not the same thing.
+  currencies: CurrencyValue[];
+}
+
 export interface UsageView {
   // The calendar month being counted, in UTC.
   period_start: string;
@@ -321,6 +347,56 @@ export class UsageService {
       ),
     );
     if (!row?.ok) throw new NotFoundError('The organisation');
+  }
+
+  // The money in the actions checked over the last `days` days, by
+  // currency and by what Riskbound answered. It counts what callers put in
+  // `amount_minor`, so an action with no amount is not in it, and an amount
+  // a caller got wrong is counted as sent.
+  async value(tenantId: string, days: number): Promise<ValueView> {
+    const since = new Date(this.clock().getTime() - days * 24 * 60 * 60 * 1000);
+    const rows = await this.db
+      .select({
+        currency: sql<string>`coalesce(upper(${decisions.currency}), '')`,
+        outcome: decisions.outcome,
+        actions: sql<number>`count(*)::int`,
+        total: sql<string>`coalesce(sum(${decisions.amountMinor}), 0)::text`,
+      })
+      .from(decisions)
+      .where(
+        and(
+          eq(decisions.tenantId, tenantId),
+          gte(decisions.createdAt, since),
+          sql`${decisions.amountMinor} is not null`,
+        ),
+      )
+      .groupBy(sql`1`, decisions.outcome);
+
+    const byCurrency = new Map<string, CurrencyValue>();
+    for (const row of rows) {
+      const entry = byCurrency.get(row.currency) ?? {
+        currency: row.currency,
+        actions: 0,
+        checked_minor: 0,
+        allowed_minor: 0,
+        held_minor: 0,
+        blocked_minor: 0,
+      };
+      const total = Number(row.total);
+      entry.actions += row.actions;
+      entry.checked_minor += total;
+      if (row.outcome === 'allow') entry.allowed_minor += total;
+      else if (row.outcome === 'ask_human') entry.held_minor += total;
+      else if (row.outcome === 'block') entry.blocked_minor += total;
+      byCurrency.set(row.currency, entry);
+    }
+    return {
+      days,
+      since: since.toISOString(),
+      currencies: [...byCurrency.values()].sort(
+        (a, b) => b.checked_minor - a.checked_minor,
+      ),
+    };
   }
 
   async usage(tenantId: string): Promise<UsageView> {

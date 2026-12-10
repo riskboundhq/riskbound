@@ -13,6 +13,8 @@ import type {
   ResultCheck,
   ResultCheckInput,
   RiskboundOptions,
+  ToolsReport,
+  ToolsStanding,
   RunOptions,
 } from './types';
 
@@ -45,6 +47,13 @@ export interface Riskbound {
   // `withhold`, do not hand the result to the model. It throws when
   // Riskbound cannot be reached, and then the result was not checked.
   checkResult(input: ResultCheckInput): Promise<ResultCheck>;
+
+  // Tells Riskbound which tools an agent is offered, by a hash of each
+  // definition, and returns each tool's standing and whether the
+  // organisation accepts approved tools only. The gateway does this for you.
+  // The SDK only carries the answer: where approved tools only is on, do
+  // not offer or call a tool that is not approved.
+  reportTools(input: ToolsReport): Promise<ToolsStanding>;
 }
 
 // The SDK never decides anything. It asks the backend, then carries out the
@@ -239,6 +248,12 @@ export function createRiskbound(options: RiskboundOptions): Riskbound {
         ...(input.decisionId ? { decision_id: input.decisionId } : {}),
         text: input.text,
         ...(input.truncated ? { truncated: true } : {}),
+      }),
+    reportTools: (input) =>
+      call<ToolsStanding>('POST', '/v1/tools/seen', {
+        agent: input.agent,
+        server: input.server,
+        tools: input.tools,
       }),
   };
 }

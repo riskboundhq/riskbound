@@ -16,6 +16,7 @@ import type {
   AgentTool,
   BindingRule,
   ToolsRule,
+  ValueChecked,
   CreatedKey,
   DecisionRow,
   Edition,
@@ -204,6 +205,9 @@ export const api = {
   tenant: () => callApi<Tenant>("/v1/tenant"),
   // This month's checked actions. Null on a backend from before the route.
   usage: () => callApi<Usage>("/v1/usage").catch(() => null),
+  // The money in the actions checked over the last 30 days. Null on a
+  // backend from before the route.
+  value: () => callApi<ValueChecked>("/v1/usage/value?days=30").catch(() => null),
   keys: () => callApi<KeyView[]>("/v1/keys"),
   // `agents` binds an agent key to the agents it may act for. A backend
   // from before bound keys ignores it and makes a key for any agent.

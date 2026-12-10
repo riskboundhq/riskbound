@@ -111,3 +111,12 @@ def test_async_check_result(server: Server, fake: FakeRiskbound) -> None:
     assert answer["outcome"] == "deliver"
     [ask] = fake.of("POST", "/v1/results/check")
     assert ask.body == {"agent": "support-bot", "tool": "search", "text": {"page": "x"}}
+
+
+def test_async_report_tools(server: Server, fake: FakeRiskbound) -> None:
+    answer = asyncio.run(
+        client(server).report_tools(
+            agent="support-bot", server="payments", tools=[{"name": "refund", "hash": "a" * 64}]
+        )
+    )
+    assert answer["approvedOnly"] is True

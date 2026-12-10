@@ -382,3 +382,20 @@ def test_check_result_raises_when_riskbound_cannot_check(
     fake.check = lambda body: (429, {"message": "too many"})
     with pytest.raises(RiskboundRequestError):
         client(server).check_result(agent="support-bot", tool="search", text={"page": "x"})
+
+
+def test_report_tools_sends_the_hashes_and_returns_each_standing(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    answer = client(server).report_tools(
+        agent="support-bot",
+        server="payments",
+        tools=[{"name": "refund", "hash": "a" * 64, "description": "Refund an order"}],
+    )
+    assert answer == {"approvedOnly": True, "tools": [{"name": "refund", "status": "new"}]}
+    [ask] = fake.of("POST", "/v1/tools/seen")
+    assert ask.body == {
+        "agent": "support-bot",
+        "server": "payments",
+        "tools": [{"name": "refund", "hash": "a" * 64, "description": "Refund an order"}],
+    }

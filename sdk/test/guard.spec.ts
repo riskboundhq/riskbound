@@ -458,6 +458,21 @@ describe('guard', () => {
     ).rejects.toBeInstanceOf(RiskboundRequestError);
   });
 
+  it("reportTools sends the hashes and returns each tool's standing", async () => {
+    const standing = {
+      approvedOnly: true,
+      tools: [{ name: 'refund', status: 'approved' }],
+    };
+    const { calls, fetchImpl } = backend(() => json(200, standing));
+    const report = {
+      agent: 'support-bot',
+      server: 'payments',
+      tools: [{ name: 'refund', hash: 'a'.repeat(64), description: 'Refund an order' }],
+    };
+    expect(await client(fetchImpl).reportTools(report)).toEqual(standing);
+    expect(calls[0]).toEqual({ method: 'POST', path: '/v1/tools/seen', body: report });
+  });
+
   it('refuses to be set up without a key, a base URL or an agent', () => {
     expect(() => createRiskbound({ apiKey: '', baseUrl: 'http://x' })).toThrow(/apiKey/);
     expect(() => createRiskbound({ apiKey: 'k', baseUrl: '' })).toThrow(/baseUrl/);
