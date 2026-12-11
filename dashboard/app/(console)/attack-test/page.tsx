@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ListAttackTest, PublishAttackTest, RunAttackTest } from "@/components/attack-test";
+import {
+  AttackBadge,
+  ListAttackTest,
+  PublishAttackTest,
+  RunAttackTest,
+} from "@/components/attack-test";
 import { StatusText, type Tone } from "@/components/badges";
 import { Empty, Loading, PageHeader, SectionTitle } from "@/components/page-header";
 import { api, requireSession } from "@/lib/api";
-import { verifiedUrl } from "@/lib/env";
+import { badgeUrl, verifiedUrl } from "@/lib/env";
 import { dateTime } from "@/lib/format";
 import { can } from "@/lib/roles";
 import type { AttackCheck } from "@/lib/types";
@@ -136,6 +141,12 @@ async function Report() {
                 published={latest.published}
                 link={latest.published ? verifiedUrl(latest.published.id) : null}
               />
+              {latest.published && badgeUrl(latest.published.id) && (
+                <AttackBadge
+                  reportUrl={verifiedUrl(latest.published.id)!}
+                  badgeUrl={badgeUrl(latest.published.id)!}
+                />
+              )}
               {/* An older backend has no list: it leaves listedAt out. */}
               {latest.published && latest.listedAt !== undefined && (
                 <ListAttackTest id={latest.id} listed={Boolean(latest.listedAt)} />

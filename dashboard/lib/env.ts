@@ -21,6 +21,14 @@ export function verifiedUrl(id: string): string | null {
   return apiBase ? `${apiBase}/v1/verified/${id}` : null;
 }
 
+// The badge for a published attack test: an image at the report's own
+// address, drawn from the report as it stands. Only an install with a
+// report page (RISKBOUND_VERIFIED_URL) has one. The API alone has none.
+export function badgeUrl(id: string): string | null {
+  const base = process.env.RISKBOUND_VERIFIED_URL?.trim().replace(/\/+$/, "");
+  return base ? `${base}/${id}/badge.svg` : null;
+}
+
 // Where published requirements can be read by someone outside (ADR 0045):
 // RISKBOUND_REQUIRED_URL, with the id added to it. Without it there is only
 // the API's own answer.

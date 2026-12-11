@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { listAttackTest, publishAttackTest, runAttackTest, type ActionState } from "@/app/actions";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 
 export function RunAttackTest({ first }: { first: boolean }) {
@@ -113,5 +114,88 @@ export function ListAttackTest({ id, listed }: { id: string; listed: boolean }) 
         </p>
       )}
     </form>
+  );
+}
+
+// The badge for a published report, and the snippet that puts it on the
+// organisation's own site, linked to the report. The image is drawn from
+// the report as it stands, so it turns grey if the report is taken down.
+const SHAPES = {
+  emblem: { label: "Shield", width: 150, height: 177 },
+  strip: { label: "Strip", width: 264, height: 56 },
+} as const;
+type Shape = keyof typeof SHAPES;
+type Ground = "dark" | "light";
+
+const CHOICE = "rounded-md border px-2.5 py-1 text-xs";
+const chosen = (on: boolean) =>
+  on
+    ? `${CHOICE} border-foreground/60 text-foreground`
+    : `${CHOICE} border-border text-muted-foreground hover:text-foreground`;
+
+export function AttackBadge({ reportUrl, badgeUrl }: { reportUrl: string; badgeUrl: string }) {
+  const [shape, setShape] = useState<Shape>("emblem");
+  const [ground, setGround] = useState<Ground>("dark");
+  const { width, height } = SHAPES[shape];
+  // The defaults are left out of the address, so the plain one stays short.
+  const query = [shape === "strip" ? "style=strip" : "", ground === "light" ? "theme=light" : ""]
+    .filter(Boolean)
+    .join("&");
+  const src = query ? `${badgeUrl}?${query}` : badgeUrl;
+  const snippet = `<a href="${reportUrl}"><img src="${src.replace(/&/g, "&amp;")}" alt="Riskbound attack test: held" width="${width}" height="${height}"></a>`;
+  return (
+    <div className="space-y-4 border-t border-border pt-4" data-testid="attack-badge">
+      <div>
+        <p className="text-sm">A badge for your own website</p>
+        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+          It links to this report and is drawn from it each time it is shown. If you take the report
+          down, the badge turns grey and says there is no report. It says attack test, because that
+          is what this is: a test you ran on yourself, not a certification.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {(Object.keys(SHAPES) as Shape[]).map((s) => (
+          <button
+            key={s}
+            type="button"
+            aria-pressed={s === shape}
+            onClick={() => setShape(s)}
+            className={chosen(s === shape)}
+          >
+            {SHAPES[s].label}
+          </button>
+        ))}
+        <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+        {(["dark", "light"] as Ground[]).map((g) => (
+          <button
+            key={g}
+            type="button"
+            aria-pressed={g === ground}
+            onClick={() => setGround(g)}
+            className={chosen(g === ground)}
+          >
+            {g === "dark" ? "For a dark page" : "For a light page"}
+          </button>
+        ))}
+      </div>
+      <div
+        className="flex min-h-52 items-center justify-center rounded-lg border border-border p-6"
+        style={{ background: ground === "dark" ? "#000" : "#f6f3f0" }}
+      >
+        {/* A plain img: the badge is an image on another site, as it will
+            be on theirs. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt="Riskbound attack test badge" width={width} height={height} />
+      </div>
+      <div className="space-y-2">
+        <code
+          data-testid="attack-badge-snippet"
+          className="block rounded-md bg-muted p-3 font-mono text-xs break-all select-all"
+        >
+          {snippet}
+        </code>
+        <CopyButton value={snippet} label="Copy the snippet" />
+      </div>
+    </div>
   );
 }
