@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import functools
 import inspect
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from typing import Any, Optional
 
 from ._errors import (
@@ -88,8 +88,10 @@ def async_tool(
     guard: Callable[..., Awaitable[Any]],
     params: Optional[ParamsOf],
     on_refused: Optional[OnRefused],
-) -> Callable[[Callable[..., Any]], Callable[..., Awaitable[Any]]]:
-    def decorate(fn: Callable[..., Any]) -> Callable[..., Awaitable[Any]]:
+) -> Callable[[Callable[..., Any]], Callable[..., Coroutine[Any, Any, Any]]]:
+    # The wrapped tool is an `async def`, so it is typed as one: a caller can
+    # hand what it returns to asyncio.run as well as await it.
+    def decorate(fn: Callable[..., Any]) -> Callable[..., Coroutine[Any, Any, Any]]:
         @functools.wraps(fn)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
             named = _arguments(fn, args, kwargs)

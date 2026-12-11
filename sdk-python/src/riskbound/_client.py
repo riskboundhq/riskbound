@@ -6,7 +6,7 @@ import inspect
 import json
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from types import TracebackType
 from typing import Any, Optional, TypeVar, Union, cast, overload
 
@@ -669,7 +669,7 @@ class AsyncRiskbound:
         passport: Optional[PassportRef] = None,
         params: Optional[ParamsOf] = None,
         on_refused: Optional[OnRefused] = None,
-    ) -> Callable[[Callable[..., Any]], Callable[..., Awaitable[Any]]]:
+    ) -> Callable[[Callable[..., Any]], Callable[..., Coroutine[Any, Any, Any]]]:
         """A decorator that makes a tool function ask Riskbound before it runs.
 
         The tool may be async or plain. The wrapped tool is async.
