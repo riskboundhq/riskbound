@@ -17,6 +17,7 @@ import {
   decisions,
   passportsSeen,
   policies,
+  requirements,
   tenants,
 } from '../../db/schema';
 import { rowsOf } from '../../db/rows';
@@ -28,6 +29,7 @@ import type { SigningKeyStore } from '../evidence/signing-keys';
 import { verifySignature } from '../evidence/verify';
 import type { RateLimiter } from '../limits/rate-limiter';
 import type { PassportContext } from '../policy/policy-engine';
+import { evaluate, rulesSchema } from '../requirements/rules';
 
 export const PASSPORTS = Symbol('PASSPORTS');
 
@@ -163,11 +165,19 @@ export type Refusal =
   | 'wrong_audience'
   | 'holder_stopped'
   | 'not_admitting'
-  | 'org_not_listed';
+  | 'org_not_listed'
+  // The organisation's own rules for agents it admits (docs/adr/0045).
+  | 'requirements_not_met';
 
 export type Checked =
   | { admitted: true; passport: Passport }
-  | { admitted: false; reason: Refusal; passport: Passport | null };
+  | {
+      admitted: false;
+      reason: Refusal;
+      passport: Passport | null;
+      // The rules it did not meet, when the reason is requirements_not_met.
+      unmet?: string[];
+    };
 
 // What the policy reads as context.passport for a checked passport.
 export function toPassportContext(passport: Passport, now: Date): PassportContext {
@@ -574,6 +584,28 @@ export class PassportService {
         }
       }
     }
+    // Last, the organisation's own rules, when it enforces them. Rules that
+    // cannot be read refuse: a broken rule must not admit.
+    if (checked.admitted) {
+      const [own] = await db
+        .select({ rules: requirements.rules, enforce: requirements.enforce })
+        .from(requirements)
+        .where(eq(requirements.tenantId, tenantId));
+      if (own?.enforce) {
+        const rules = rulesSchema.safeParse(own.rules);
+        const unmet = rules.success
+          ? evaluate(rules.data, checked.passport, now).unmet
+          : ['unreadable_rules'];
+        if (unmet.length > 0) {
+          checked = {
+            admitted: false,
+            reason: 'requirements_not_met',
+            passport: checked.passport,
+            unmet,
+          };
+        }
+      }
+    }
     await this.remember(tenantId, checked, now);
     return checked;
   }
@@ -591,6 +623,7 @@ export class PassportService {
       return;
     }
     const reason = checked.admitted ? null : checked.reason;
+    const unmet = checked.admitted ? null : (checked.unmet ?? null);
     await this.deps.db.transaction(async (tx) => {
       const saved = await tx
         .insert(passportsSeen)
@@ -602,6 +635,7 @@ export class PassportService {
           agent: passport.agent.name.slice(0, 200),
           admitted: checked.admitted,
           reason,
+          unmet,
           firstSeenAt: now,
           expiresAt: new Date(passport.expiresAt),
         })
@@ -620,6 +654,7 @@ export class PassportService {
           audience: passport.audience,
           admitted: checked.admitted,
           reason,
+          ...(unmet ? { unmet } : {}),
         },
       });
     });
@@ -659,6 +694,7 @@ export class PassportService {
         agent: s.agent,
         admitted: s.admitted,
         reason: s.reason,
+        unmet: s.unmet ?? [],
         firstSeenAt: s.firstSeenAt.toISOString(),
       })),
     };

@@ -9,6 +9,7 @@ from ._errors import (
     RiskboundUnavailableError,
 )
 from ._run import RunContent, RunEnd, RunStatus, Step, StepKind
+from ._tool import refusal_message
 from ._transport import Transport, TransportError, urllib_transport
 from ._types import (
     Decision,
@@ -62,5 +63,6 @@ __all__ = [
     "TraceLink",
     "Transport",
     "TransportError",
+    "refusal_message",
     "urllib_transport",
 ]

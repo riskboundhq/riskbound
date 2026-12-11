@@ -21,6 +21,16 @@ export function verifiedUrl(id: string): string | null {
   return apiBase ? `${apiBase}/v1/verified/${id}` : null;
 }
 
+// Where published requirements can be read by someone outside (ADR 0045):
+// RISKBOUND_REQUIRED_URL, with the id added to it. Without it there is only
+// the API's own answer.
+export function requiredUrl(id: string): string | null {
+  const base = process.env.RISKBOUND_REQUIRED_URL?.trim().replace(/\/+$/, "");
+  if (base) return `${base}/${id}`;
+  const apiBase = publicApiUrl();
+  return apiBase ? `${apiBase}/v1/required/${id}` : null;
+}
+
 // The address agent code uses to reach the API, for the first-run steps.
 // RISKBOUND_PUBLIC_API_URL says it outright. Without it, RISKBOUND_API_URL
 // is used when it looks like an address the outside can reach. In a compose

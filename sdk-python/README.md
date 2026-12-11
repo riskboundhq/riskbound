@@ -129,6 +129,62 @@ are always those of the whole text.
 
 See `../docs/adr/0029-traces.md`.
 
+## In an agent framework
+
+Agent frameworks make a tool from a function. `client.tool(...)` is a
+decorator for that function, to put under the framework's own. The function
+keeps its name, docstring and signature, which is what a framework reads to
+describe the tool to a model.
+
+With the OpenAI Agents SDK:
+
+```python
+from agents import function_tool
+from riskbound import AsyncRiskbound
+
+rb = AsyncRiskbound(api_key=os.environ["RISKBOUND_API_KEY"])
+
+
+@function_tool
+@rb.tool(
+    "refund",
+    agent="support-bot",
+    # What the policy reads. Left out, the arguments are sent as they are.
+    params=lambda order_id, amount_minor: {
+        "order_id": order_id,
+        "amount_minor": amount_minor,
+        "currency": "USD",
+    },
+)
+async def refund_order(order_id: str, amount_minor: int) -> str:
+    """Refund a customer's order.
+
+    Args:
+        order_id: The order to refund.
+        amount_minor: The amount in cents.
+    """
+    refund = await payments.refund(order_id, amount_minor)
+    return f"Refunded, refund id {refund.id}."
+```
+
+With LangChain or LangGraph it is the same, under `@tool` from
+`langchain_core.tools`, and with `Riskbound` for a plain function.
+`AsyncRiskbound.tool` takes an async or a plain function and gives an async
+one. `Riskbound.tool` takes a plain function.
+
+When the action may not run, the tool does not raise into the agent loop. It
+answers with a sentence for the model, such as `Riskbound did not let this
+action run (refund-hard-cap). Nothing was done.`, so the model can tell the
+person. Pass `on_refused=lambda error, args: ...` to answer with something
+else. A request Riskbound rejects, such as a bad key, is still raised: that
+is a bug to fix, not an answer.
+
+`tool` is `guard` with the framework's shape around it. It decides nothing
+itself. It has no dry run: use `guard` for a tool that has one. It was run
+under `@function_tool` of the OpenAI Agents SDK 0.26 and `@tool` of
+LangChain Core 1.8. Other frameworks that read a function's signature should
+work the same way and were not tried.
+
 ## Passports
 
 A passport is a short signed statement from Riskbound about an agent, to

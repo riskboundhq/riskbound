@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { PublishAttackTest, RunAttackTest } from "@/components/attack-test";
+import { ListAttackTest, PublishAttackTest, RunAttackTest } from "@/components/attack-test";
 import { StatusText, type Tone } from "@/components/badges";
 import { Empty, Loading, PageHeader, SectionTitle } from "@/components/page-header";
 import { api, requireSession } from "@/lib/api";
@@ -129,11 +129,17 @@ async function Report() {
             your tools. It shows no action, no amount and no customer of yours.
           </p>
           {report.holds && latest.signature ? (
-            <PublishAttackTest
-              id={latest.id}
-              published={latest.published}
-              link={latest.published ? verifiedUrl(latest.published.id) : null}
-            />
+            <>
+              <PublishAttackTest
+                id={latest.id}
+                published={latest.published}
+                link={latest.published ? verifiedUrl(latest.published.id) : null}
+              />
+              {/* An older backend has no list: it leaves listedAt out. */}
+              {latest.published && latest.listedAt !== undefined && (
+                <ListAttackTest id={latest.id} listed={Boolean(latest.listedAt)} />
+              )}
+            </>
           ) : (
             <p className="text-sm text-muted-foreground">
               {report.holds

@@ -359,6 +359,23 @@ AIUC-1. Reads only. Code: `src/modules/standards/`. Design: ADR 0013.
 A pack is a mapping to help an audit. It is not a certification or legal
 advice, and every page and pack says so.
 
+## Requirements and the public list
+
+What an organisation asks of an outside agent before it admits it, and a
+list of attack tests their organisations chose to show. Code:
+`src/modules/requirements/`, and `setListed` and `listed` in
+`src/modules/attack-test/`. Design: ADR 0045.
+
+| Piece | Route | Notes |
+|---|---|---|
+| Requirements | `GET` and `PUT /v1/requirements` | Rules from a fixed list, each read from a passport. With `enforce` on, a passport that fails is refused as `requirements_not_met`, with the rules it failed |
+| Publish | `POST /v1/requirements/publish`, `unpublish` | A link, `GET /v1/required/<id>`, with no key: the name, the rules and whether they are enforced |
+| Check beforehand | `POST /v1/requirements/check/<id>` | One of the caller's own agents against another organisation's published rules. Reads only. Nothing reaches the publisher |
+| List a report | `POST /v1/attack-tests/:id/list` | A published report, one for an organisation at a time |
+| The list | `GET /v1/verified` | No key. What each report's link already shows, and whether the live policy is still the tested one |
+
+The dashboard has these on Passports and Attack test.
+
 ## Insure (Phase 6, Enterprise)
 
 Insure is an Enterprise feature. On a Community server its routes answer

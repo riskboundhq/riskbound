@@ -599,6 +599,20 @@ export async function publishAttackTest(_prev: ActionState, form: FormData): Pro
   return {};
 }
 
+// Puts the published report in the public list, or takes it out.
+export async function listAttackTest(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const id = String(form.get("id") ?? "");
+  if (!id) return { error: "Unknown report." };
+  try {
+    await api.listAttackTest(id, form.get("on") === "true", by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
 // Turns "approved tools only" on or off. On, the gateway stops offering
 // every tool that is not approved, so the page asks first.
 export async function setApprovedToolsOnly(

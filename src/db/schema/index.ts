@@ -82,6 +82,8 @@ export const passportsSeen = pgTable(
     agent: text('agent').notNull(),
     admitted: boolean('admitted').notNull(),
     reason: text('reason'),
+    // The rules it did not meet, when that is why (docs/adr/0045).
+    unmet: jsonb('unmet').$type<string[]>(),
     firstSeenAt: timestamp('first_seen_at', { withTimezone: true, mode: 'date' })
       .notNull()
       .defaultNow(),
@@ -175,6 +177,27 @@ export const attackTests = pgTable('attack_tests', {
   publicId: text('public_id'),
   publicName: text('public_name'),
   publishedAt: timestamp('published_at', { withTimezone: true, mode: 'date' }),
+  // Set when the organisation put the published report in the public list
+  // (docs/adr/0045). One report for an organisation at a time.
+  listedAt: timestamp('listed_at', { withTimezone: true, mode: 'date' }),
+});
+
+// What an organisation requires of an outside agent, read against its
+// passport (docs/adr/0045). One row for an organisation.
+export const requirements = pgTable('requirements', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  rules: jsonb('rules').$type<Record<string, unknown>>().notNull().default({}),
+  // When on, a passport that does not meet the rules is not admitted.
+  enforce: boolean('enforce').notNull().default(false),
+  publicId: text('public_id'),
+  publicName: text('public_name'),
+  publishedAt: timestamp('published_at', { withTimezone: true, mode: 'date' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+  updatedBy: text('updated_by').notNull(),
 });
 
 // The tools each agent is offered, by the hash of their definition, and the
@@ -485,7 +508,11 @@ export type EventType =
   | 'claim.withdrawn'
   | 'tenant.approved_tools_only_changed'
   | 'attack_test.ran'
-  | 'attack_test.published';
+  | 'attack_test.published'
+  // Requirements and the public list (docs/adr/0045).
+  | 'attack_test.listed'
+  | 'requirements.changed'
+  | 'requirements.published';
 // Ed25519 as in RFC 8032, or ECDSA on P-256 over SHA-256 with a DER-encoded
 // signature. See docs/adr/0007.
 export type SignatureAlgorithm = 'ed25519' | 'ecdsa-p256-sha256';

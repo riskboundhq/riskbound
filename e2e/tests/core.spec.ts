@@ -1378,6 +1378,97 @@ test('5l. a cover comes into force, and a claim on it is checked against the rec
   });
 });
 
+test('5m. requirements are set, published and read, and a report is listed', async ({
+  page,
+}) => {
+  const adminApi = api(t.adminKey);
+  test.skip(
+    !(await hasRoute(adminApi, '/v1/requirements')),
+    'this server has no requirements',
+  );
+
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Security');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.goto('/passports');
+
+  // The rules, from a fixed list. Not enforced yet: written down only.
+  const form = page.getByTestId('requirements');
+  await form.getByLabel('Its organisation has a policy live').check();
+  await form.getByLabel('Attack test', { exact: true }).selectOption('run');
+  await form.getByLabel('Actions checked in 30 days, at least').fill('1');
+  await form.getByRole('button', { name: 'Save requirements' }).click();
+  await expect(page.getByTestId('requirements-publish')).toBeVisible();
+  // The fields show what was saved, not what the page first loaded with.
+  await expect(form.getByLabel('Attack test', { exact: true })).toHaveValue('run');
+  expect(await adminApi.get('/v1/requirements')).toMatchObject({
+    rules: { live_policy: true, attack_test: 'run', min_decisions_30d: 1 },
+    enforce: false,
+    updatedBy: 'E2E Security',
+  });
+
+  // Published, anyone with the link reads them, with no key.
+  const publish = page.getByTestId('requirements-publish');
+  await publish.getByLabel('The name to show with them').fill('E2E Acme');
+  await publish.getByRole('button', { name: 'Publish requirements' }).click();
+  const shown = page.getByTestId('requirements-published');
+  await expect(shown).toContainText('E2E Acme');
+  const { published } = await adminApi.get('/v1/requirements');
+  expect(published.id).toMatch(/^rbq_/);
+  const open = await fetch(`${apiUrl}/v1/required/${published.id}`);
+  expect(open.status).toBe(200);
+  const body = await open.json();
+  expect(body).toMatchObject({ name: 'E2E Acme', enforced: false });
+  expect(body.asks).toHaveLength(3);
+  expect(JSON.stringify(body)).not.toContain(t.adminKey);
+
+  // An organisation checks its own agent against published requirements.
+  // Here they are its own: the agent has a live policy, a record and, from
+  // flow 5h, an attack test.
+  const check = page.getByTestId('requirements-check');
+  await check.getByLabel('Their requirements link or id').fill(published.id);
+  await check.getByLabel('Your agent').selectOption(t.agent);
+  await check.getByRole('button', { name: 'Check', exact: true }).click();
+  await expect(check.getByText('meets all 3')).toBeVisible();
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/requirements.png`,
+      fullPage: true,
+    });
+  }
+
+  // Taken down, the link stops working.
+  await shown.getByRole('button', { name: 'Take them down' }).click();
+  await page.getByRole('button', { name: 'Take them down' }).last().click();
+  await expect(page.getByTestId('requirements-publish')).toBeVisible();
+  expect((await fetch(`${apiUrl}/v1/required/${published.id}`)).status).toBe(404);
+
+  // The public list of attack tests: empty until a published report is
+  // put in it, and only a report that holds can be published at all.
+  const list = async () => (await (await fetch(`${apiUrl}/v1/verified`)).json()).reports;
+  const [latest] = (await adminApi.get('/v1/attack-tests')).tests;
+  if (latest?.published) {
+    expect(await list()).toEqual([]);
+    await page.goto('/attack-test');
+    const box = page.getByTestId('attack-list');
+    await box.getByRole('button', { name: 'Add it to the public list' }).click();
+    await expect(box).toContainText('is in the public list');
+    expect(await list()).toEqual([
+      expect.objectContaining({ id: latest.published.id, name: 'E2E Acme' }),
+    ]);
+    await box.getByRole('button', { name: 'Take it off the list' }).click();
+    await expect(box).toContainText('is not in the public list');
+    expect(await list()).toEqual([]);
+  } else {
+    expect(
+      (await adminApi.raw('POST', `/v1/attack-tests/${latest.id}/list`, { on: true }))
+        .status,
+    ).toBe(409);
+  }
+});
+
 test('6. the kill switch stops everything, and releasing it lets work go on', async () => {
   const p = payments();
   const sdk = agentSdk();

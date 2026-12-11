@@ -4,7 +4,13 @@ import { Suspense } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { Empty, Loading, Notice, PageHeader, SectionTitle } from "@/components/page-header";
 import { AdmissionBox, AdmitOrgForm, AdmittedOrgs, PassportsSeen } from "@/components/passports";
+import {
+  CheckRequirements,
+  PublishRequirements,
+  RequirementsForm,
+} from "@/components/requirements";
 import { ApiError, api, requireSession } from "@/lib/api";
+import { requiredUrl } from "@/lib/env";
 import { dateTime } from "@/lib/format";
 import { can, roleWithArticle } from "@/lib/roles";
 import type { PassportStatement } from "@/lib/types";
@@ -36,10 +42,12 @@ async function Passports({
   if (!can(role, "admin")) {
     return <Notice>Passports are for admins. You are signed in as {roleWithArticle(role)}.</Notice>;
   }
-  const [org, admission, agents, params] = await Promise.all([
+  const [org, admission, agents, requirements, params] = await Promise.all([
     api.passportOrg(),
     api.passportAdmission(),
     api.agents().catch(() => []),
+    // Null on a backend from before requirements (ADR 0045).
+    api.requirements(),
     searchParams,
   ]);
   if (!org || !admission) {
@@ -118,6 +126,29 @@ async function Passports({
           {admission.orgs.length > 0 && <AdmittedOrgs admission={admission} />}
         </div>
       </section>
+
+      {requirements && (
+        <section>
+          <SectionTitle>What you require of an outside agent</SectionTitle>
+          <div className="grid gap-6">
+            {/* Keyed by the last save, so the fields show what was saved. */}
+            <RequirementsForm key={requirements.updatedAt ?? "new"} requirements={requirements} />
+            {requirements.asks.length > 0 && (
+              <PublishRequirements
+                requirements={requirements}
+                link={requirements.published ? requiredUrl(requirements.published.id) : null}
+              />
+            )}
+          </div>
+        </section>
+      )}
+
+      {requirements && names.length > 0 && (
+        <section>
+          <SectionTitle>Check your agent against someone&apos;s requirements</SectionTitle>
+          <CheckRequirements agents={names} />
+        </section>
+      )}
 
       <section>
         <SectionTitle>Passports shown to you</SectionTitle>

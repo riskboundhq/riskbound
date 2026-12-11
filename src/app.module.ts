@@ -84,6 +84,14 @@ import { LOSSES, LossesService } from './modules/losses/losses.service';
 import { PassportController } from './modules/passport/passport.controller';
 import { PASSPORTS, PassportService } from './modules/passport/passport.service';
 import { PEOPLE, PeopleService } from './modules/people/people.service';
+import {
+  RequiredController,
+  RequirementsController,
+} from './modules/requirements/requirements.controller';
+import {
+  REQUIREMENTS,
+  RequirementsService,
+} from './modules/requirements/requirements.service';
 import { GATEWAY_KEYS, GatewayKeysService } from './modules/auth/gateway-keys.service';
 import { KEYS, KeysService } from './modules/auth/keys.service';
 import { DecisionsController } from './modules/decisions/decisions.controller';
@@ -177,6 +185,8 @@ const CONTROLLERS = [
   PeopleSignInController,
   PeopleController,
   PassportController,
+  RequirementsController,
+  RequiredController,
   FeedController,
   LossesController,
   BenchmarkController,
@@ -441,6 +451,18 @@ const PROVIDERS: Provider[] = [
       signer: EventSigner | null,
       keys: SigningKeyStore,
     ) => new PassportService({ db, clock, eventLog, limiter, signer, keys }),
+  },
+  {
+    // What an organisation requires of an outside agent (docs/adr/0045).
+    provide: REQUIREMENTS,
+    inject: [DB, CLOCK, EVENT_LOG, RATE_LIMITER, PASSPORTS],
+    useFactory: (
+      db: Db,
+      clock: Clock,
+      eventLog: EventLog,
+      limiter: RateLimiter,
+      passports: PassportService,
+    ) => new RequirementsService({ db, clock, eventLog, limiter, passports }),
   },
   {
     // People who sign in to the dashboard as themselves, with a passkey

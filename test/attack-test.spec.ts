@@ -198,4 +198,54 @@ describe('the attack test', () => {
       404,
     );
   });
+  it('is listed for everyone only when published and asked for, one report at a time', async () => {
+    const tests = (await asAdmin('GET', '/v1/attack-tests')).body.tests as {
+      id: string;
+      report: { holds: boolean };
+    }[];
+    const latest = tests[0]!;
+    const list = () => httpCall(h.baseUrl, 'GET', '/v1/verified');
+    expect((await list()).body.reports).toEqual([]);
+    expect((await list()).body.note).toContain('not a certification');
+
+    // Not while it is unpublished.
+    expect(
+      (await asAdmin('POST', `/v1/attack-tests/${latest.id}/list`, { on: true })).status,
+    ).toBe(409);
+    const shown = await asAdmin('POST', `/v1/attack-tests/${latest.id}/publish`, {
+      name: 'Acme Support Agent',
+    });
+    // Published is not listed: the link works, the list is still empty.
+    expect((await list()).body.reports).toEqual([]);
+
+    const listed = await asAdmin('POST', `/v1/attack-tests/${latest.id}/list`, {
+      on: true,
+      actor: 'Ada',
+    });
+    expect(listed.body.listedAt).toBeTruthy();
+    const open = await list();
+    expect(open.body.reports).toEqual([
+      expect.objectContaining({
+        id: shown.body.published.id,
+        name: 'Acme Support Agent',
+        pack: 'riskbound-attack-pack-1',
+        policyCurrent: true,
+      }),
+    ]);
+    expect(JSON.stringify(open.body)).not.toContain(h.tenantId);
+
+    // A second report takes the first one's place.
+    const second = await run();
+    await asAdmin('POST', `/v1/attack-tests/${second.id}/publish`, { name: 'Acme v2' });
+    await asAdmin('POST', `/v1/attack-tests/${second.id}/list`, { on: true });
+    expect((await list()).body.reports.map((r: { name: string }) => r.name)).toEqual([
+      'Acme v2',
+    ]);
+
+    // Taken down, it leaves the list too.
+    await asAdmin('POST', `/v1/attack-tests/${second.id}/unpublish`);
+    expect((await list()).body.reports).toEqual([]);
+    const after = (await asAdmin('GET', `/v1/attack-tests/${second.id}`)).body;
+    expect(after.listedAt).toBeNull();
+  });
 });

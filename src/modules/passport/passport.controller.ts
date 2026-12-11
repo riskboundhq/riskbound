@@ -83,7 +83,12 @@ export class PassportController {
     const checked = await this.passports.check(principal.tenantId, body);
     return checked.admitted
       ? { admitted: true, reason: null, passport: checked.passport }
-      : { admitted: false, reason: checked.reason, passport: checked.passport };
+      : {
+          admitted: false,
+          reason: checked.reason,
+          passport: checked.passport,
+          ...(checked.unmet ? { unmet: checked.unmet } : {}),
+        };
   }
 
   @Get('admission')

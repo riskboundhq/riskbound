@@ -98,6 +98,43 @@ cannot be reached, and then the result was not checked. Up to 8 texts of
 50,000 characters, read and never stored. The gateway does this for every
 tool call without code. See `../docs/adr/0037-screening-what-tools-return.md`.
 
+## In an agent framework
+
+Agent frameworks call a tool as a function of its arguments. `tool()` wraps
+that function, so the tool asks Riskbound before it runs:
+
+```ts
+const refundOrder = riskbound.tool(
+  'refund',
+  {
+    agent: 'support-bot',
+    // What the policy reads. Left out, the arguments are sent as they are.
+    params: (args: { orderId: string; amountMinor: number }) => ({
+      order_id: args.orderId,
+      amount_minor: args.amountMinor,
+      currency: 'USD',
+    }),
+  },
+  async ({ orderId, amountMinor }) => payments.refund(orderId, amountMinor),
+);
+```
+
+Hand `refundOrder` to the framework wherever it takes the tool's function:
+the `execute` of a tool in the Vercel AI SDK or the OpenAI Agents SDK, the
+function given to LangChain's `tool()`, a handler of an MCP server. Anything
+else the framework passes after the arguments reaches your function too.
+
+When the action may not run, the tool does not throw into the agent loop. It
+answers with a sentence for the model, such as `Riskbound did not let this
+action run (refund-hard-cap). Nothing was done.`, so the model can tell the
+person. Pass `onRefused: (error, args) => ...` to answer with something else.
+A request Riskbound rejects, such as a bad key, is still thrown: that is a
+bug to fix, not an answer.
+
+`tool()` is `guard()` with the framework's shape around it. It decides
+nothing itself. It has no dry run: use `guard()` for a tool that has one.
+This wrapper is tested on its own, not inside each framework.
+
 ## Passports
 
 A passport is a short signed statement from Riskbound about an agent, to
