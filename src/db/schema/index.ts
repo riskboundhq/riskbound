@@ -475,6 +475,14 @@ export type EventType =
   | 'loss.recorded'
   | 'loss.updated'
   | 'tenant.benchmark_opt_in_changed'
+  // Cover and claims (Enterprise, docs/adr/0044).
+  | 'cover.activated'
+  | 'cover.ended'
+  | 'claim.opened'
+  | 'claim.submitted'
+  | 'claim.decided'
+  | 'claim.paid'
+  | 'claim.withdrawn'
   | 'tenant.approved_tools_only_changed'
   | 'attack_test.ran'
   | 'attack_test.published';

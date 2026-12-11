@@ -17,6 +17,9 @@ import { WATCH, type WatchService } from '../../src/modules/watch/watch.service'
 import { createKmsSigner } from './evidence/kms-signer-factory';
 import { PLACEHOLDER_BASE_RATES } from './insure/base-rates';
 import { LOSSES, type LossesService } from '../../src/modules/losses/losses.service';
+import { ClaimsService, CLAIMS } from './insure/claims.service';
+import { ClaimsController, CoverController } from './insure/cover.controller';
+import { COVER, CoverService } from './insure/cover.service';
 import { FactorPriceModel } from './insure/factor-model';
 import { InsureController } from './insure/insure.controller';
 import { INSURE, InsureService } from './insure/insure.service';
@@ -122,11 +125,42 @@ export function createEnterpriseEdition(): EnterpriseEdition {
           clock,
         }),
     },
+
+    // ---- Cover and claims (docs/adr/0044). Terms a person records, and
+    // claims checked against the signed record. Riskbound decides nothing.
+    {
+      provide: COVER,
+      inject: [DB, CLOCK, EVENT_LOG, EVENT_SIGNER],
+      useFactory: (
+        db: Db,
+        clock: Clock,
+        eventLog: EventLog,
+        signer: EventSigner | null,
+      ) => new CoverService({ db, clock, eventLog, signer }),
+    },
+    {
+      provide: CLAIMS,
+      inject: [DB, CLOCK, EVENT_LOG, EVIDENCE, COVER, EVENT_SIGNER],
+      useFactory: (
+        db: Db,
+        clock: Clock,
+        eventLog: EventLog,
+        evidence: EvidenceService,
+        covers: CoverService,
+        signer: EventSigner | null,
+      ) => new ClaimsService({ db, clock, eventLog, evidence, covers, signer }),
+    },
   ];
 
   return {
     features: ['sso', 'kms_signing', 'evidence_sealing', 'insure'],
-    controllers: [SsoController, SsoSignInController, InsureController],
+    controllers: [
+      SsoController,
+      SsoSignInController,
+      InsureController,
+      CoverController,
+      ClaimsController,
+    ],
     providers,
   };
 }

@@ -32,6 +32,7 @@ without paying anything.
 | **KMS signing** of evidence, so the key never leaves a hardware module | No | Yes |
 | **Sealing evidence** to S3 Object Lock (or a local directory), so no one can change it later | No | Yes |
 | **Insure:** exposure, an indicative risk price and the signed insurer pack | No | Yes |
+| **Cover and claims:** the terms of a guarantee agreed with a provider you name, a signed statement of the value guaranteed, and claims checked against the signed record with a signed claim file | No | Yes |
 | **Insurance through partners** | No | Yes |
 | **Support** with response times | No | Yes |
 
@@ -52,9 +53,10 @@ without paying anything.
 | KMS signing | `ee/src/evidence` | none | `ee/test/kms-signer.spec.ts` |
 | Sealing evidence | `ee/src/sealing` | none (the evidence page shows seals when there are any) | `ee/test/sealing.spec.ts`, `ee/test/*sealing*.spec.ts`, `ee/test/s3-seal-store.minio.spec.ts` |
 | Insure | `ee/src/insure` | `ee/dashboard/app/(console)/(ee)/insure`, `ee/dashboard/lib/ee/insure.ts` | `ee/test/insure.spec.ts`, `ee/test/api.spec.ts` |
+| Cover and claims | `ee/src/insure` (`cover.service.ts`, `claims.service.ts`, `claim-file.ts`) | `ee/dashboard/app/(console)/(ee)/cover`, `ee/dashboard/lib/ee/cover.ts` | `ee/test/cover.spec.ts` |
 
 Their tables (`sso_settings`, `user_sessions`, `evidence_seals`,
-`evidence_seal_status`) are made by the migrations in `drizzle/`, like every
+`evidence_seal_status`, `insure_covers`, `insure_claims`) are made by the migrations in `drizzle/`, like every
 other table, so the migration history is one line whichever edition runs.
 Their Drizzle definitions are in `ee/src/db/schema.ts`. Community code never
 reads or writes them. See `docs/adr/0018-open-core-editions.md`.

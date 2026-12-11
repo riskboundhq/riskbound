@@ -16,11 +16,11 @@ works.
 | `src/sso/` | Single sign-on for the dashboard with OpenID Connect or SAML 2.0, and roles for people (ADR 0016) |
 | `src/evidence/` | The AWS KMS signer for evidence (ADR 0007) |
 | `src/sealing/` | Sealing evidence to S3 Object Lock or a local directory (ADR 0009) |
-| `src/insure/` | Exposure, the risk price and the insurer pack (ADR 0014) |
+| `src/insure/` | Exposure, the risk price and the insurer pack (ADR 0014). Cover, claims and the claim file (ADR 0044) |
 | `src/db/schema.ts` | Drizzle definitions of the tables only these features use. Their migrations stay in `drizzle/` |
 | `scripts/mock-oidc-provider.ts`, `scripts/mock-saml-idp.ts` | Local identity providers for trying SSO. Test users only |
 | `test/` | Their tests. `npm test` at the root runs them with the rest |
-| `dashboard/` | The SSO and Insure pages. `dashboard/scripts/ee-overlay.mjs` copies them into the dashboard before a build |
+| `dashboard/` | The SSO, Insure and Cover pages. `dashboard/scripts/ee-overlay.mjs` copies them into the dashboard before a build |
 
 ## How it loads
 
