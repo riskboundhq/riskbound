@@ -6,6 +6,27 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.18.0 (2026-12-11)
+
+### Added
+
+- Enterprise: a signed claim file with the terms, the loss, the action and every signed event about it. A provider checks it with the one-file script `scripts/verify-claim-file.ts`, with no access to Riskbound.
+- Enterprise: a claim on a cover for a recorded loss. Riskbound checks it against the signed record and says whether the record supports it and for how much. A person records the provider's answer and the payment. Riskbound decides nothing and pays nothing.
+- Enterprise: a Cover page. Write down a cover, bring it into force, download its statement, open a claim for a recorded loss, see what the record says, record the provider's answer and the payment, and download the signed claim file.
+- The feed has a new category, `cover`, for cover and claim events. They carry ids and the provider's answer, never an amount.
+- Enterprise: a signed statement for each cover of the value guaranteed month by month and the fee the terms put on it. It counts actions that Riskbound cleared and that ran while the cover was in force. It is a figure, not an invoice.
+- Enterprise: a cover records the terms of one guarantee on one action of one agent, as agreed with a provider you name: limits, excess, fee and dates. Bringing it into force puts the terms on the signed record. Riskbound does not give the guarantee and does not check the provider.
+- The Passports page sets, enforces and publishes your requirements for outside agents, shows which rules a refused passport failed, and checks one of your agents against another organisation's published requirements.
+- Requirements can be published at a link anyone can read with no key. Another organisation can check its own agent against them first with `POST /v1/requirements/check/<id>`. Nothing is sent to the publisher.
+- Requirements: an admin picks rules an outside agent's passport must meet, such as an attack test that held. Enforced, a passport that fails is refused with the reason `requirements_not_met` and the rules it failed. The rules read facts in a passport. They are not a certification.
+- `client.tool(name, agent=...)` is a decorator that makes a tool function ask Riskbound first. Put it under your framework's own, such as `@function_tool` or `@tool`. A refusal comes back as a sentence for the model. Run under the OpenAI Agents SDK and LangChain.
+- `riskbound.tool(name, options, fn)` wraps the function of an agent framework's tool so it asks Riskbound before it runs. When the action may not run, the tool answers with a sentence for the model and does not throw. A rejected request, such as a bad key, is still thrown.
+- A published attack test can be added to a public list, read at `GET /v1/verified` with no key. Listing is a separate choice from publishing, one report for an organisation at a time. Each entry says whether the live policy is still the one tested. Being listed is not a certification.
+
+### Fixed
+
+- Enterprise pages in the dashboard lost any style that no other page used, such as the amber border of the notice on the Insure page. The stylesheet now reads those pages too.
+
 ## 0.17.0 (2026-12-10)
 
 ### Added
