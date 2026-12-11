@@ -131,8 +131,9 @@ export function PublishRequirements({
         data-testid="requirements-published"
       >
         <p className="text-sm">
-          Anyone who holds the link can read your requirements, as{" "}
-          <span className="font-medium">{shown.name}</span>.
+          Your requirements are on a public page, as{" "}
+          <span className="font-medium">{shown.name}</span>. Anyone with the link can read them, and
+          search engines may list the page.
         </p>
         <code className="block font-mono text-xs break-all text-muted-foreground select-all">
           {link ?? shown.id}
@@ -166,9 +167,9 @@ export function PublishRequirements({
       data-testid="requirements-publish"
     >
       <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-        Published, your requirements can be read by anyone who holds the link: the name you give and
-        the rules, nothing else about you. A supplier can then see what you ask before its agent
-        connects.
+        Published, your requirements are on a public page: the name you give and the rules, nothing
+        else about you. Search engines may list it. A supplier can then see what you ask before its
+        agent connects.
       </p>
       <div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
         <div className="grid gap-2">

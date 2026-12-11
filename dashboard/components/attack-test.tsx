@@ -38,8 +38,8 @@ export function PublishAttackTest({
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="unpublish" value="true" />
         <p className="text-sm">
-          Shown to anyone who holds the link, as{" "}
-          <span className="font-medium">{published.name}</span>.
+          Shown on a public page, as <span className="font-medium">{published.name}</span>. Anyone
+          with the link can read it, and search engines may list it.
         </p>
         {link && <p className="font-mono text-xs break-all text-muted-foreground">{link}</p>}
         <Button type="submit" size="sm" variant="outline" disabled={pending}>
