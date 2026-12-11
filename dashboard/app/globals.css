@@ -2,6 +2,12 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* The Enterprise pages are copied into folders git ignores (see
+   scripts/ee-overlay.mjs), and Tailwind skips ignored files, so their
+   classes are read from where they are kept. With ee/ deleted there is
+   nothing there and nothing is added. */
+@source "../../ee/dashboard";
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

@@ -2,6 +2,7 @@ import type { PersonRole } from '../../../src/modules/auth/dashboard-sso';
 import {
   bigint,
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -11,7 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { tenants } from '../../../src/db/schema';
+import { decisions, losses, tenants } from '../../../src/db/schema';
 
 // The tables only Enterprise features read and write (docs/adr/0018). The
 // migrations that make them stay in drizzle/, in the one linear journal,
@@ -163,4 +164,109 @@ export const samlAssertions = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
   },
   (t) => [primaryKey({ name: 'saml_assertions_pk', columns: [t.tenantId, t.key] })],
+);
+
+// ---- Cover and claims. See docs/adr/0044.
+
+const when = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+
+export type CoverStatus = 'draft' | 'active' | 'ended';
+
+// The terms of one guarantee on one action of one agent, as a partner
+// outside Riskbound agreed them. Riskbound does not give the guarantee and
+// does not check that the partner did: a person states it.
+export const insureCovers = pgTable(
+  'insure_covers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    name: text('name').notNull(),
+    // Who gives the guarantee, and their own number for it. Never checked.
+    provider: text('provider').notNull(),
+    providerReference: text('provider_reference'),
+    agentKey: text('agent_key').notNull(),
+    tool: text('tool').notNull(),
+    currency: text('currency').notNull(),
+    // The most paid for one action, and for the whole term.
+    perActionLimitMinor: bigint('per_action_limit_minor', { mode: 'number' }).notNull(),
+    termLimitMinor: bigint('term_limit_minor', { mode: 'number' }).notNull(),
+    // The part of each loss the organisation keeps.
+    excessMinor: bigint('excess_minor', { mode: 'number' }).notNull().default(0),
+    // The fee as a share of the value guaranteed, in hundredths of a percent.
+    feeBps: integer('fee_bps').notNull(),
+    requiresProvenAgent: boolean('requires_proven_agent').notNull().default(false),
+    requiresGateway: boolean('requires_gateway').notNull().default(false),
+    // Days after the action in which a claim may be opened.
+    claimDays: integer('claim_days').notNull().default(90),
+    startsAt: when('starts_at').notNull(),
+    endsAt: when('ends_at').notNull(),
+    status: text('status').$type<CoverStatus>().notNull().default('draft'),
+    // SHA-256 of the terms as they were when the cover came into force.
+    termsDigest: text('terms_digest'),
+    createdAt: createdAt(),
+    createdBy: text('created_by').notNull(),
+    activatedAt: when('activated_at'),
+    activatedBy: text('activated_by'),
+    endedAt: when('ended_at'),
+    endedBy: text('ended_by'),
+    updatedAt: when('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('insure_covers_tenant_action_idx').on(t.tenantId, t.agentKey, t.tool)],
+);
+
+export type ClaimStatus =
+  'open' | 'submitted' | 'accepted' | 'declined' | 'paid' | 'withdrawn';
+
+// One thing the record was asked about a claim, and what it showed.
+export interface ClaimCheck {
+  check: string;
+  passed: boolean;
+  detail: string;
+}
+
+// A claim on a cover for one recorded loss. The checks come from the
+// record; the answer is the partner's, written down here by a person.
+export const insureClaims = pgTable(
+  'insure_claims',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    coverId: uuid('cover_id')
+      .notNull()
+      .references(() => insureCovers.id),
+    lossId: uuid('loss_id')
+      .notNull()
+      .references(() => losses.id),
+    decisionId: uuid('decision_id')
+      .notNull()
+      .references(() => decisions.id),
+    status: text('status').$type<ClaimStatus>().notNull().default('open'),
+    checks: jsonb('checks').$type<ClaimCheck[]>().notNull(),
+    supported: boolean('supported').notNull(),
+    currency: text('currency').notNull(),
+    // What the terms give for this loss. Zero when a check fails.
+    claimedMinor: bigint('claimed_minor', { mode: 'number' }).notNull(),
+    agreedMinor: bigint('agreed_minor', { mode: 'number' }),
+    paidMinor: bigint('paid_minor', { mode: 'number' }),
+    // The partner's own number for the claim.
+    providerReference: text('provider_reference'),
+    // A person's own words. Never in the evidence log.
+    note: text('note'),
+    openedAt: when('opened_at').notNull().defaultNow(),
+    openedBy: text('opened_by').notNull(),
+    submittedAt: when('submitted_at'),
+    submittedBy: text('submitted_by'),
+    decidedAt: when('decided_at'),
+    decidedBy: text('decided_by'),
+    paidAt: when('paid_at'),
+    paidBy: text('paid_by'),
+    withdrawnAt: when('withdrawn_at'),
+    withdrawnBy: text('withdrawn_by'),
+    updatedAt: when('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('insure_claims_tenant_cover_idx').on(t.tenantId, t.coverId)],
 );

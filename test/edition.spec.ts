@@ -134,7 +134,7 @@ describe('the boundary between Community and ee/', () => {
     // test/ is left out: test/rls.spec.ts writes these tables with plain
     // SQL to check that row-level security covers them.
     const names =
-      /\b(sso_settings|user_sessions|evidence_seals|evidence_seal_status|riskbound_find_user_session|riskbound_find_sso_login|ssoSettings|userSessions|evidenceSeals|evidenceSealStatus)\b/;
+      /\b(sso_settings|user_sessions|evidence_seals|evidence_seal_status|riskbound_find_user_session|riskbound_find_sso_login|ssoSettings|userSessions|evidenceSeals|evidenceSealStatus|insure_covers|insure_claims|insureCovers|insureClaims)\b/;
     const offenders = community
       .filter((f) => !path.relative(ROOT, f).startsWith(`test${path.sep}`))
       .filter((f) => names.test(code(f)));

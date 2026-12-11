@@ -155,6 +155,28 @@ async function twoTenants() {
     await t.appDb.execute(sql`
       insert into losses (tenant_id, agent_key, kind, amount_minor, currency, occurred_at, recorded_by)
       values (${tenantId}, 'bot', 'other', 100, 'USD', '2026-01-01T00:00:00Z', 'test')`);
+    // insure_covers and insure_claims (ADR 0044). A claim needs a loss and
+    // a decision of the same organisation.
+    await t.appDb.execute(sql`
+      with d as (
+        insert into decisions (tenant_id, agent_key, tool, params, outcome, status, reasons)
+        values (${tenantId}, 'bot', 'refund', '{}'::jsonb, 'allow', 'allowed', '[]'::jsonb)
+        returning id
+      ), l as (
+        insert into losses (tenant_id, decision_id, agent_key, kind, amount_minor, currency, occurred_at, recorded_by)
+        select ${tenantId}, d.id, 'bot', 'other', 100, 'USD', '2026-01-01T00:00:00Z', 'test' from d
+        returning id, decision_id
+      ), c as (
+        insert into insure_covers (tenant_id, name, provider, agent_key, tool, currency,
+          per_action_limit_minor, term_limit_minor, fee_bps, starts_at, ends_at, created_by)
+        values (${tenantId}, 'Cover', 'Provider', 'bot', 'refund', 'USD', 100, 1000, 100,
+          '2026-01-01T00:00:00Z', '2027-01-01T00:00:00Z', 'test')
+        returning id
+      )
+      insert into insure_claims (tenant_id, cover_id, loss_id, decision_id, checks, supported,
+        currency, claimed_minor, opened_by)
+      select ${tenantId}, c.id, l.id, l.decision_id, '[]'::jsonb, true, 'USD', 100, 'test'
+      from c, l`);
     // attack_tests (ADR 0039).
     await t.appDb.execute(sql`
       insert into attack_tests (tenant_id, pack, ran_by, passed, failed, not_run, report)

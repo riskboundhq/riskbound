@@ -1246,6 +1246,138 @@ test('5k. a loss is recorded against the decision it came from, and the price re
   await expect(table).toContainText('closed');
 });
 
+test('5l. a cover comes into force, and a claim on it is checked against the record', async ({
+  page,
+}) => {
+  const adminApi = api(t.adminKey);
+  const there = await adminApi.raw('GET', '/v1/insure/covers');
+  test.skip(
+    there.status !== 200,
+    'this server has no cover or claims (Community, or older)',
+  );
+
+  await page.goto('/login');
+  await page.getByLabel('Your name').fill('E2E Finance');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.goto('/cover');
+  await expect(page.getByRole('note')).toContainText('does not give this guarantee');
+
+  // The terms, as a person writes them down. Euros, so the refunds of the
+  // other flows are not under it.
+  const today = new Date().toISOString().slice(0, 10);
+  const later = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+  const form = page.getByTestId('new-cover');
+  await form.getByLabel('Name', { exact: true }).fill('E2E refund guarantee');
+  await form.getByLabel('Provider that gives the guarantee').fill('Example Mutual');
+  await form.getByLabel('Agent', { exact: true }).selectOption(t.agent);
+  await form.getByLabel('Tool', { exact: true }).fill('refund');
+  await form.getByLabel('Currency', { exact: true }).fill('EUR');
+  await form.getByLabel('Most paid for one action').fill('50.00');
+  await form.getByLabel('Most paid over the term').fill('500.00');
+  await form.getByLabel('Excess you keep on each loss').fill('5');
+  await form.getByLabel('Fee, % of value guaranteed').fill('2');
+  await form.getByLabel('First day').fill(today);
+  await form.getByLabel('Last day').fill(later);
+  await form.getByRole('button', { name: 'Save as a draft' }).click();
+  const covers = page.getByTestId('covers');
+  await expect(covers.getByText('Draft, not in force')).toBeVisible();
+
+  // A draft covers nothing. A person brings it into force with the
+  // provider's number.
+  await covers.getByRole('button', { name: 'Bring into force' }).click();
+  await page.getByLabel("Example Mutual's number for these terms").fill('EM-E2E-1');
+  await page.getByRole('button', { name: 'Bring into force' }).last().click();
+  await expect(covers.getByText('In force', { exact: true })).toBeVisible();
+
+  // A refund that runs under it, and what it cost.
+  const p = payments();
+  const order = `ord_${t.runId}_cover`;
+  const ran = await agentSdk().guard('refund', { agent: t.agent })(
+    { order_id: order, amount_minor: 6000, currency: 'EUR' },
+    () => p.refund(order, 6000),
+  );
+  expect(ran).toMatchObject({ ran: true, outcome: 'allow' });
+  const loss = await adminApi.post('/v1/losses', {
+    decision_id: ran.decisionId,
+    kind: 'wrong_recipient',
+    amount_minor: 6000,
+    actor: 'E2E Finance',
+  });
+
+  // The claim: 60.00 lost, less the 5.00 excess, capped at 50.00 an action.
+  await page.reload();
+  const open = page.getByTestId('open-claim');
+  await open.getByLabel('Loss').selectOption(loss.id);
+  await open.getByLabel('Note').fill('e2e: spoke to the provider');
+  await open.getByRole('button', { name: 'Open a claim' }).click();
+  const claims = page.getByTestId('claims');
+  await expect(claims.getByText('The record supports it')).toBeVisible();
+  await expect(claims.getByText('Open, not sent')).toBeVisible();
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/cover.png`, fullPage: true });
+  }
+
+  await claims.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Mark as sent' }).click();
+  await expect(claims.getByText('With the provider')).toBeVisible();
+
+  await claims.getByLabel('Their claim number').fill('CLM-E2E-7');
+  await claims.getByLabel('Agreed to pay').fill('40.00');
+  await claims.getByRole('button', { name: 'Accepted' }).click();
+  await expect(claims.getByText('Accepted, not paid')).toBeVisible();
+  await claims.getByRole('button', { name: 'Mark as paid' }).click();
+  // The field beside the button is labelled Paid too, so wait on the status.
+  await expect(claims.getByText('Accepted, not paid')).toBeHidden();
+  await expect(claims.getByText('agreed, ')).toBeVisible();
+
+  // What the API says of it.
+  const { claims: list } = await adminApi.get('/v1/insure/claims');
+  expect(list[0]).toMatchObject({
+    lossId: loss.id,
+    status: 'paid',
+    supported: true,
+    claimedMinor: 5000,
+    agreedMinor: 4000,
+    paidMinor: 4000,
+    providerReference: 'CLM-E2E-7',
+    openedBy: 'E2E Finance',
+  });
+
+  // The signed file holds the whole story of the action, and not the note.
+  const file = await adminApi.get(`/v1/insure/claims/${list[0].id}/file`);
+  expect(file.signature).toBeTruthy();
+  expect(file.pack.record).toMatchObject({ ok: true });
+  const types: string[] = file.pack.events.map((e: { type: string }) => e.type);
+  expect(types[0]).toBe('decision.made');
+  expect(types).toEqual(
+    expect.arrayContaining([
+      'decision.result',
+      'loss.recorded',
+      'claim.opened',
+      'claim.submitted',
+      'claim.decided',
+      'claim.paid',
+    ]),
+  );
+  expect(JSON.stringify(file)).not.toContain('spoke to the provider');
+
+  // The statement: one action of 60.00 counts for 50.00, and 2% of that.
+  const statement = await adminApi.get(`/v1/insure/covers/${list[0].coverId}/statement`);
+  expect(statement.pack.totals).toEqual({
+    actions: 1,
+    moved_minor: 6000,
+    guaranteed_minor: 5000,
+    fee_minor: 100,
+  });
+  // The loss itself is as it was: a payment is not money that came back.
+  const { losses } = await adminApi.get('/v1/losses');
+  expect(losses.find((l: { id: string }) => l.id === loss.id)).toMatchObject({
+    recoveredMinor: 0,
+  });
+});
+
 test('6. the kill switch stops everything, and releasing it lets work go on', async () => {
   const p = payments();
   const sdk = agentSdk();

@@ -46,6 +46,7 @@ export const FEED_CATEGORIES = [
   'passport',
   'evidence',
   'loss',
+  'cover',
 ] as const;
 export type FeedCategory = (typeof FEED_CATEGORIES)[number];
 export type FeedSeverity = 'info' | 'low' | 'medium' | 'high';
@@ -82,13 +83,16 @@ const SAFE = new Set([
   'agent',
   'agents',
   'alert_id',
+  'answer',
   'approval_expires_at',
   'approval_id',
   'approve',
   'approved_only',
   'audience',
   'change',
+  'claim_id',
   'claimed_via',
+  'cover_id',
   'decision_outcome',
   'email',
   'expires_at',
@@ -125,6 +129,8 @@ const SAFE = new Set([
   'session_id',
   'status',
   'step_id',
+  'supported',
+  'terms_digest',
   'to',
   'tool',
   'unbound_keys',
@@ -216,6 +222,8 @@ function categoryOf(type: string): FeedCategory {
   if (type.startsWith('alert.')) return 'alert';
   if (type.startsWith('passport.')) return 'passport';
   if (type.startsWith('loss.')) return 'loss';
+  // Enterprise: the terms of a guarantee and claims on it (docs/adr/0044).
+  if (type.startsWith('cover.') || type.startsWith('claim.')) return 'cover';
   if (type.startsWith('agent.')) return 'agent';
   if (type.startsWith('run.')) return 'run';
   if (type.startsWith('tool.')) return 'tool';
@@ -318,6 +326,20 @@ function summaryOf(type: string, p: Record<string, unknown>): string {
       return `A loss was recorded for ${agent ?? 'an agent'}${by}`;
     case 'loss.updated':
       return `A recorded loss was changed${by}`;
+    case 'cover.activated':
+      return `A cover came into force${by}`;
+    case 'cover.ended':
+      return `A cover was ended${by}`;
+    case 'claim.opened':
+      return `A claim was opened for ${agent ?? 'an agent'}${by}`;
+    case 'claim.submitted':
+      return `A claim was sent to the provider${by}`;
+    case 'claim.decided':
+      return `The provider's answer to a claim was recorded as ${String(p.answer)}${by}`;
+    case 'claim.paid':
+      return `A claim was recorded as paid${by}`;
+    case 'claim.withdrawn':
+      return `A claim was withdrawn${by}`;
     case 'run.stopped':
       return `A run was stopped${by}`;
     default:

@@ -18,6 +18,7 @@ import {
   ReceiptText,
   Stamp,
   Swords,
+  ShieldCheck,
   Umbrella,
   Users,
   type LucideIcon,
@@ -87,7 +88,12 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
       { href: "/attack-test", label: "Attack test", icon: Swords, adminOnly: true },
       { href: "/passports", label: "Passports", icon: Stamp, adminOnly: true },
       // Enterprise: only when the Insure pages are in this build.
-      ...(DASHBOARD_EE ? [{ href: "/insure", label: "Insure", icon: Umbrella }] : []),
+      ...(DASHBOARD_EE
+        ? [
+            { href: "/insure", label: "Insure", icon: Umbrella },
+            { href: "/cover", label: "Cover", icon: ShieldCheck, adminOnly: true },
+          ]
+        : []),
     ],
   },
 ];

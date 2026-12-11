@@ -376,6 +376,25 @@ ADR 0014.
 
 The dashboard shows them on Insure, with the pack as a download.
 
+### Cover and claims (Enterprise)
+
+A cover is the terms of one guarantee on one action of one agent, as a
+provider outside Riskbound agreed them and a person wrote them down. A
+claim on a cover is checked against the signed record. Riskbound gives no
+guarantee, decides no claim and holds no money. Code: `ee/src/insure/`
+(`cover.service.ts`, `claims.service.ts`, `claim-file.ts`). Design:
+ADR 0044.
+
+| Piece | Route | Notes |
+|---|---|---|
+| Cover | `POST /v1/insure/covers`, `POST /v1/insure/covers/:id/activate`, `POST /v1/insure/covers/:id/end` | One agent, one tool, one currency. A draft until a person brings it into force with the provider's number. Then the terms are on the record with their hash and do not change. One cover in force for an action at a time |
+| Statement | `GET /v1/insure/covers/:id/statement?download=1` | Month by month: the actions Riskbound cleared that ran under the cover, the value guaranteed (each action up to the per-action limit) and the fee the terms put on it. Signed. A figure, not an invoice |
+| Claim | `POST /v1/insure/claims`, then `submit`, `decide`, `paid` or `withdraw` under `/v1/insure/claims/:id` | For a recorded loss tied to a decision. Checks from the record: cleared to run, the cover's conditions, in time, over the excess, limit left, record intact. The answer is the provider's, written down by a person. Every step is an event tied to the decision |
+| Claim file | `GET /v1/insure/claims/:id/file?download=1` | The claim, the terms, the loss, the action and every signed event about it. Signed |
+| Check a claim file without us | `scripts/verify-claim-file.ts`, with `--evidence` to tie it to the log | One file, Node only |
+
+The dashboard shows them on Cover.
+
 ## SDKs
 
 Two SDKs carry out decisions: TypeScript (`sdk/`) and Python
