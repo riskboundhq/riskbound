@@ -126,7 +126,8 @@ async function Report() {
           <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
             A buyer&apos;s security team can read this report at a link, with the server&apos;s
             signature over it. It shows the name you give, the checks and their outcomes. It names
-            your tools. It shows no action, no amount and no customer of yours.
+            your tools. It shows no action, no amount and no customer of yours. The page is public:
+            search engines may list it under the name you give, until you take it down.
           </p>
           {report.holds && latest.signature ? (
             <>
