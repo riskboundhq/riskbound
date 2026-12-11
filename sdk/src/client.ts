@@ -5,6 +5,7 @@ import {
   RiskboundUnavailableError,
 } from './errors';
 import { createRun, type Run } from './run';
+import { guardTool, type ToolOptions } from './tool';
 import type {
   CallOptions,
   Decision,
@@ -39,6 +40,17 @@ export interface Riskbound {
     action: () => Promise<T> | T,
     callOptions?: CallOptions<D>,
   ) => Promise<GuardResult<T, D>>;
+
+  // Wraps the function of an agent framework's tool, so it asks Riskbound
+  // before it runs. It fits anything that calls a tool with its arguments:
+  // the Vercel AI SDK, LangChain, the OpenAI Agents SDK, an MCP handler.
+  // When the action may not run, the wrapped tool answers with a sentence
+  // for the model instead of throwing, or with what `onRefused` returns.
+  tool<A, R, X extends unknown[] = []>(
+    tool: string,
+    options: ToolOptions<A, R>,
+    run: (args: A, ...rest: X) => R | Promise<R>,
+  ): (args: A, ...rest: X) => Promise<R | string>;
 
   // Starts a trace of one agent run: its steps, tied to the decisions made
   // in it. A trace is a record. It never changes what a guard decides.
@@ -258,6 +270,8 @@ export function createRiskbound(options: RiskboundOptions): Riskbound {
 
   return {
     guard: (tool, guardOptions) => guard(tool, guardOptions),
+    tool: (tool, { params, onRefused, ...guardOptions }, run) =>
+      guardTool(guard(tool, guardOptions), { params, onRefused }, run),
     run: (runOptions) => createRun(runOptions, { call, guard, onError }),
     checkResult: (input) =>
       call<ResultCheck>('POST', '/v1/results/check', {

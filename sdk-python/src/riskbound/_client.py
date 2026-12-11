@@ -6,7 +6,7 @@ import inspect
 import json
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from types import TracebackType
 from typing import Any, Optional, TypeVar, Union, cast, overload
 
@@ -17,6 +17,7 @@ from ._errors import (
     RiskboundUnavailableError,
 )
 from ._run import RunContent, RunEnd, RunStatus, Step, StepKind, Trace
+from ._tool import OnRefused, ParamsOf, async_tool, sync_tool
 from ._transport import Transport, TransportError, urllib_transport
 from ._types import (
     Decision,
@@ -233,6 +234,34 @@ class Riskbound:
         """
         return Guard(
             self, tool, agent, _check_guard(agent, fail_mode, self._core), passport=passport
+        )
+
+    def tool(
+        self,
+        tool: str,
+        *,
+        agent: str,
+        fail_mode: Optional[FailMode] = None,
+        passport: Optional[PassportRef] = None,
+        params: Optional[ParamsOf] = None,
+        on_refused: Optional[OnRefused] = None,
+    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        """A decorator that makes a tool function ask Riskbound before it runs.
+
+        Put it under your framework's own decorator, such as `@function_tool`
+        or `@tool`. The function keeps its name, docstring and signature.
+
+        params: what Riskbound is told about the call, as a function of the
+        tool's arguments by name. The policy reads these. Left out, the
+        arguments are sent as they are.
+        on_refused: what the tool answers when the action did not run, given
+        the error and the arguments. Left out, a sentence for the model that
+        says why. A request Riskbound rejects, such as a bad key, is raised.
+        """
+        return sync_tool(
+            self.guard(tool, agent=agent, fail_mode=fail_mode, passport=passport),
+            params,
+            on_refused,
         )
 
     def run(
@@ -629,6 +658,36 @@ class AsyncRiskbound:
         """See Riskbound.guard."""
         return AsyncGuard(
             self, tool, agent, _check_guard(agent, fail_mode, self._core), passport=passport
+        )
+
+    def tool(
+        self,
+        tool: str,
+        *,
+        agent: str,
+        fail_mode: Optional[FailMode] = None,
+        passport: Optional[PassportRef] = None,
+        params: Optional[ParamsOf] = None,
+        on_refused: Optional[OnRefused] = None,
+    ) -> Callable[[Callable[..., Any]], Callable[..., Coroutine[Any, Any, Any]]]:
+        """A decorator that makes a tool function ask Riskbound before it runs.
+
+        The tool may be async or plain. The wrapped tool is async.
+
+        Put it under your framework's own decorator, such as `@function_tool`
+        or `@tool`. The function keeps its name, docstring and signature.
+
+        params: what Riskbound is told about the call, as a function of the
+        tool's arguments by name. The policy reads these. Left out, the
+        arguments are sent as they are.
+        on_refused: what the tool answers when the action did not run, given
+        the error and the arguments. Left out, a sentence for the model that
+        says why. A request Riskbound rejects, such as a bad key, is raised.
+        """
+        return async_tool(
+            self.guard(tool, agent=agent, fail_mode=fail_mode, passport=passport),
+            params,
+            on_refused,
         )
 
     def run(

@@ -13,7 +13,12 @@ import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
 import { actorOf, type Principal } from '../auth/api-keys.service';
-import { ATTACK_TEST, AttackTestService, publishSchema } from './attack-test.service';
+import {
+  ATTACK_TEST,
+  AttackTestService,
+  listSchema,
+  publishSchema,
+} from './attack-test.service';
 
 const runSchema = z.object({ actor: z.string().min(1).max(200).optional() });
 
@@ -66,6 +71,20 @@ export class AttackTestController {
     });
   }
 
+  // Puts a published report in the public list, or takes it out.
+  @Post(':id/list')
+  @HttpCode(200)
+  setListed(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(listSchema)) body: z.infer<typeof listSchema>,
+  ) {
+    return this.tests.setListed(principal.tenantId, id, {
+      on: body.on,
+      actor: actor(principal, body.actor),
+    });
+  }
+
   @Post(':id/unpublish')
   @HttpCode(200)
   unpublish(
@@ -81,6 +100,12 @@ export class AttackTestController {
 @Controller('v1/verified')
 export class VerifiedController {
   constructor(@Inject(ATTACK_TEST) private readonly tests: AttackTestService) {}
+
+  // The reports their organisations chose to list.
+  @Get()
+  listed() {
+    return this.tests.listed();
+  }
 
   @Get(':id')
   get(@Param('id') id: string) {

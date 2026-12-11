@@ -35,6 +35,7 @@ const REASONS: Record<string, string> = {
   holder_stopped: "Its agent was stopped by its own organisation",
   not_admitting: "You were admitting nobody",
   org_not_listed: "Its organisation is not on your list",
+  requirements_not_met: "It did not meet your requirements",
   malformed: "It could not be read",
 };
 
@@ -214,6 +215,9 @@ export function PassportsSeen({ admission }: { admission: PassportAdmission }) {
                 <StatusText tone="stop">
                   Refused. {REASONS[s.reason ?? ""] ?? s.reason ?? "No reason given"}
                 </StatusText>
+              )}
+              {!s.admitted && s.unmet && s.unmet.length > 0 && (
+                <div className="font-mono text-xs text-muted-foreground">{s.unmet.join(", ")}</div>
               )}
             </TableCell>
           </TableRow>

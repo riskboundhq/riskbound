@@ -31,6 +31,9 @@ import type {
   LossFigures,
   LossKind,
   PassportAdmission,
+  RequirementRules,
+  Requirements,
+  RequirementsCheck,
   PassportOrg,
   PassportStatement,
   PendingApproval,
@@ -308,6 +311,24 @@ export const api = {
     callApi<{ on: boolean }>("/v1/benchmark/opt-in", { method: "PUT", body: { on, actor } }),
   benchmark: (windowDays: number) =>
     callApi<Benchmark>(`/v1/benchmark?window_days=${windowDays}`).catch(() => null),
+  // Puts a published attack test in the public list, or takes it out
+  // (ADR 0045).
+  listAttackTest: (id: string, on: boolean, actor: string) =>
+    callApi<AttackTest>(`/v1/attack-tests/${id}/list`, { method: "POST", body: { on, actor } }),
+  // What this organisation requires of an outside agent (ADR 0045). Null on
+  // an older backend.
+  requirements: () => callApi<Requirements>("/v1/requirements").catch(() => null),
+  setRequirements: (rules: RequirementRules, enforce: boolean, actor: string) =>
+    callApi<Requirements>("/v1/requirements", { method: "PUT", body: { rules, enforce, actor } }),
+  publishRequirements: (name: string, actor: string) =>
+    callApi<Requirements>("/v1/requirements/publish", { method: "POST", body: { name, actor } }),
+  unpublishRequirements: (actor: string) =>
+    callApi<Requirements>("/v1/requirements/unpublish", { method: "POST", body: { actor } }),
+  checkRequirements: (id: string, agent: string) =>
+    callApi<RequirementsCheck>(`/v1/requirements/check/${encodeURIComponent(id)}`, {
+      method: "POST",
+      body: { agent },
+    }),
   // Passports (ADR 0041). Null on an older backend.
   passportOrg: () => callApi<PassportOrg>("/v1/passports/org").catch(() => null),
   passportPreview: (agent: string) =>

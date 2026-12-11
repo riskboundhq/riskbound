@@ -95,6 +95,7 @@ const SAFE = new Set([
   'cover_id',
   'decision_outcome',
   'email',
+  'enforce',
   'expires_at',
   'failed',
   'from',
@@ -134,6 +135,7 @@ const SAFE = new Set([
   'to',
   'tool',
   'unbound_keys',
+  'unmet',
   'version',
   'via',
 ]);
@@ -144,6 +146,17 @@ const NESTED: Record<string, readonly string[]> = {
   passport: ['id', 'org_id', 'org_name', 'agent'],
   behaviour: ['learned', 'score', 'level'],
   run: ['actions', 'spent_minor', 'minutes'],
+  // The rules an organisation set for outside agents (docs/adr/0045).
+  rules: [
+    'key_bound',
+    'bound_keys_only',
+    'approved_tools_only',
+    'people_only',
+    'live_policy',
+    'attack_test',
+    'attack_test_max_age_days',
+    'min_decisions_30d',
+  ],
 };
 
 // The names of keys and people are theirs to choose and are kept. A run's
@@ -326,6 +339,12 @@ function summaryOf(type: string, p: Record<string, unknown>): string {
       return `A loss was recorded for ${agent ?? 'an agent'}${by}`;
     case 'loss.updated':
       return `A recorded loss was changed${by}`;
+    case 'requirements.changed':
+      return `The requirements for outside agents were changed${by}, and are ${p.enforce ? 'enforced' : 'not enforced'}`;
+    case 'requirements.published':
+      return `The requirements for outside agents were ${p.on ? 'published' : 'taken down'}${by}`;
+    case 'attack_test.listed':
+      return `An attack test was ${p.on ? 'added to' : 'taken off'} the public list${by}`;
     case 'cover.activated':
       return `A cover came into force${by}`;
     case 'cover.ended':

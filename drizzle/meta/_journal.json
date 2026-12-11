@@ -274,6 +274,13 @@
       "when": 1797150000000,
       "tag": "0040_cover",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797160000000,
+      "tag": "0041_network",
+      "breakpoints": true
     }
   ]
 }

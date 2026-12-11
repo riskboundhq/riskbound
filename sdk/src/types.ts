@@ -212,8 +212,12 @@ export interface IssuedPassport {
 export interface PassportCheck {
   admitted: boolean;
   // Why not, as a code: expired, wrong_audience, bad_signature,
-  // holder_stopped, not_admitting, org_not_listed and others.
+  // holder_stopped, not_admitting, org_not_listed, requirements_not_met
+  // and others.
   reason: string | null;
+  // With requirements_not_met: the names of the rules of your organisation
+  // the passport did not meet.
+  unmet?: string[];
   // What the passport says. Null when it could not be read. When the
   // signature failed, do not believe it.
   passport: PassportStatement | null;

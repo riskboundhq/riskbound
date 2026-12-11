@@ -57,6 +57,9 @@ export interface AttackTest {
   };
   signature: { digestSha256: string; keyId: string } | null;
   published: { id: string; name: string; at: string } | null;
+  // When the published report was put in the public list (ADR 0045).
+  // Missing on an older backend.
+  listedAt?: string | null;
 }
 
 // A tool an agent is offered, as the gateway last reported it.
@@ -815,8 +818,42 @@ export interface PassportAdmission {
     agent: string;
     admitted: boolean;
     reason: string | null;
+    // The rules it did not meet, when that is why. Missing on an older backend.
+    unmet?: string[];
     firstSeenAt: string;
   }[];
+}
+
+// What this organisation requires of an outside agent (ADR 0045).
+export type AttackTestLevel = "run" | "holds" | "holds_current";
+
+export interface RequirementRules {
+  key_bound?: boolean;
+  bound_keys_only?: boolean;
+  approved_tools_only?: boolean;
+  people_only?: boolean;
+  live_policy?: boolean;
+  attack_test?: AttackTestLevel;
+  attack_test_max_age_days?: number;
+  min_decisions_30d?: number;
+}
+
+export interface Requirements {
+  rules: RequirementRules;
+  asks: { rule: string; asks: string }[];
+  enforce: boolean;
+  published: { id: string; name: string; at: string } | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export interface RequirementsCheck {
+  id: string;
+  name: string;
+  agent: string;
+  met: boolean;
+  results: { rule: string; asks: string; found: string; met: boolean }[];
+  note: string;
 }
 
 // What a failure cost (ADR 0043).

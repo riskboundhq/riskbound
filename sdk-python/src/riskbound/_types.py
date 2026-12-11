@@ -158,13 +158,20 @@ class IssuedPassport(TypedDict):
     statement: dict[str, Any]
 
 
-class PassportCheck(TypedDict):
+class _PassportCheckRules(TypedDict, total=False):
+    # Only with the reason "requirements_not_met".
+    unmet: list[str]
+
+
+class PassportCheck(_PassportCheckRules):
     """What Riskbound answers about a passport shown to your organisation.
 
     reason: why it was not admitted, as a code, such as "expired",
     "wrong_audience", "bad_signature", "holder_stopped", "not_admitting" or
-    "org_not_listed". passport: what it says, or None when it could not be
-    read. When the signature failed, do not believe it.
+    "org_not_listed" or "requirements_not_met". passport: what it says, or
+    None when it could not be read. When the signature failed, do not believe
+    it. unmet: with "requirements_not_met", the names of the rules of your
+    organisation the passport did not meet.
     """
 
     admitted: bool

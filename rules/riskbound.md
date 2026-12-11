@@ -79,6 +79,30 @@ Errors, all from `@riskbound/sdk`:
 `ask_human` waits inside the call until a person approves or rejects. Do
 not build a second approval flow around it.
 
+Inside an agent framework, wrap the tool's function with `tool()` and hand
+the result to the framework as the tool's `execute` or handler:
+
+```ts
+const refundOrder = riskbound.tool(
+  "refund",
+  {
+    agent: "support-bot",
+    params: (a: { orderId: string; amountMinor: number }) => ({
+      order_id: a.orderId,
+      amount_minor: a.amountMinor,
+      currency: "USD",
+    }),
+  },
+  async ({ orderId, amountMinor }) => payments.refund(orderId, amountMinor),
+);
+```
+
+A wrapped tool does not throw when the action may not run. It answers with
+a sentence for the model that says why. Pass that on to the user. In
+Python, `rb.tool("refund", agent="support-bot", params=...)` is a decorator
+for the tool's function, put under the framework's own, such as
+`@function_tool` or `@tool`.
+
 `createRiskbound({ reportResult: "background" })` returns as soon as the
 action does and reports the result after. Use it when a caller is waiting,
 and keep the process alive long enough to send the report.

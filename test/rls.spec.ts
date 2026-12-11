@@ -177,6 +177,10 @@ async function twoTenants() {
         currency, claimed_minor, opened_by)
       select ${tenantId}, c.id, l.id, l.decision_id, '[]'::jsonb, true, 'USD', 100, 'test'
       from c, l`);
+    // requirements (ADR 0045).
+    await t.appDb.execute(sql`
+      insert into requirements (tenant_id, rules, updated_by)
+      values (${tenantId}, '{"live_policy": true}'::jsonb, 'test')`);
     // attack_tests (ADR 0039).
     await t.appDb.execute(sql`
       insert into attack_tests (tenant_id, pack, ran_by, passed, failed, not_run, report)

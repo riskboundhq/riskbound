@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { ApiError, api, callWithKey } from "@/lib/api";
 import { toRole, type Role } from "@/lib/roles";
 import { readSession, writeSession } from "@/lib/session";
-import type { PersonLink } from "@/lib/types";
+import type { AttackTestLevel, PersonLink, RequirementRules, RequirementsCheck } from "@/lib/types";
 
 // People who sign in to the dashboard as themselves, with a passkey
 // (ADR 0040). The backend hands out each challenge, checks each answer and
@@ -18,6 +18,9 @@ import type { PersonLink } from "@/lib/types";
 
 export interface PeopleState {
   error?: string;
+  // What a check of one of your agents against published requirements found.
+  check?: RequirementsCheck;
+  saved?: boolean;
   // A link just made, shown once when it was not emailed.
   link?: PersonLink & { name: string };
 }
@@ -365,4 +368,83 @@ export async function setBenchmarkOptIn(_prev: PeopleState, form: FormData): Pro
   }
   refresh();
   return {};
+}
+
+// ---- Requirements (ADR 0045): what this organisation asks of an outside
+// agent, and a check of its own agent against someone else's.
+
+const LEVELS: readonly AttackTestLevel[] = ["run", "holds", "holds_current"];
+
+function wholeNumber(value: FormDataEntryValue | null, max: number): number | undefined | null {
+  const text = String(value ?? "").trim();
+  if (!text) return undefined;
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : null;
+}
+
+export async function saveRequirements(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  const by = await actor();
+  const on = (name: string) => form.get(name) === "on";
+  const level = LEVELS.find((l) => l === form.get("attack_test"));
+  const age = wholeNumber(form.get("attack_test_max_age_days"), 730);
+  const record = wholeNumber(form.get("min_decisions_30d"), 1_000_000);
+  if (age === null)
+    return { error: "The age of the attack test is a whole number of days, 1 to 730." };
+  if (record === null) return { error: "The number of actions is a whole number, 1 or more." };
+  const rules: RequirementRules = {
+    ...(on("key_bound") ? { key_bound: true } : {}),
+    ...(on("bound_keys_only") ? { bound_keys_only: true } : {}),
+    ...(on("approved_tools_only") ? { approved_tools_only: true } : {}),
+    ...(on("people_only") ? { people_only: true } : {}),
+    ...(on("live_policy") ? { live_policy: true } : {}),
+    ...(level ? { attack_test: level } : {}),
+    ...(age ? { attack_test_max_age_days: age } : {}),
+    ...(record ? { min_decisions_30d: record } : {}),
+  };
+  try {
+    await api.setRequirements(rules, on("enforce"), by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return { saved: true };
+}
+
+export async function publishRequirements(
+  _prev: PeopleState,
+  form: FormData,
+): Promise<PeopleState> {
+  const by = await actor();
+  try {
+    if (form.get("unpublish") === "true") await api.unpublishRequirements(by);
+    else {
+      const name = String(form.get("name") ?? "").trim();
+      if (!name) return { error: "Give the name to show with the rules." };
+      await api.publishRequirements(name, by);
+    }
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function checkRequirements(_prev: PeopleState, form: FormData): Promise<PeopleState> {
+  await actor();
+  // The id alone, or the end of a link that carries it.
+  const given = String(form.get("id") ?? "").trim();
+  const id = /rbq_[A-Za-z0-9_-]{16}/.exec(given)?.[0];
+  const agent = String(form.get("agent") ?? "").trim();
+  if (!id) return { error: "That is not a requirements id. It starts with rbq_." };
+  if (!agent) return { error: "Choose the agent to check." };
+  try {
+    return { check: await api.checkRequirements(id, agent) };
+  } catch (err) {
+    return {
+      error:
+        err instanceof ApiError && err.status === 404
+          ? "No published requirements have that id, or that agent is not registered."
+          : message(err),
+    };
+  }
 }

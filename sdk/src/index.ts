@@ -1,5 +1,6 @@
 export { createRiskbound, type Riskbound } from './client';
 export type { Run, RunEnd } from './run';
+export { refusalMessage, type ToolOptions } from './tool';
 export {
   RiskboundApprovalTimeoutError,
   RiskboundBlockedError,

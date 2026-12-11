@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Clock } from '../../common/clock';
 import { ConflictError, NotFoundError } from '../../common/errors';
@@ -80,7 +80,33 @@ export interface AttackTestView {
   report: AttackReport;
   signature: Record<string, unknown> | null;
   published: { id: string; name: string; at: string } | null;
+  // When the published report was put in the public list, or null.
+  listedAt: string | null;
 }
+
+export const listSchema = z.object({
+  on: z.boolean(),
+  actor: z.string().trim().min(1).max(120).optional(),
+});
+
+// One line of the public list (docs/adr/0045).
+export interface ListedReport {
+  id: string;
+  name: string;
+  pack: string;
+  ranAt: string;
+  listedAt: string;
+  passed: number;
+  failed: number;
+  notRun: number;
+  // Whether the organisation's live policy is still the one that was
+  // tested. False once the policy changes.
+  policyCurrent: boolean;
+}
+
+// Said with the list, wherever it is shown.
+export const LIST_NOTE =
+  'Each entry is an attack test an organisation ran on its own policy and setup and chose to list. The test is a fixed list of known attacks, not a proof, and it is made by Riskbound about its own customer. The name is what the organisation typed. An entry is not a certification.';
 
 export const publishSchema = z.object({
   // The name shown with the report, such as the company or the product.
@@ -251,11 +277,86 @@ export class AttackTestService {
   async unpublish(tenantId: string, id: string): Promise<AttackTestView> {
     const [row] = await this.deps.db
       .update(attackTests)
-      .set({ publicId: null, publicName: null, publishedAt: null })
+      .set({ publicId: null, publicName: null, publishedAt: null, listedAt: null })
       .where(and(eq(attackTests.tenantId, tenantId), eq(attackTests.id, id)))
       .returning();
     if (!row) throw new NotFoundError('attack test');
     return view(row);
+  }
+
+  // Puts a published report in the public list, or takes it out. One
+  // report for an organisation: listing one takes its others out.
+  async setListed(
+    tenantId: string,
+    id: string,
+    input: { on: boolean; actor: string },
+  ): Promise<AttackTestView> {
+    const { db, eventLog, clock } = this.deps;
+    const now = clock();
+    return db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(attackTests)
+        .where(and(eq(attackTests.tenantId, tenantId), eq(attackTests.id, id)))
+        .for('no key update');
+      if (!row) throw new NotFoundError('attack test');
+      if (Boolean(row.listedAt) === input.on) return view(row);
+      if (input.on && !(row.publicId && row.publishedAt)) {
+        throw new ConflictError(
+          'Publish the report first. Only a published report can be listed.',
+        );
+      }
+      if (input.on) {
+        await tx
+          .update(attackTests)
+          .set({ listedAt: null })
+          .where(
+            and(eq(attackTests.tenantId, tenantId), isNotNull(attackTests.listedAt)),
+          );
+      }
+      const [updated] = await tx
+        .update(attackTests)
+        .set({ listedAt: input.on ? now : null })
+        .where(eq(attackTests.id, id))
+        .returning();
+      await eventLog.append(tx, now, {
+        tenantId,
+        type: 'attack_test.listed',
+        decisionId: null,
+        payload: { id, public_id: row.publicId, on: input.on, actor: input.actor },
+      });
+      return view(updated!);
+    });
+  }
+
+  // The public list. No key, no tenant: only what each published report
+  // already shows to anyone with its link.
+  async listed(): Promise<{ reports: ListedReport[]; note: string }> {
+    const rows = rowsOf<{
+      public_id: string;
+      public_name: string;
+      pack: string;
+      ran_at: string | Date;
+      listed_at: string | Date;
+      passed: number;
+      failed: number;
+      not_run: number;
+      policy_current: boolean;
+    }>(await this.deps.db.execute(sql`select * from riskbound_listed_attack_tests()`));
+    return {
+      reports: rows.map((r) => ({
+        id: r.public_id,
+        name: r.public_name,
+        pack: r.pack,
+        ranAt: new Date(r.ran_at).toISOString(),
+        listedAt: new Date(r.listed_at).toISOString(),
+        passed: Number(r.passed),
+        failed: Number(r.failed),
+        notRun: Number(r.not_run),
+        policyCurrent: r.policy_current === true,
+      })),
+      note: LIST_NOTE,
+    };
   }
 
   // A published report, for anyone who holds its link. No key, no tenant.
@@ -730,5 +831,6 @@ function view(row: typeof attackTests.$inferSelect): AttackTestView {
             at: row.publishedAt.toISOString(),
           }
         : null,
+    listedAt: row.listedAt?.toISOString() ?? null,
   };
 }
