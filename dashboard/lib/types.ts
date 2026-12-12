@@ -130,6 +130,9 @@ export interface PendingApproval {
   findings: Finding[];
 }
 
+// What an action reaches outside the organisation (ADR 0047).
+export type Exposure = "customer" | "public" | "money" | "data";
+
 export interface DecisionRow {
   id: string;
   agent: string;
@@ -142,6 +145,9 @@ export interface DecisionRow {
   amountMinor: number | null;
   currency: string | null;
   findings: Finding[];
+  // What the action exposes: a customer, the public, money or data. Absent
+  // on an older server, empty when nothing was stated or recognised.
+  exposure?: Exposure[];
   // The run this decision was made in, if the agent named one.
   runId: string | null;
   createdAt: string;

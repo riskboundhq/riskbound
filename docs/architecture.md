@@ -66,7 +66,8 @@ Order matters. Cheap, absolute checks run first, and every step fails closed.
    wording, and adds `context.screening` (ADR 0027). It never decides. If it
    cannot read the action: `block`.
 7. **Policy.** The tenant's active Cedar policy set is evaluated, with
-   `context.behaviour`, `context.screening` and `context.run`, which is
+   `context.behaviour`, `context.screening`, `context.exposure` (what the
+   action reaches outside the organisation, ADR 0047) and `context.run`, which is
    what the run has used so far. No active policy: `block`.
 8. **Record.** The decision, with what the behaviour model and screening
    said, is appended to a hash-chained event log in the same transaction

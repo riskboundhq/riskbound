@@ -1,3 +1,4 @@
+import { exposureOf, toExposureContext, type Exposure } from '../exposure/exposure';
 import * as cedar from '@cedar-policy/cedar-wasm/nodejs';
 import { InvalidInputError } from '../../common/errors';
 import type { Outcome, RunSeen } from '../../db/schema';
@@ -334,6 +335,9 @@ export function buildPolicyContext(
     // The passport an outside agent was admitted on (docs/adr/0041).
     // Without one, the context says there is none.
     passport?: PassportContext;
+    // What the action exposes (docs/adr/0047). Without one, it is read
+    // from the tool's name, as a real decision would with nothing stated.
+    exposure?: Exposure;
   },
 ): Record<string, CedarValue> {
   return {
@@ -345,6 +349,7 @@ export function buildPolicyContext(
     screening: toScreeningContext(reserved.screening ?? screen(params)),
     run: toRunContext(reserved.run),
     passport: reserved.passport ?? NO_PASSPORT,
+    exposure: toExposureContext(reserved.exposure ?? exposureOf(reserved.tool)),
   };
 }
 

@@ -288,6 +288,13 @@
       "when": 1797250000000,
       "tag": "0042_passwords",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797340000000,
+      "tag": "0043_exposure",
+      "breakpoints": true
     }
   ]
 }

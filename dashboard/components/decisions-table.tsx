@@ -11,7 +11,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { dateTime, describeParams, money } from "@/lib/format";
-import type { DecisionRow } from "@/lib/types";
+import type { DecisionRow, Exposure } from "@/lib/types";
 
 export function DecisionsTable({ rows }: { rows: DecisionRow[] }) {
   if (rows.length === 0) return <Empty>No decisions yet.</Empty>;
@@ -42,6 +42,7 @@ export function DecisionsTable({ rows }: { rows: DecisionRow[] }) {
                   {describeParams(d.params)}
                 </div>
                 <Findings items={d.findings} className="mt-1" />
+                <ExposureTags kinds={d.exposure} />
                 {/* Missing when the API is older than this dashboard. */}
                 {d.runId && (
                   <Link
@@ -71,6 +72,31 @@ export function DecisionsTable({ rows }: { rows: DecisionRow[] }) {
           ))}
         </TableBody>
       </Table>
+    </div>
+  );
+}
+
+// What the action reaches outside the organisation, as small tags. Nothing
+// is shown when nothing was stated or recognised.
+const EXPOSES: Record<Exposure, string> = {
+  customer: "Reaches a customer",
+  public: "Public",
+  money: "Moves money",
+  data: "Sends data out",
+};
+
+function ExposureTags({ kinds }: { kinds?: Exposure[] }) {
+  if (!kinds || kinds.length === 0) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-1" data-testid="exposure">
+      {kinds.map((k) => (
+        <span
+          key={k}
+          className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground"
+        >
+          {EXPOSES[k]}
+        </span>
+      ))}
     </div>
   );
 }

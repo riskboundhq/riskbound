@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import type { Clock } from '../../common/clock';
 import {
   ConflictError,
@@ -44,6 +44,13 @@ import {
   screeningRecord,
   type Screening,
 } from '../screening/screening';
+import {
+  exposureKindsOf,
+  exposureOf,
+  exposureRecord,
+  type Exposure,
+  type ExposureKind,
+} from '../exposure/exposure';
 import { decisionAttributes, failSpan, tracer } from '../telemetry/telemetry';
 import type { EventLog } from './event-log';
 
@@ -64,6 +71,8 @@ export interface DecideInput {
   // Extra text to screen with the action, by name: a model's input or
   // output, say. It is read and hashed, never stored (docs/adr/0027).
   screen?: Record<string, string>;
+  // What the action exposes, when the caller says (docs/adr/0047).
+  exposure?: ExposureKind[];
   // The run and step this action belongs to, when the caller keeps a trace
   // (docs/adr/0029). The run id is also what a run budget and a run stop
   // go by (docs/adr/0033). The step id is recorded and never read.
@@ -259,6 +268,10 @@ export class DecisionsService {
       }
     }
 
+    // What the action exposes: stated by the caller, or read from the
+    // tool's name. It describes and never decides (docs/adr/0047).
+    const exposure = exposureOf(input.tool, input.exposure);
+
     // Filled in by evaluate when the action names a run: what the run had
     // used before this action.
     const seen: { run: RunSeen | null } = { run: null };
@@ -278,11 +291,13 @@ export class DecisionsService {
               context,
               behaviour,
               screening,
+              exposure,
               passport: passport ? toPassportContext(passport, now) : undefined,
               now,
             });
     const behaviourRecord = recordOf(behaviour);
     const screeningStored = screening ? screeningRecord(screening) : null;
+    const exposureStored = exposureRecord(exposure);
 
     let created: {
       decisionId: string;
@@ -310,6 +325,7 @@ export class DecisionsService {
             gatewayKeyId,
             behaviour: behaviourRecord,
             screening: screeningStored,
+            exposure: exposureStored,
             runId: input.runId ?? null,
             stepId: input.stepId ?? null,
             runSeen: seen.run,
@@ -349,6 +365,7 @@ export class DecisionsService {
             claimed_via: input.via ?? null,
             behaviour: behaviourRecord,
             screening: screeningStored,
+            exposure: exposureStored,
             // Whose agent this was, when it came on a passport.
             ...(passport
               ? {
@@ -416,11 +433,16 @@ export class DecisionsService {
   // already shown, for paging.
   async listRecent(
     tenantId: string,
-    options: { limit: number; before?: Date; outcome?: Outcome },
+    options: { limit: number; before?: Date; outcome?: Outcome; exposure?: ExposureKind },
   ) {
     const filters = [eq(decisions.tenantId, tenantId)];
     if (options.before) filters.push(lt(decisions.createdAt, options.before));
     if (options.outcome) filters.push(eq(decisions.outcome, options.outcome));
+    if (options.exposure) {
+      filters.push(
+        sql`${decisions.exposure} -> 'kinds' @> ${JSON.stringify([options.exposure])}::jsonb`,
+      );
+    }
 
     const rows = await this.deps.db
       .select({
@@ -435,6 +457,7 @@ export class DecisionsService {
         amountMinor: decisions.amountMinor,
         currency: decisions.currency,
         screening: decisions.screening,
+        exposure: decisions.exposure,
         runId: decisions.runId,
         createdAt: decisions.createdAt,
         updatedAt: decisions.updatedAt,
@@ -450,8 +473,10 @@ export class DecisionsService {
     // the decision is read on its own (see get). The log says so already,
     // rather than showing it as still waiting.
     const now = this.deps.clock();
-    return rows.map(({ approvalExpiresAt, screening, ...r }) => ({
+    return rows.map(({ approvalExpiresAt, screening, exposure, ...r }) => ({
       ...r,
+      // What the action exposes, as kinds. Empty for an older decision.
+      exposure: exposureKindsOf(exposure),
       // What screening found, as codes and places, never the text.
       findings: findingsOf(screening),
       status:
@@ -536,6 +561,7 @@ export class DecisionsService {
     context: ReturnType<typeof toCedarContext>;
     behaviour: Assessment;
     screening: Screening;
+    exposure: Exposure;
     passport?: PassportContext;
     now: Date;
   }): Promise<Verdict> {
@@ -596,6 +622,7 @@ export class DecisionsService {
           spentTodayMinor: spentToday,
           behaviour,
           screening,
+          exposure: args.exposure,
           run: args.seen.run,
           passport: args.passport,
         }),
