@@ -6,6 +6,21 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.20.0 (2026-12-12)
+
+### Added
+
+- Every decision says what the action exposes: a customer, the public, money or data. The caller can state it, or it is read from the tool's name. A policy reads it as `context.exposure`, and the decision log and dashboard filter by it. It is a description, and a guess is marked as one. See ADR 0047.
+- A tool in the gateway's config takes `exposes`: what it reaches outside your organisation (`customer`, `public`, `money`, `data`). The gateway sends it with each call of that tool, and a policy reads it as `context.exposure`.
+- `guard()` and `tool()` take `exposes`: what the tool reaches outside your organisation (`customer`, `public`, `money`, `data`). A policy reads it as `context.exposure`. Left out, Riskbound reads it from the tool's name, which is a guess.
+- `guard()` and the `tool` decorator take `exposes`: what the tool reaches outside your organisation (`customer`, `public`, `money`, `data`). A policy reads it as `context.exposure`. Left out, Riskbound reads it from the tool's name, which is a guess.
+- An Exposure page lists the tools your agents used with what each exposes and where that comes from: set here, stated by the agent's code, or guessed from the name. An admin sets it for a tool, which wins over both, and can take the setting away. Each change is recorded.
+- Screening reads what an agent is about to send for a promise, an admission of fault or abuse, as `context.screening.wording` and three flags. Fixed English phrases. `any` and `findings` keep their meaning, so older rules decide as they did. A new policy template, `outward`, uses it. See ADR 0048.
+
+### Changed
+
+- The Overview shows where an organisation stands in four steps (connect, govern, prove, cover) with the next thing to do, and what its agents put in front of people in the last hundred decisions. The menu is regrouped to match: Today, Govern, Prove and Cover. No page moved or was renamed.
+
 ## 0.19.0 (2026-12-12)
 
 ### Added
