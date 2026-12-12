@@ -117,6 +117,22 @@ test('3b. a run is traced, sealed, and readable in the dashboard', async ({ page
   await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 
+  // The Overview says where the organisation stands, and what its agents
+  // put in front of people.
+  await page.goto('/');
+  const journey = page.getByTestId('journey');
+  await expect(journey).toContainText('Connect');
+  await expect(journey).toContainText('A policy is live');
+  if (process.env.E2E_SHOTS) {
+    // The page refreshes itself; picture it once it has settled.
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('exposed')).toBeVisible();
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/overview.png`,
+      fullPage: true,
+    });
+  }
+
   // It is in the list, and its page shows the steps, the decision and the seal.
   await page.goto('/runs');
   await expect(page.getByText(`ticket-${t.runId}`)).toBeVisible();

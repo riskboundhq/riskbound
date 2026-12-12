@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { ApprovalsList } from "@/components/approvals-list";
 import { DecisionsTable } from "@/components/decisions-table";
 import { GetStarted } from "@/components/get-started";
+import { Exposed, Journey } from "@/components/journey";
 import { KillSwitchControl } from "@/components/kill-switch";
 import { LiveRefresh } from "@/components/live-refresh";
 import { Loading, PageHeader, SectionTitle, Tile } from "@/components/page-header";
@@ -21,11 +22,19 @@ export default function OverviewPage() {
       </PageHeader>
 
       <Suspense fallback={null}>
+        <Journey />
+      </Suspense>
+
+      <Suspense fallback={null}>
         <GetStarted />
       </Suspense>
 
       <Suspense fallback={<Loading rows={2} />}>
         <Stats />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <Exposed />
       </Suspense>
 
       <Suspense fallback={null}>

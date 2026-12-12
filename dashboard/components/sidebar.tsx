@@ -37,31 +37,24 @@ interface NavLink {
   ssoOnly?: boolean;
 }
 
-// The same three jobs as the product: operate the agents day to day, watch
-// how they behave, govern what they may do, and prove it to others.
+// The menu follows the path an organisation takes: what needs a person
+// today, then govern what agents may do, prove that it holds, and cover
+// what remains.
 const GROUPS: { title: string; links: NavLink[] }[] = [
   {
-    title: "Operate",
+    title: "Today",
     links: [
       { href: "/", label: "Overview", icon: LayoutDashboard },
       { href: "/approvals", label: "Approvals", icon: Inbox },
       { href: "/alerts", label: "Alerts", icon: Bell },
-      { href: "/decisions", label: "Decisions", icon: ListChecks },
-      { href: "/runs", label: "Runs", icon: ListTree },
-    ],
-  },
-  {
-    title: "Watch",
-    links: [
-      { href: "/agents", label: "Agents", icon: Bot },
-      { href: "/watch", label: "Risk", icon: Activity },
-      { href: "/failures", label: "Failures", icon: ShieldAlert },
-      { href: "/losses", label: "Losses", icon: ReceiptText },
     ],
   },
   {
     title: "Govern",
     links: [
+      { href: "/decisions", label: "Decisions", icon: ListChecks },
+      { href: "/runs", label: "Runs", icon: ListTree },
+      { href: "/agents", label: "Agents", icon: Bot },
       { href: "/policies", label: "Policies", icon: ScrollText },
       { href: "/keys", label: "Keys", icon: KeyRound, adminOnly: true },
       { href: "/people", label: "People", icon: Users },
@@ -83,10 +76,18 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
   {
     title: "Prove",
     links: [
+      { href: "/watch", label: "Risk", icon: Activity },
+      { href: "/failures", label: "Failures", icon: ShieldAlert },
       { href: "/evidence", label: "Evidence", icon: FileCheck2 },
       { href: "/standards", label: "Standards", icon: BadgeCheck },
       { href: "/attack-test", label: "Attack test", icon: Swords, adminOnly: true },
       { href: "/passports", label: "Passports", icon: Stamp, adminOnly: true },
+    ],
+  },
+  {
+    title: "Cover",
+    links: [
+      { href: "/losses", label: "Losses", icon: ReceiptText },
       // Enterprise: only when the Insure pages are in this build.
       ...(DASHBOARD_EE
         ? [
