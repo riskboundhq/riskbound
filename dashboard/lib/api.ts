@@ -22,6 +22,7 @@ import type {
   CreatedKey,
   DecisionRow,
   Exposure,
+  ToolExposure,
   Edition,
   FailureReport,
   FrameworkList,
@@ -359,6 +360,14 @@ export const api = {
     callApi<{ person: Person | null }>("/v1/people/me")
       .then((r) => r.person)
       .catch(() => null),
+  // What each tool exposes (ADR 0047). Null on a server from before it.
+  toolExposure: () =>
+    callApi<{ tools: ToolExposure[] }>("/v1/exposure")
+      .then((r) => r.tools)
+      .catch(() => null),
+  // `kinds: null` takes an admin's setting away.
+  setToolExposure: (tool: string, kinds: Exposure[] | null, actor: string) =>
+    callApi<void>("/v1/exposure", { method: "PUT", body: { tool, kinds, actor } }),
   setMyPassword: (password: string, current?: string) =>
     callApi<void>("/v1/people/me/password", {
       method: "POST",

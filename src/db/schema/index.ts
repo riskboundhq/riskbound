@@ -112,6 +112,24 @@ export const people = pgTable('people', {
   lockedUntil: timestamp('locked_until', { withTimezone: true, mode: 'date' }),
 });
 
+// What an admin says a tool exposes (docs/adr/0047). One row for a tool.
+export const toolExposures = pgTable(
+  'tool_exposures',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    tool: text('tool').notNull(),
+    kinds: jsonb('kinds').$type<string[]>().notNull().default([]),
+    setBy: text('set_by').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex('tool_exposures_tool_uq').on(t.tenantId, t.tool)],
+);
+
 // The public half of each person's passkeys. Nothing here can sign in.
 export const personPasskeys = pgTable('person_passkeys', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -495,6 +513,8 @@ export type EventType =
   | 'person.passkey_removed'
   | 'person.signed_in'
   // A password beside a passkey (docs/adr/0046).
+  // What an admin says a tool exposes (docs/adr/0047).
+  | 'tool.exposure_set'
   | 'person.password_set'
   | 'person.sign_in_held'
   | 'tenant.people_only_changed'

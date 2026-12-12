@@ -133,6 +133,19 @@ export interface PendingApproval {
 // What an action reaches outside the organisation (ADR 0047).
 export type Exposure = "customer" | "public" | "money" | "data";
 
+// GET /v1/exposure: what each tool exposes, and where that comes from.
+export interface ToolExposure {
+  tool: string;
+  kinds: Exposure[];
+  // set: an admin set it. stated: the agent's code says so. guessed: read
+  // from the tool's name. none: nothing was said or recognised.
+  source: "set" | "stated" | "guessed" | "none";
+  setBy: string | null;
+  updatedAt: string | null;
+  // Decisions on the tool in the last thirty days.
+  decisions: number;
+}
+
 export interface DecisionRow {
   id: string;
   agent: string;

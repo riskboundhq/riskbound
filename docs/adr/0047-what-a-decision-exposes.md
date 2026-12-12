@@ -62,8 +62,10 @@ Every decision says what the action exposes, and a policy can read it.
   on a guard and on `tool()`, and the gateway takes it for a tool in its
   config. A tool that sometimes reaches a customer and sometimes does not
   is stated as reaching one.
-- **There is no per-tool setting by an admin yet.** A wrong guess cannot
-  be corrected in the dashboard; it is corrected by the caller stating it.
+- **An admin's setting is by tool name, for the whole organisation.**
+  Two agents that use the same tool name for different things share one
+  setting. An admin key can set it through the API, as with every other
+  setting.
 - **Decisions made before this have no exposure,** and are not matched by
   the log's filter.
 
@@ -77,5 +79,28 @@ Every decision says what the action exposes, and a policy can read it.
   on each row.
 - Both SDKs send it from `exposes` on a guard, and the gateway from
   `exposes` on a tool in its config.
-- Next: an admin sets it per tool in the dashboard, and screening looks
-  for wording that commits the organisation.
+- Next: an alert when a tool that reaches someone outside is used with
+  nothing set or stated.
+
+## Addendum: an admin sets it for a tool
+
+Added the same day. A guess can be wrong, and a caller can say too little.
+An admin corrects either on the dashboard's Exposure page.
+
+- **What an admin sets wins.** The order is: what an admin set for the
+  tool, then what the caller states, then the guess from the name. The
+  source is then `set`.
+- **It is by tool name.** `PUT /v1/exposure` takes a tool and its kinds.
+  An empty list says the tool exposes nothing. `null` takes the setting
+  away, and the caller or the name is used again.
+- **The page lists** every tool with a setting and every tool used in the
+  last thirty days, with what its decisions are given now, where that
+  comes from and how often it was used.
+- **Each change is an event,** `tool.exposure_set`, with the tool, what it
+  was, what it is now and who changed it.
+- **The simulator sees the setting.** Policy replay uses what each past
+  decision was given at the time, so a replay answers "what would this
+  policy have decided", not "what would it decide now that the settings
+  changed". The attack test uses its own fixed tool names and reads none
+  of this.
+- Migration 0044 adds `tool_exposures`. A decision reads it once.

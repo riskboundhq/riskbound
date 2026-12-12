@@ -97,6 +97,8 @@ import { KEYS, KeysService } from './modules/auth/keys.service';
 import { DecisionsController } from './modules/decisions/decisions.controller';
 import { BEHAVIOUR, BehaviourService } from './modules/behaviour/behaviour.service';
 import { DECISIONS, DecisionsService } from './modules/decisions/decisions.service';
+import { ExposureController } from './modules/exposure/exposure.controller';
+import { TOOL_EXPOSURE, ToolExposureService } from './modules/exposure/exposure.service';
 import { EVENT_LOG, EventLog } from './modules/decisions/event-log';
 import { EvidenceController } from './modules/evidence/evidence.controller';
 import { EVIDENCE, EvidenceService } from './modules/evidence/evidence.service';
@@ -185,6 +187,7 @@ const CONTROLLERS = [
   PeopleSignInController,
   PeopleController,
   PassportController,
+  ExposureController,
   RequirementsController,
   RequiredController,
   FeedController,
@@ -451,6 +454,13 @@ const PROVIDERS: Provider[] = [
       signer: EventSigner | null,
       keys: SigningKeyStore,
     ) => new PassportService({ db, clock, eventLog, limiter, signer, keys }),
+  },
+  {
+    // What an admin says each tool exposes (docs/adr/0047).
+    provide: TOOL_EXPOSURE,
+    inject: [DB, CLOCK, EVENT_LOG],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog) =>
+      new ToolExposureService({ db, clock, eventLog }),
   },
   {
     // What an organisation requires of an outside agent (docs/adr/0045).

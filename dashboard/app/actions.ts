@@ -566,6 +566,23 @@ export async function setBoundKeysOnly(_prev: ActionState, form: FormData): Prom
   return {};
 }
 
+// Sets what a tool exposes, or takes the setting away (ADR 0047). An admin
+// setting wins over what the agent's code states and over the tool's name.
+const EXPOSURE = ["customer", "public", "money", "data"] as const;
+export async function setToolExposure(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const tool = String(form.get("tool") ?? "").trim();
+  if (!tool) return { error: "Name the tool." };
+  const kinds = form.get("clear") === "true" ? null : EXPOSURE.filter((k) => form.get(k) === "on");
+  try {
+    await api.setToolExposure(tool, kinds, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
 // Runs the attack test now. It asks the policy and reads settings; it
 // changes nothing.
 export async function runAttackTest(): Promise<ActionState> {

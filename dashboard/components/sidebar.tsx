@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   ListChecks,
   ListTree,
+  Megaphone,
   ScrollText,
   ShieldAlert,
   ReceiptText,
@@ -56,6 +57,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
       { href: "/runs", label: "Runs", icon: ListTree },
       { href: "/agents", label: "Agents", icon: Bot },
       { href: "/policies", label: "Policies", icon: ScrollText },
+      { href: "/exposure", label: "Exposure", icon: Megaphone, adminOnly: true },
       { href: "/keys", label: "Keys", icon: KeyRound, adminOnly: true },
       { href: "/people", label: "People", icon: Users },
       // Enterprise: only when the single sign-on settings page is in this

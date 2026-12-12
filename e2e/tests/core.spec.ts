@@ -1214,6 +1214,58 @@ test('5i-2. a person sets a password from their link, signs in with it and chang
   }
 });
 
+test('5i-3. an admin sets what a tool exposes, and the next decision carries it', async ({
+  page,
+}) => {
+  const admin = api(t.adminKey);
+  test.skip(
+    !(await hasRoute(admin, '/v1/exposure')),
+    'this server has no exposure settings',
+  );
+  const tool = `step_${t.runId}`.replace(/[^a-z0-9_]/gi, '_').toLowerCase();
+
+  await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
+  await page.getByLabel('Your name').fill('E2E Reviewer');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  // The refund tool has been used, and its name is read as moving money.
+  await page.goto('/exposure');
+  const refund = page.locator('[data-testid="tool-exposure"][data-tool="refund"]');
+  await expect(refund).toContainText('Guessed from the name');
+  await expect(refund.getByLabel('Moves money')).toBeChecked();
+
+  // A tool whose name says nothing is set as reaching a customer.
+  const add = page.getByTestId('add-tool-exposure');
+  await add.getByLabel('Tool name').fill(tool);
+  await add.getByLabel('Reaches a customer').check();
+  await add.getByRole('button', { name: 'Set for this tool' }).click();
+  const row = page.locator(`[data-testid="tool-exposure"][data-tool="${tool}"]`);
+  await expect(row).toContainText('Set here by E2E Reviewer');
+  await expect(row.getByLabel('Reaches a customer')).toBeChecked();
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/exposure.png`,
+      fullPage: true,
+    });
+  }
+
+  // The API says the same, and the setting can be taken away again.
+  const listed = (await admin.get('/v1/exposure')).tools as {
+    tool: string;
+    kinds: string[];
+    source: string;
+  }[];
+  expect(listed.find((x) => x.tool === tool)).toMatchObject({
+    kinds: ['customer'],
+    source: 'set',
+  });
+  await row.getByRole('button', { name: "Leave it to the agent's code" }).click();
+  await expect(row).toHaveCount(0);
+});
+
 test('5j. a security tool reads the feed with a key that can do nothing else', async () => {
   const admin = api(t.adminKey);
   test.skip(!(await hasRoute(admin, '/v1/feed')), 'this server has no feed');
