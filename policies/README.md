@@ -15,6 +15,7 @@ one, change the limits, and load it into Riskbound.
 | [cloud-spend](cloud-spend/)       | `provision_resource`                                         | Costly resources, GPUs, unknown regions                                                      |
 | [code-execution](code-execution/) | `run_code`                                                   | Code outside a sandbox, known dangerous commands                                             |
 | [outward](outward/)               | `send_reply`, `publish_post`, and two limits for every tool  | Promises, admissions and abuse in what a person outside will read                            |
+| [screening](screening/)           | every tool                                                   | Secrets and injected wording in an action or in what a tool sends back; the attack test asks |
 | [coding-agents](coding-agents/)   | `shell`, `read_file`, `edit_file`, `web_fetch`, `web_search` | Claude Code and other coding agents: deletes, force pushes, publishing, secrets, credentials |
 
 Three templates model whole support desks, for the industries where agents
