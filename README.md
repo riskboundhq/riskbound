@@ -10,7 +10,8 @@
 
 <p align="center">
   <strong>Governance for AI agents that act.</strong><br>
-  A policy check before each sensitive action, approvals, limits and a signed record of every decision.
+  A policy check before each sensitive action, approvals, limits and a signed record of every decision.<br>
+  Then proof that the setup holds: an attack test, a certificate, and one signed file when something goes wrong.
 </p>
 
 <p align="center">
@@ -64,6 +65,50 @@ flowchart LR
     B -.->|"every decision"| G[("Signed evidence log")]
 ```
 
+### What a policy can read
+
+A rule decides on more than the tool and the amount:
+
+- **What the text carries.** Riskbound reads each action, and what a tool
+  sends back, for secrets, personal data and wording meant to take over a
+  model. It only reports; a rule decides
+  ([ADR 0027](docs/adr/0027-content-screening.md),
+  [0037](docs/adr/0037-screening-what-tools-return.md)).
+- **Who the action reaches.** Each decision is marked by what it exposes
+  outside your organisation: a customer, the public, money or data
+  ([ADR 0047](docs/adr/0047-what-a-decision-exposes.md)). Where nobody
+  said, it is guessed from the tool's name and marked as a guess.
+- **What it says in your name.** A promise, an admission of fault or abuse
+  in what an agent is about to send
+  ([ADR 0048](docs/adr/0048-wording-that-commits-the-organisation.md)).
+  A short list of English phrases, so it misses rewording.
+- **The run it belongs to.** A budget of actions, spend or minutes for one
+  run, and a Stop that ends one run and not the agent
+  ([ADR 0033](docs/adr/0033-run-controls.md)).
+
+### Prove it, and deal with what goes wrong
+
+- **Attack test.** Tries a fixed list of known attacks against your live
+  policy and setup, changes nothing, and gives a signed report you can
+  publish ([ADR 0039](docs/adr/0039-attack-test-and-scan.md)). It is a
+  fixed list, not a proof. First-run setup passes it.
+- **Riskbound Certified.** A published standard, `RB-1`, of eight criteria
+  read from your own setup. When all hold, a person is issued a signed
+  certificate with a public page and a badge. It lapses by itself when a
+  criterion stops holding
+  ([ADR 0049](docs/adr/0049-riskbound-certified.md)). It is Riskbound's own
+  standard about a setup. It says nothing about any law.
+- **Incidents.** When an action goes wrong, the decisions involved, the
+  losses, what it cost to deal with and your notes are kept together and
+  exported as one signed file
+  ([ADR 0050](docs/adr/0050-incidents.md)). An incident is your own
+  account: nobody checks the losses or the costs.
+- **Passports and requirements.** A signed statement of how one of your
+  agents is run, for another organisation's gateway to check, and a list of
+  rules you ask of an outside agent
+  ([ADR 0041](docs/adr/0041-agent-passports.md),
+  [0045](docs/adr/0045-requirements-a-public-list-and-tools-for-frameworks.md)).
+
 An agent reaches Riskbound in one of three ways, with one policy behind all
 of them:
 
@@ -76,8 +121,18 @@ of them:
 
 ## The dashboard
 
-Approvals, alerts, the decision log, agents, risk scores, the kill switch
-and the evidence chain, in one place. The screenshots show demo data.
+Four groups, in the order an organisation moves through them: **Today**
+(overview, approvals, alerts, incidents), **Govern** (decisions, runs,
+agents, policies, exposure, keys, people), **Prove** (risk, failures,
+evidence, standards, the attack test, certification, passports) and
+**Cover** (losses, and Insure in Enterprise).
+
+A person signs in with an email address and a password or a passkey, as a
+viewer, an approver or an admin
+([ADR 0040](docs/adr/0040-people-sign-in-with-passkeys.md),
+[0046](docs/adr/0046-a-password-beside-a-passkey.md)). An admin key still
+signs in unless the organisation turns that off. The screenshots show demo
+data.
 
 <p align="center">
   <img src="docs/assets/dashboard-overview.webp" alt="The dashboard overview: kill switch, approvals waiting, the last 24 hours and the evidence chain" width="100%">
@@ -172,9 +227,11 @@ After the stack is running, two places get you to a guarded agent fast:
 
 - [`policies/`](policies/): Cedar templates for refunds, payments, customer
   data export, deleting or bulk-changing records, external email, access
-  changes, cloud spend, running code and coding agents. Each has a README with the params it
-  expects and how to tune it, and a `cases.json` that CI runs through the
-  policy engine.
+  changes, cloud spend, running code, coding agents and anything a person
+  outside will read. `screening` holds four rules that name no tool and
+  stop a secret or injected wording; add it to any of the others. Each has
+  a README with the params it expects and how to tune it, and a
+  `cases.json` that CI runs through the policy engine.
 - [`examples/`](examples/): small agents around a fake payments API, using
   the TypeScript SDK, the Python SDK, the MCP gateway, the OpenAI Agents SDK
   and LangGraph. The framework examples have a scripted mode that needs no
@@ -191,11 +248,11 @@ After the stack is running, two places get you to a guarded agent fast:
 
 | Folder | What it is |
 |---|---|
-| `src/`, `test/`, `drizzle/` | The control plane API: policy checks, approvals, limits, decision log |
+| `src/`, `test/`, `drizzle/` | The control plane API: policy checks, approvals, limits, the signed record, Watch, the attack test, certification and incidents |
 | `sdk/` | The TypeScript SDK: `guard()` around a sensitive action. Its own package |
 | `sdk-python/` | The Python SDK: the same `guard()`, sync and asyncio. Its own package |
 | `gateway/` | The MCP gateway: wraps a real MCP tool server and checks every tool call. Its own package |
-| `dashboard/` | The admin dashboard: approvals, decision log, agents, kill switch. Its own Next.js app |
+| `dashboard/` | The dashboard: approvals, alerts, incidents, the decision log, agents, policies, evidence, the attack test and certification. Its own Next.js app |
 | `cli/` | The `riskbound` command: installs and runs Riskbound on your own machine. Its own package |
 | `e2e/` | End-to-end tests against the deploy compose stack: API, SDK, gateway and dashboard. `cd e2e && npm run e2e`. Its own package |
 | `docs/` | Architecture, first use case, threat model and decision records |
@@ -203,7 +260,7 @@ After the stack is running, two places get you to a guarded agent fast:
 | `policies/` | Ready-made Cedar policy templates for common sensitive actions, each with tests |
 | `rules/` | Rules for AI coding assistants that write code against Riskbound |
 | `examples/` | Small runnable agents with Riskbound around a refund: SDKs, MCP gateway, OpenAI Agents, LangGraph |
-| `ee/` | Enterprise features: SSO for the dashboard, KMS signing, sealing to S3 Object Lock, Insure. Commercial licence, not Apache. Off unless the server has a valid licence in `RISKBOUND_LICENSE` |
+| `ee/` | Enterprise features: SSO for the dashboard, KMS signing, sealing to S3 Object Lock, Insure, cover and claims. Commercial licence, not Apache. Off unless the server has a valid licence in `RISKBOUND_LICENSE` |
 
 NestJS, TypeScript, Drizzle on PostgreSQL, Cedar for policy, Redis for rate
 limits, Vitest. The marketing site lives in its own repo.
@@ -216,18 +273,32 @@ partner's first agent? Start with the onboarding guide in
 ## Editions
 
 Everything outside `ee/` is the **Community** edition, Apache 2.0, and is
-a complete product: Cedar decisions, approvals, limits, the signed evidence
-log with a local key, Watch, standards packs, the gateway, the SDKs, the
-dashboard, the CLI and Postgres row-level security.
+a complete product: Cedar decisions, approvals, limits, screening, run
+controls, the signed evidence log with a local key, Watch, alerts, traces,
+standards packs, the attack test, Riskbound Certified, incidents,
+passports, sign-in for people with a password or a passkey, the gateway,
+the SDKs, the dashboard, the CLI and Postgres row-level security.
 
 `ee/` holds the **Enterprise** features, under the commercial licence in
 `ee/LICENSE`: single sign-on for the dashboard, signing evidence with AWS
-KMS, sealing evidence to S3 Object Lock, and Insure. They are in this repo
+KMS, sealing evidence to S3 Object Lock, Insure, and cover and claims. They
+are in this repo
 but load only with a valid Enterprise licence in `RISKBOUND_LICENSE`
 (`docs/adr/0020`).
 Community builds and runs with `ee/` deleted. On a Community server their
 routes answer `402` and their settings stop the server at boot, so nothing
 runs half on. See `EDITIONS.md` and `docs/adr/0018`.
+
+Two things are built for whoever runs Riskbound as a hosted service, and
+are off unless that operator sets them up:
+
+- **Billing through Stripe** ([ADR 0051](docs/adr/0051-billing.md)). Checks
+  past a monthly allowance are billed, not refused. It has not been run
+  against Stripe yet.
+- **A cover programme** ([ADR 0052](docs/adr/0052-cover-programme.md)). A
+  certified organisation joins a named provider's terms and puts a claim in
+  from an incident. Riskbound software gives no cover, decides no claim and
+  moves no money.
 
 ## Develop
 
@@ -308,7 +379,7 @@ release, remove in a later one.
 ## API
 
 <details>
-<summary>Every route, the key it needs and what it does</summary>
+<summary>The routes, the key each needs and what it does</summary>
 
 Every route except the health checks and `GET /v1/edition` needs
 `Authorization: Bearer <key>`. With Enterprise SSO, a person signed in to
@@ -373,6 +444,33 @@ An `agent` key can ask for decisions. An `admin` key can do everything. A
 | `GET /v1/insure/exposure`, `/price`, `/pack` | admin | **(Enterprise)** Exposure, an indicative price and the signed insurer pack (ADR 0014) |
 | `GET /health`, `GET /ready` | none | Liveness and readiness |
 
+The rest, by area. Each decision record lists its routes one by one.
+
+| Path | Key | What it is for |
+|---|---|---|
+| `/v1/runs`, `/v1/runs/steps` | agent, admin | Traces: the steps of an agent run, its budget and Stop ([ADR 0029](docs/adr/0029-traces.md), [0033](docs/adr/0033-run-controls.md)) |
+| `/v1/results` | agent, admin | Screen what a tool sent back before the agent reads it ([ADR 0037](docs/adr/0037-screening-what-tools-return.md)) |
+| `/v1/tools` | agent, admin | The tools each agent was seen with, approving them, and the approved-tools-only rule ([ADR 0038](docs/adr/0038-approved-tools.md)) |
+| `/v1/exposure` | admin | What each tool exposes outside the organisation, and setting it ([ADR 0047](docs/adr/0047-what-a-decision-exposes.md)) |
+| `/v1/alerts` | admin | Alerts, their rules, resolving one, and who is emailed ([ADR 0030](docs/adr/0030-alerts.md)) |
+| `/v1/approvals/email` | admin | Who is emailed when an action waits for a person ([ADR 0035](docs/adr/0035-approval-email.md)) |
+| `/v1/people` | admin, a person, or none for sign-in | People of the organisation, their roles, sign-in with a password or a passkey, and the people-only rule ([ADR 0040](docs/adr/0040-people-sign-in-with-passkeys.md), [0046](docs/adr/0046-a-password-beside-a-passkey.md)) |
+| `/v1/attack-tests` | admin | Run the attack test, read reports, publish or list one ([ADR 0039](docs/adr/0039-attack-test-and-scan.md)) |
+| `/v1/verified` | none | A published attack test report, and the public list |
+| `/v1/certification` | admin | Where the organisation stands against `RB-1`; issue, list or withdraw its certificate ([ADR 0049](docs/adr/0049-riskbound-certified.md)) |
+| `/v1/certified` | none | The standard, one certificate, and the public directory |
+| `/v1/incidents` | admin | Open an incident, add decisions, losses, costs and notes, close it, and download its signed file ([ADR 0050](docs/adr/0050-incidents.md)) |
+| `/v1/losses`, `/v1/benchmark` | admin | What a failure cost, each agent's loss rate, and the opt-in pooled benchmark ([ADR 0043](docs/adr/0043-what-a-failure-cost.md)) |
+| `/v1/passports` | admin, gateway | Issue, check and revoke an agent's passport ([ADR 0041](docs/adr/0041-agent-passports.md)) |
+| `/v1/requirements`, `/v1/required` | admin; none to read a published list | Rules asked of an outside agent's passport ([ADR 0045](docs/adr/0045-requirements-a-public-list-and-tools-for-frameworks.md)) |
+| `/v1/standards` | admin | Each framework's mapping, signed pack and report to read |
+| `/v1/feed` | feed, admin | The record as flat items for a security tool. Pulled, never pushed ([ADR 0042](docs/adr/0042-feed-for-security-tools.md)) |
+| `/v1/usage` | admin | Checked actions this month and the allowance, on a hosted service |
+| `/v1/billing` | admin; Stripe's signature for its notices | A link to add a way to pay, and where the organisation stands. Off without the Stripe settings ([ADR 0051](docs/adr/0051-billing.md)) |
+| `/v1/programme` | admin | The cover programme: the offer, joining, claims. Off without its settings ([ADR 0052](docs/adr/0052-cover-programme.md)) |
+| `/v1/insure/covers`, `/v1/insure/claims` | admin | **(Enterprise)** Cover terms, the signed statement, and claims checked against the record ([ADR 0044](docs/adr/0044-cover-and-claims.md)) |
+| `/v1/waitlist`, `/v1/invites`, `/v1/operator` | none; an invite token; the operator key | For whoever runs a hosted Riskbound: sign-ups, invites, each organisation's usage, the operator's own sign-in, and the cover programme's claims queue |
+
 </details>
 
 ## Where things are
@@ -392,14 +490,33 @@ src/modules/
   agents/        registry, pause, kill, tenant kill switch
   limits/        rate limiter port and daily spend
   auth/          API keys and the guard
+  people/        people, roles, sign-in with a password or a passkey
   evidence/      signing, verify and export, and the sealing port
+  screening/     what the text of an action or a result carries
+  exposure/      what an action exposes outside the organisation
+  traces/        the steps of a run, its budget and Stop
+  tools/         the tools agents were seen with, and approving them
   watch/         inventory, risk score, failure groups
+  behaviour/     what is normal for each agent
+  alerts/        alerts and who is told
+  attack-test/   the attack test and its published reports
+  certification/ the standard RB-1 and certificates
+  incidents/     incidents and their signed file
+  losses/        what a failure cost, and the pooled benchmark
+  passport/      agent passports
+  requirements/  rules asked of an outside agent
+  standards/     framework mappings and signed packs
+  feed/          the record as flat items for security tools
   slack/         Slack approval buttons
+  usage/         checked actions and the monthly allowance
+  billing/       Stripe, off without its settings
+  programme/     the cover programme, off without its settings
+  waitlist/, operator-signin/   for whoever runs a hosted service
   health/
 drizzle/         generated SQL migrations, Community and Enterprise, one journal
 test/            one spec per behaviour area
 ee/              Enterprise, commercial licence (ee/LICENSE)
-  src/           sso/, evidence/ (KMS signer), sealing/, insure/, db/ (their tables)
+  src/           sso/, evidence/ (KMS signer), sealing/, insure/ (with cover and claims), db/ (their tables)
   test/          their tests, run with the rest by npm test
   dashboard/     SSO and Insure pages, copied into dashboard/ at build time
 sdk/             the TypeScript SDK (separate package)
@@ -419,7 +536,7 @@ The dashboard has its own README in `dashboard/`. With the backend running:
 cd dashboard
 cp .env.example .env.local   # then set DASHBOARD_SESSION_SECRET
 npm install
-npm run dev                  # http://localhost:3210, sign in with an admin key
+npm run dev                  # http://localhost:3210, sign in with an admin key or as a person
 ```
 
 The SDK has its own README in `sdk/`. It is built and tested separately:

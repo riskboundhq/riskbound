@@ -237,7 +237,8 @@ reads the passport as `context.passport`.
   such as `screen={"output": draft}` for a model's output before it is
   sent. Riskbound looks for secrets, personal data and injected wording and
   tells the policy what it found. The text is never stored
-  (`../docs/adr/0027-content-screening.md`).
+  (`../docs/adr/0027-content-screening.md`). The `screening` template in
+  `../policies/` holds the rules to start from.
 - `check_result(agent=, tool=, text=)` on the client: asks whether what a
   tool sent back may reach the agent, before you hand it to the model. On
   `"withhold"`, do not. Your rules for `Action::"receive"` decide

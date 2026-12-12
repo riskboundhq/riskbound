@@ -26,6 +26,14 @@ without paying anything.
 | **Content screening.** Secrets, personal data and injected wording in what an agent sends, reported to the policy | Yes | Yes |
 | **Traces.** The steps of an agent run, tied to its decisions and sealed in the evidence log. No prompt or document text is held unless you turn storing on | Yes | Yes |
 | **Standards.** Mappings to AI frameworks and signed standards packs | Yes | Yes |
+| **Alerts and run controls.** A person is told when something needs a look; one run of an agent has a budget and a Stop | Yes | Yes |
+| **Sign-in for people** with a password or a passkey, as a viewer, an approver or an admin | Yes | Yes |
+| **Approved tools and bound keys.** An alert when a tool's definition changes, and keys that act for their own agent only | Yes | Yes |
+| **The attack test,** with a signed report and a badge | Yes | Yes |
+| **Riskbound Certified.** The standard `RB-1` and a signed certificate | Yes | Yes |
+| **Incidents.** What went wrong, kept together and exported as one signed file | Yes | Yes |
+| **Agent passports and requirements** | Yes | Yes |
+| **Recorded losses** and a loss rate for each agent | Yes | Yes |
 | **Row-level security** in Postgres, to keep many tenants apart in one database | Yes | Yes |
 | **Hosted, multi-tenant service** | No | Yes |
 | **Single sign-on** (OpenID Connect or SAML 2.0) for the dashboard, with viewer, approver and admin roles from your identity provider's groups | No | Yes |

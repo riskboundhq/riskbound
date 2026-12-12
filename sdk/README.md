@@ -92,7 +92,9 @@ await reply({ ticket_id: 'T-1042' }, () => send(draft), {
 
 Text in `screen` is read and never stored. A policy decides what a finding
 means, for example `forbid ... when { context.screening.secrets };`. Without
-such a rule nothing changes. See `../docs/adr/0027-content-screening.md`.
+such a rule nothing changes. The `screening` template in `../policies/`
+holds the rules to start from, and the starter policy already has them.
+See `../docs/adr/0027-content-screening.md`.
 
 ## Checking what a tool sent back
 
