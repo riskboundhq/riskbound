@@ -6,6 +6,16 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.21.1 (2026-12-12)
+
+### Added
+
+- A `screening` policy template: four rules that name no tool and stop a secret or injected wording in an action or in what a tool sends back. It combines with every other template. The attack test's advice now points to it.
+
+### Fixed
+
+- A new organisation's first-run setup now passes the attack test. The starter policy carries the screening rules the test asks for, and once the first agent key is made, bound to its agent, only bound keys are accepted. Before, the starter failed four checks that must pass.
+
 ## 0.21.0 (2026-12-12)
 
 ### Added
