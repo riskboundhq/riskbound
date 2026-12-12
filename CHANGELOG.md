@@ -6,6 +6,16 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.21.2 (2026-12-12)
+
+### Added
+
+- The dashboard has its own error and not-found pages. A page that fails to load says so and offers to try again, in place of the framework's default screen. Amount fields for an incident cost and a programme claim accept a comma, as in 1,250.
+
+### Changed
+
+- Clean-up with no change to the API. Every signed document is now signed by one function. The public certificate directory only reads: a timer re-checks listed certificates. Amounts in currencies without two decimals, such as the yen, are written correctly. Three failures that were silent are now logged.
+
 ## 0.21.1 (2026-12-12)
 
 ### Added
