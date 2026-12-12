@@ -334,6 +334,18 @@ function summaryOf(type: string, p: Record<string, unknown>): string {
       return `${text(p.email) ?? 'A person'} went from ${String(p.from)} to ${String(p.to)}${by}`;
     case 'billing.changed':
       return `Billing went from ${String(p.from)} to ${String(p.to)}`;
+    case 'programme.enrolled':
+      return `The organisation joined the cover programme of ${String(p.provider)}${by}`;
+    case 'programme.left':
+      return `The organisation left the cover programme${by}`;
+    case 'programme.claim_submitted':
+      return `A claim was put in under the cover programme${by}`;
+    case 'programme.claim_withdrawn':
+      return `A claim under the cover programme was withdrawn${by}`;
+    case 'programme.claim_decided':
+      return `A claim under the cover programme was ${p.decision === 'approve' ? 'approved' : 'declined'}`;
+    case 'programme.claim_paid':
+      return `A claim under the cover programme was marked as paid`;
     case 'incident.opened':
       return `An incident was opened${by}`;
     case 'incident.closed':

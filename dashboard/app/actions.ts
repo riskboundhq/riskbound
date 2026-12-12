@@ -566,6 +566,64 @@ export async function setBoundKeysOnly(_prev: ActionState, form: FormData): Prom
   return {};
 }
 
+// The cover programme (ADR 0052). The backend decides who may join and
+// reads the record against a claim; these only carry the request.
+export async function enrolInProgramme(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  if (form.get("accept") !== "on") return { error: "Tick the box to accept the terms." };
+  try {
+    await api.enrolInProgramme(String(form.get("version") ?? ""), by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function leaveProgramme(): Promise<ActionState> {
+  const by = await actor();
+  try {
+    await api.leaveProgramme(by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function claimUnderProgramme(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const by = await actor();
+  const incident = String(form.get("incident") ?? "");
+  const amount = Number(String(form.get("amount") ?? "").trim());
+  if (!incident) return { error: "Choose the incident the claim is about." };
+  if (!Number.isFinite(amount) || amount <= 0) return { error: "Enter the amount as a number." };
+  try {
+    // Typed in whole units with decimals; stored in minor units.
+    await api.claimUnderProgramme(incident, Math.round(amount * 100), by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function withdrawProgrammeClaim(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const by = await actor();
+  try {
+    await api.withdrawProgrammeClaim(String(form.get("id") ?? ""), by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
 // Billing (ADR 0051). Sends the person to Stripe's own page. The link
 // comes from our backend, and is followed only if it is Stripe's.
 export async function openBilling(_prev: ActionState, form: FormData): Promise<ActionState> {

@@ -112,6 +112,11 @@ import {
 } from './modules/billing/billing.controller';
 import { BILLING, BillingService } from './modules/billing/billing.service';
 import { IncidentsController } from './modules/incidents/incidents.controller';
+import {
+  ProgrammeController,
+  ProgrammeOperatorController,
+} from './modules/programme/programme.controller';
+import { PROGRAMME, ProgrammeService } from './modules/programme/programme.service';
 import { INCIDENTS, IncidentsService } from './modules/incidents/incidents.service';
 import { TOOL_EXPOSURE, ToolExposureService } from './modules/exposure/exposure.service';
 import { EVENT_LOG, EventLog } from './modules/decisions/event-log';
@@ -206,6 +211,8 @@ const CONTROLLERS = [
   CertifiedController,
   BillingController,
   BillingWebhookController,
+  ProgrammeController,
+  ProgrammeOperatorController,
   IncidentsController,
   ExposureController,
   RequirementsController,
@@ -494,6 +501,32 @@ const PROVIDERS: Provider[] = [
               }
             : null,
         dashboardUrl: env.DASHBOARD_URL,
+      }),
+  },
+  {
+    // The cover programme (docs/adr/0052). Off unless it is switched on
+    // and a provider, a cap and the terms are all given.
+    provide: PROGRAMME,
+    inject: [DB, CLOCK, EVENT_LOG, ENV],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog, env: Env) =>
+      new ProgrammeService({
+        db,
+        clock,
+        eventLog,
+        settings:
+          env.COVER_PROGRAMME &&
+          env.COVER_PROGRAMME_PROVIDER &&
+          env.COVER_PROGRAMME_CAP_MINOR &&
+          env.COVER_PROGRAMME_TERMS_VERSION &&
+          env.COVER_PROGRAMME_TERMS_URL
+            ? {
+                provider: env.COVER_PROGRAMME_PROVIDER,
+                capMinor: env.COVER_PROGRAMME_CAP_MINOR,
+                currency: env.COVER_PROGRAMME_CURRENCY,
+                termsVersion: env.COVER_PROGRAMME_TERMS_VERSION,
+                termsUrl: env.COVER_PROGRAMME_TERMS_URL,
+              }
+            : null,
       }),
   },
   {

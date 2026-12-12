@@ -122,6 +122,42 @@ const schema = z
     // The address people open the dashboard at, for example
     // https://app.example.com. A passkey belongs to this address and works
     // nowhere else. Without it, nobody can add a passkey or sign in with one.
+    // The cover programme (docs/adr/0052). Off unless it is switched on
+    // AND a provider, a yearly cap and the address of the terms are all
+    // given. Who the provider is, and whether it may give this cover, is
+    // for the operator and its lawyers: the server checks none of it.
+    COVER_PROGRAMME: z
+      .enum(['on', 'off'])
+      .default('off')
+      .transform((v) => v === 'on'),
+    COVER_PROGRAMME_PROVIDER: z
+      .string()
+      .trim()
+      .min(2)
+      .max(200)
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    COVER_PROGRAMME_CAP_MINOR: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    COVER_PROGRAMME_CURRENCY: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .default('USD'),
+    COVER_PROGRAMME_TERMS_VERSION: z
+      .string()
+      .regex(/^[A-Za-z0-9._-]{1,40}$/)
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    COVER_PROGRAMME_TERMS_URL: z
+      .string()
+      .url()
+      .startsWith('https://')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
     // Billing through Stripe on a hosted Riskbound (docs/adr/0051). All
     // three must be set, or billing is off: nobody can add a way to pay,
     // and the allowance refuses as before. The price is made in Stripe, as

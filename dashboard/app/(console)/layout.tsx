@@ -43,7 +43,11 @@ async function Nav() {
   const admin = can(role, "admin");
   const sso =
     DASHBOARD_EE && admin ? ((await backendEdition())?.features.includes("sso") ?? false) : false;
-  return <Sidebar admin={admin} sso={sso} />;
+  // The cover programme is in the menu only where it is open, or where
+  // this organisation joined it before it closed.
+  const state = admin ? await api.programme() : null;
+  const programme = Boolean(state?.open || state?.enrolment);
+  return <Sidebar admin={admin} sso={sso} programme={programme} />;
 }
 
 async function TopBar() {

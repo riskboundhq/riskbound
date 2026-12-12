@@ -8,6 +8,7 @@ import {
   Bell,
   Bot,
   CreditCard,
+  HandCoins,
   FileCheck2,
   Fingerprint,
   Inbox,
@@ -39,6 +40,7 @@ interface NavLink {
   adminOnly?: boolean;
   // Only when the backend runs Enterprise single sign-on.
   ssoOnly?: boolean;
+  programmeOnly?: boolean;
 }
 
 // The menu follows the path an organisation takes: what needs a person
@@ -96,6 +98,14 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
     title: "Cover",
     links: [
       { href: "/losses", label: "Losses", icon: ReceiptText },
+      // Only where the cover programme is open (ADR 0052).
+      {
+        href: "/programme",
+        label: "Programme",
+        icon: HandCoins,
+        adminOnly: true,
+        programmeOnly: true,
+      },
       // Enterprise: only when the Insure pages are in this build.
       ...(DASHBOARD_EE
         ? [
@@ -115,10 +125,12 @@ export function NavLinks({
   pathname,
   admin = false,
   sso = false,
+  programme = false,
 }: {
   pathname?: string;
   admin?: boolean;
   sso?: boolean;
+  programme?: boolean;
 }) {
   return (
     <nav
@@ -130,9 +142,10 @@ export function NavLinks({
           <p className="hidden px-3 pb-2 text-[11px] text-muted-foreground/60 md:block">
             {group.title}
           </p>
-          {group.links.map(({ href, label, icon: Icon, adminOnly, ssoOnly }) => {
+          {group.links.map(({ href, label, icon: Icon, adminOnly, ssoOnly, programmeOnly }) => {
             if (adminOnly && !admin) return null;
             if (ssoOnly && !sso) return null;
+            if (programmeOnly && !programme) return null;
             const active =
               pathname !== undefined &&
               (href === "/" ? pathname === "/" : pathname.startsWith(href));
@@ -162,6 +175,14 @@ export function NavLinks({
 }
 
 // Reads the current path to mark the active link. Must sit inside Suspense.
-export function Sidebar({ admin, sso = false }: { admin: boolean; sso?: boolean }) {
-  return <NavLinks pathname={usePathname()} admin={admin} sso={sso} />;
+export function Sidebar({
+  admin,
+  sso = false,
+  programme = false,
+}: {
+  admin: boolean;
+  sso?: boolean;
+  programme?: boolean;
+}) {
+  return <NavLinks pathname={usePathname()} admin={admin} sso={sso} programme={programme} />;
 }

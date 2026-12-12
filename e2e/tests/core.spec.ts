@@ -1401,6 +1401,32 @@ test('5i-6. the Billing page says what was checked and that paying is not open h
   }
 });
 
+test('5i-7. the cover programme is not offered where it is not open', async ({
+  page,
+}) => {
+  const admin = api(t.adminKey);
+  test.skip(!(await hasRoute(admin, '/v1/programme')), 'this server has no programme');
+  // This stack names no provider, so the programme is off.
+  expect((await admin.get('/v1/programme')).open).toBe(false);
+
+  await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
+  await page.getByLabel('Your name').fill('E2E Reviewer');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  // No link in the menu, and the page offers nothing.
+  await expect(page.getByRole('link', { name: 'Losses' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Programme', exact: true })).toHaveCount(0);
+  await page.goto('/programme');
+  await expect(
+    page.getByText('The cover programme is not open on this Riskbound.'),
+  ).toBeVisible();
+  await expect(page.getByTestId('programme-offer')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Join the programme' })).toHaveCount(0);
+});
+
 test('5j. a security tool reads the feed with a key that can do nothing else', async () => {
   const admin = api(t.adminKey);
   test.skip(!(await hasRoute(admin, '/v1/feed')), 'this server has no feed');
