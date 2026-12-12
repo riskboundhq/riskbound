@@ -248,7 +248,9 @@ function categoryOf(type: string): FeedCategory {
   ) {
     return 'access';
   }
-  if (type.startsWith('attack_test.')) return 'evidence';
+  if (type.startsWith('attack_test.') || type.startsWith('certificate.')) {
+    return 'evidence';
+  }
   return 'config';
 }
 
@@ -273,6 +275,8 @@ function severityOf(type: string, p: Record<string, unknown>): FeedSeverity {
   if (type === 'run.stopped') return 'low';
   // Many wrong passwords in a row for one person: someone may be guessing.
   if (type === 'person.sign_in_held') return 'medium';
+  // A certificate that lapsed is something an admin should see.
+  if (type === 'certificate.lapsed') return 'medium';
   if (
     type === 'person.signed_in' ||
     type === 'sso.signed_in' ||
@@ -326,6 +330,16 @@ function summaryOf(type: string, p: Record<string, unknown>): string {
       return `${text(p.email) ?? 'A person'} was removed${by}`;
     case 'person.role_changed':
       return `${text(p.email) ?? 'A person'} went from ${String(p.from)} to ${String(p.to)}${by}`;
+    case 'certificate.issued':
+      return `A Riskbound certificate was issued to ${text(p.name) ?? 'this organisation'}${by}`;
+    case 'certificate.lapsed':
+      return 'The Riskbound certificate lapsed: a criterion of the standard stopped holding';
+    case 'certificate.restored':
+      return 'The Riskbound certificate was restored: the standard is met again';
+    case 'certificate.withdrawn':
+      return `The Riskbound certificate was withdrawn${by}`;
+    case 'certificate.listed':
+      return `The Riskbound certificate was ${p.on ? 'put in' : 'taken out of'} the public directory${by}`;
     case 'tool.exposure_set':
       return `What the tool ${text(p.tool) ?? ''} exposes was ${p.to === null ? 'left to the caller again' : 'set'}${by}`;
     case 'person.password_set':

@@ -97,6 +97,14 @@ import { KEYS, KeysService } from './modules/auth/keys.service';
 import { DecisionsController } from './modules/decisions/decisions.controller';
 import { BEHAVIOUR, BehaviourService } from './modules/behaviour/behaviour.service';
 import { DECISIONS, DecisionsService } from './modules/decisions/decisions.service';
+import {
+  CertificationController,
+  CertifiedController,
+} from './modules/certification/certification.controller';
+import {
+  CERTIFICATION,
+  CertificationService,
+} from './modules/certification/certification.service';
 import { ExposureController } from './modules/exposure/exposure.controller';
 import { TOOL_EXPOSURE, ToolExposureService } from './modules/exposure/exposure.service';
 import { EVENT_LOG, EventLog } from './modules/decisions/event-log';
@@ -187,6 +195,8 @@ const CONTROLLERS = [
   PeopleSignInController,
   PeopleController,
   PassportController,
+  CertificationController,
+  CertifiedController,
   ExposureController,
   RequirementsController,
   RequiredController,
@@ -454,6 +464,13 @@ const PROVIDERS: Provider[] = [
       signer: EventSigner | null,
       keys: SigningKeyStore,
     ) => new PassportService({ db, clock, eventLog, limiter, signer, keys }),
+  },
+  {
+    // Riskbound Certified (docs/adr/0049).
+    provide: CERTIFICATION,
+    inject: [DB, CLOCK, EVENT_LOG, EVENT_SIGNER],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog, signer: EventSigner | null) =>
+      new CertificationService({ db, clock, eventLog, signer }),
   },
   {
     // What an admin says each tool exposes (docs/adr/0047).

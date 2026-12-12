@@ -133,7 +133,18 @@ const chosen = (on: boolean) =>
     ? `${CHOICE} border-foreground/60 text-foreground`
     : `${CHOICE} border-border text-muted-foreground hover:text-foreground`;
 
-export function AttackBadge({ reportUrl, badgeUrl }: { reportUrl: string; badgeUrl: string }) {
+export function AttackBadge({
+  reportUrl,
+  badgeUrl,
+  alt = "Riskbound attack test: held",
+  about = "It links to this report and is drawn from it each time it is shown. If you take the report down, the badge turns grey and says there is no report. It says attack test, because that is what this is: a test you ran on yourself, not a certification.",
+}: {
+  reportUrl: string;
+  badgeUrl: string;
+  // For another badge drawn the same way, such as the certificate's.
+  alt?: string;
+  about?: string;
+}) {
   const [shape, setShape] = useState<Shape>("emblem");
   const [ground, setGround] = useState<Ground>("dark");
   const { width, height } = SHAPES[shape];
@@ -142,16 +153,12 @@ export function AttackBadge({ reportUrl, badgeUrl }: { reportUrl: string; badgeU
     .filter(Boolean)
     .join("&");
   const src = query ? `${badgeUrl}?${query}` : badgeUrl;
-  const snippet = `<a href="${reportUrl}"><img src="${src.replace(/&/g, "&amp;")}" alt="Riskbound attack test: held" width="${width}" height="${height}"></a>`;
+  const snippet = `<a href="${reportUrl}"><img src="${src.replace(/&/g, "&amp;")}" alt="${alt}" width="${width}" height="${height}"></a>`;
   return (
     <div className="space-y-4 border-t border-border pt-4" data-testid="attack-badge">
       <div>
         <p className="text-sm">A badge for your own website</p>
-        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-          It links to this report and is drawn from it each time it is shown. If you take the report
-          down, the badge turns grey and says there is no report. It says attack test, because that
-          is what this is: a test you ran on yourself, not a certification.
-        </p>
+        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">{about}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {(Object.keys(SHAPES) as Shape[]).map((s) => (
