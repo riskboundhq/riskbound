@@ -205,6 +205,11 @@ one tenant a different limit, as the owner of the tables:
 `update tenants set action_limit = <n> where id = '<tenant id>'`, with 0 for
 no limit.
 
+To let a tenant pay for more than its allowance (ADR 0051), set
+`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_PRICE_ID`, with
+`DASHBOARD_URL`. The ADR lists what to make in Stripe first. Without them
+billing is off and the allowance refuses, as before.
+
 The operator can also see every tenant's usage and set its limit over the
 API, and the API can post to a URL when a tenant nears or reaches its
 allowance: set the variable `USAGE_ALERT_WEBHOOK_URL` (ADR 0025). The same

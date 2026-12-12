@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Clock } from '../../common/clock';
 import { DomainError, NotFoundError } from '../../common/errors';
 import { rowsOf } from '../../db/rows';
-import { decisions, tenants } from '../../db/schema';
+import { billingAccounts, decisions, tenants } from '../../db/schema';
 import type { Db } from '../../db/types';
 
 export const USAGE = Symbol('USAGE');
@@ -140,11 +140,17 @@ export class UsageService {
   // Alerts already raised by this process, so the database is asked once.
   private readonly raised = new Set<string>();
 
-  private async limitFor(tenantId: string): Promise<number | null> {
+  // With paying false, the allowance itself: what is included before
+  // anything is billed.
+  private async limitFor(tenantId: string, paying = true): Promise<number | null> {
     const [tenant] = await this.db
-      .select({ actionLimit: tenants.actionLimit })
+      .select({ actionLimit: tenants.actionLimit, billing: billingAccounts.status })
       .from(tenants)
+      .leftJoin(billingAccounts, eq(billingAccounts.tenantId, tenants.id))
       .where(eq(tenants.id, tenantId));
+    // An organisation that pays is billed past the allowance, not refused
+    // (docs/adr/0051). One whose payment failed is back on the allowance.
+    if (paying && tenant?.billing === 'active') return null;
     // The tenant's own limit wins. 0 there means no limit.
     const limit = tenant?.actionLimit ?? this.defaultAllowance ?? null;
     return limit === null || limit === 0 ? null : limit;
@@ -403,7 +409,7 @@ export class UsageService {
     const { start, end } = monthOf(this.clock());
     const [used, included] = await Promise.all([
       this.count(tenantId, true),
-      this.limitFor(tenantId),
+      this.limitFor(tenantId, false),
     ]);
     return {
       period_start: start.toISOString(),

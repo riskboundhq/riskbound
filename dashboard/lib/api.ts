@@ -22,6 +22,7 @@ import type {
   CreatedKey,
   Certificate,
   CertificationStatus,
+  Billing,
   DecisionRow,
   Incident,
   IncidentRow,
@@ -364,6 +365,10 @@ export const api = {
     callApi<{ person: Person | null }>("/v1/people/me")
       .then((r) => r.person)
       .catch(() => null),
+  // Billing (ADR 0051). Null on a server from before it.
+  billing: () => callApi<Billing>("/v1/billing").catch(() => null),
+  billingLink: (kind: "checkout" | "portal", actor: string) =>
+    callApi<{ url: string }>(`/v1/billing/${kind}`, { method: "POST", body: { actor } }),
   // Incidents (ADR 0050). Null on a server from before them.
   incidents: () =>
     callApi<{ incidents: IncidentRow[] }>("/v1/incidents?limit=100")

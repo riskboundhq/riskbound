@@ -332,6 +332,8 @@ function summaryOf(type: string, p: Record<string, unknown>): string {
       return `${text(p.email) ?? 'A person'} was removed${by}`;
     case 'person.role_changed':
       return `${text(p.email) ?? 'A person'} went from ${String(p.from)} to ${String(p.to)}${by}`;
+    case 'billing.changed':
+      return `Billing went from ${String(p.from)} to ${String(p.to)}`;
     case 'incident.opened':
       return `An incident was opened${by}`;
     case 'incident.closed':

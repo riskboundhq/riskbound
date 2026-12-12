@@ -566,6 +566,29 @@ export async function setBoundKeysOnly(_prev: ActionState, form: FormData): Prom
   return {};
 }
 
+// Billing (ADR 0051). Sends the person to Stripe's own page. The link
+// comes from our backend, and is followed only if it is Stripe's.
+export async function openBilling(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  let url: string;
+  try {
+    url = (await api.billingLink(form.get("kind") === "portal" ? "portal" : "checkout", by)).url;
+  } catch (err) {
+    return { error: message(err) };
+  }
+  let host = "";
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:") host = parsed.hostname;
+  } catch {
+    host = "";
+  }
+  if (host !== "stripe.com" && !host.endsWith(".stripe.com")) {
+    return { error: "The payment page's address was not Stripe's. Nothing was opened." };
+  }
+  redirect(url);
+}
+
 // Incidents (ADR 0050). The backend checks each id belongs to this
 // organisation; these only carry the request.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

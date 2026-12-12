@@ -133,6 +133,16 @@ export interface PendingApproval {
 // What an action reaches outside the organisation (ADR 0047).
 export type Exposure = "customer" | "public" | "money" | "data";
 
+// GET /v1/billing (ADR 0051).
+export interface Billing {
+  // Whether a way to pay can be added on this server at all.
+  open: boolean;
+  status: "none" | "active" | "past_due" | "cancelled";
+  paying: boolean;
+  currentPeriodEnd: string | null;
+  canManage: boolean;
+}
+
 // Incidents (ADR 0050).
 export interface IncidentHead {
   id: string;

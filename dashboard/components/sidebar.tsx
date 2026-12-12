@@ -7,6 +7,7 @@ import {
   BadgeCheck,
   Bell,
   Bot,
+  CreditCard,
   FileCheck2,
   Fingerprint,
   Inbox,
@@ -62,6 +63,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
       { href: "/policies", label: "Policies", icon: ScrollText },
       { href: "/exposure", label: "Exposure", icon: Megaphone, adminOnly: true },
       { href: "/keys", label: "Keys", icon: KeyRound, adminOnly: true },
+      { href: "/billing", label: "Billing", icon: CreditCard, adminOnly: true },
       { href: "/people", label: "People", icon: Users },
       // Enterprise: only when the single sign-on settings page is in this
       // build. Shown to an admin, and only when the backend runs SSO.
