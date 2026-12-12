@@ -337,6 +337,10 @@ export const decisions = pgTable(
     // finding codes, where and how many, never the text (docs/adr/0027).
     // Null for decisions made before screening existed.
     screening: jsonb('screening').$type<Record<string, unknown>>(),
+    // What the action exposes: a customer, the public, money or data, and
+    // whether that was stated or guessed (docs/adr/0047). Null for older
+    // decisions.
+    exposure: jsonb('exposure').$type<{ kinds: string[]; source: string }>(),
     // The run and step this decision was made in, when the caller said
     // (docs/adr/0029). No foreign key: a decision is recorded whether or not
     // the run's steps ever arrive.

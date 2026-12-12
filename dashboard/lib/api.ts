@@ -21,6 +21,7 @@ import type {
   ValueChecked,
   CreatedKey,
   DecisionRow,
+  Exposure,
   Edition,
   FailureReport,
   FrameworkList,
@@ -446,11 +447,14 @@ export const api = {
     // If all 200 fall inside the day, there may be more than shown.
     return { counts, total, capped: rows.length === 200 && total === 200 };
   },
-  decisions: (options: { limit?: number; before?: string; outcome?: Outcome } = {}) => {
+  decisions: (
+    options: { limit?: number; before?: string; outcome?: Outcome; exposure?: Exposure } = {},
+  ) => {
     const query = new URLSearchParams();
     query.set("limit", String(options.limit ?? 50));
     if (options.before) query.set("before", options.before);
     if (options.outcome) query.set("outcome", options.outcome);
+    if (options.exposure) query.set("exposure", options.exposure);
     return callApi<DecisionRow[]>(`/v1/decisions?${query}`);
   },
   // Runs (traces), newest first. `before` is the startedAt of the last row.

@@ -15,6 +15,7 @@ import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
 import type { Principal } from '../auth/api-keys.service';
 import { USAGE, type UsageService } from '../usage/usage.service';
+import { EXPOSURE_KINDS } from '../exposure/exposure';
 import { DECISIONS, DecisionsService } from './decisions.service';
 
 const decideSchema = z.object({
@@ -26,6 +27,10 @@ const decideSchema = z.object({
   // How the request arrived. Optional, so older clients keep working.
   // 'gateway' is accepted only from a gateway key (docs/adr/0012).
   via: z.enum(['sdk', 'gateway']).optional(),
+  // What the action exposes, when the caller knows: a customer, the
+  // public, money or data (docs/adr/0047). Left out, it is read from the
+  // tool's name.
+  exposure: z.array(z.enum(EXPOSURE_KINDS)).max(EXPOSURE_KINDS.length).optional(),
   // Extra text to screen with the action, by name, such as a model's input
   // or output. Read and hashed, never stored (docs/adr/0027).
   screen: z
@@ -53,6 +58,8 @@ const listSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   before: z.coerce.date().optional(),
   outcome: z.enum(['allow', 'ask_human', 'dry_run', 'block']).optional(),
+  // Only decisions that expose this: a customer, the public, money or data.
+  exposure: z.enum(EXPOSURE_KINDS).optional(),
 });
 
 const resultSchema = z.object({
@@ -88,6 +95,7 @@ export class DecisionsController {
         idempotencyKey: body.idempotency_key,
         via: body.via,
         screen: body.screen,
+        exposure: body.exposure,
         runId: body.run_id,
         stepId: body.step_id,
         passport: body.passport,
