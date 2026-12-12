@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { canonicalJson } from '../../common/hash';
 import type { SignatureAlgorithm } from '../../db/schema';
 import type { ControlEvidence, ControlStatus } from './controls';
 import type { TenantEvidence } from './evidence-collector';
@@ -85,10 +83,6 @@ export interface SignedPack {
 
 export const SIGNED_MESSAGE =
   'the 32 bytes of the SHA-256 of the canonical JSON of pack (keys sorted at every level)';
-
-export function packDigest(pack: StandardsReport): Buffer {
-  return createHash('sha256').update(canonicalJson(pack), 'utf8').digest();
-}
 
 export function itemEvidenceStatus(
   coverage: Coverage,

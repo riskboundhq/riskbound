@@ -13,7 +13,7 @@ import {
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
-import { actorOf, type Principal } from '../auth/api-keys.service';
+import { actorOrKey, type Principal } from '../auth/api-keys.service';
 import { INVITES, type InvitesService } from '../waitlist/invites.service';
 import {
   claimSchema,
@@ -25,9 +25,6 @@ import {
   type OpenClaim,
   type ProgrammeService,
 } from './programme.service';
-
-const actor = (principal: Principal, given: string | undefined) =>
-  actorOf(principal, given ?? `admin key ${principal.keyId}`);
 
 const actorSchema = z.object({ actor: z.string().trim().min(1).max(120).optional() });
 const operatorActorSchema = z.object({ actor: z.string().trim().min(1).max(120) });
@@ -50,7 +47,7 @@ export class ProgrammeController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(enrolSchema)) body: Enrol,
   ) {
-    return this.programme.enrol(principal, body, actor(principal, body.actor));
+    return this.programme.enrol(principal, body, actorOrKey(principal, body.actor));
   }
 
   @Post('leave')
@@ -59,7 +56,7 @@ export class ProgrammeController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(actorSchema)) body: z.infer<typeof actorSchema>,
   ) {
-    return this.programme.leave(principal.tenantId, actor(principal, body.actor));
+    return this.programme.leave(principal.tenantId, actorOrKey(principal, body.actor));
   }
 
   @Post('claims')
@@ -68,7 +65,11 @@ export class ProgrammeController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(claimSchema)) body: OpenClaim,
   ) {
-    return this.programme.claim(principal.tenantId, body, actor(principal, body.actor));
+    return this.programme.claim(
+      principal.tenantId,
+      body,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   @Post('claims/:id/withdraw')
@@ -78,7 +79,11 @@ export class ProgrammeController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(actorSchema)) body: z.infer<typeof actorSchema>,
   ) {
-    return this.programme.withdraw(principal.tenantId, id, actor(principal, body.actor));
+    return this.programme.withdraw(
+      principal.tenantId,
+      id,
+      actorOrKey(principal, body.actor),
+    );
   }
 }
 

@@ -12,7 +12,7 @@ import {
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
-import { actorOf, type Principal } from '../auth/api-keys.service';
+import { actorOrKey, type Principal } from '../auth/api-keys.service';
 import {
   checkOwnSchema,
   publishRequirementsSchema,
@@ -22,9 +22,6 @@ import {
   type RequirementsService,
   type SetRequirements,
 } from './requirements.service';
-
-const actor = (principal: Principal, given: string | undefined) =>
-  actorOf(principal, given ?? `admin key ${principal.keyId}`);
 
 const actorSchema = z.object({ actor: z.string().trim().min(1).max(120).optional() });
 
@@ -45,7 +42,11 @@ export class RequirementsController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(setRequirementsSchema)) body: SetRequirements,
   ) {
-    return this.requirements.set(principal.tenantId, body, actor(principal, body.actor));
+    return this.requirements.set(
+      principal.tenantId,
+      body,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   @Post('publish')
@@ -57,7 +58,7 @@ export class RequirementsController {
     return this.requirements.publish(
       principal.tenantId,
       body,
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 
@@ -67,7 +68,10 @@ export class RequirementsController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(actorSchema)) body: z.infer<typeof actorSchema>,
   ) {
-    return this.requirements.unpublish(principal.tenantId, actor(principal, body.actor));
+    return this.requirements.unpublish(
+      principal.tenantId,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   // One of the caller's own agents against another organisation's published

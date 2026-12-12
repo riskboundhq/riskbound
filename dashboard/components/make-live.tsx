@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { activatePolicy, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { activatePolicy } from "@/app/actions/policies";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 

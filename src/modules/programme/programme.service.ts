@@ -18,6 +18,7 @@ import type { Db } from '../../db/types';
 import type { Principal } from '../auth/api-keys.service';
 import type { EventLog } from '../decisions/event-log';
 import { eligibility, yearOf } from './eligibility';
+import { isoOrNull } from '../../common/iso';
 
 export const PROGRAMME = Symbol('PROGRAMME');
 
@@ -517,8 +518,6 @@ export class ProgrammeService {
     }>(
       await this.deps.db.execute(sql`select * from riskbound_programme_claims(${limit})`),
     );
-    const iso = (v: Date | string | null) =>
-      v === null ? null : new Date(v).toISOString();
     return {
       open: this.open,
       claims: rows.map((r) => ({
@@ -530,11 +529,11 @@ export class ProgrammeService {
         currency: r.currency,
         status: r.status,
         checks: r.checks,
-        submittedAt: iso(r.submitted_at),
+        submittedAt: isoOrNull(r.submitted_at),
         decidedMinor: r.decided_minor === null ? null : Number(r.decided_minor),
-        decidedAt: iso(r.decided_at),
+        decidedAt: isoOrNull(r.decided_at),
         reason: r.reason,
-        paidAt: iso(r.paid_at),
+        paidAt: isoOrNull(r.paid_at),
         capMinor: Number(r.cap_minor),
       })),
     };

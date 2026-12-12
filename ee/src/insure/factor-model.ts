@@ -10,6 +10,7 @@ import type {
   PricingTool,
   RiskPriceModel,
 } from './price-model';
+import { majorUnits, minorDigits } from '../../../src/common/money';
 
 // An expected-loss factor model (ADR 0014). Pure.
 //
@@ -77,9 +78,10 @@ const PART_NAMES: Record<string, string> = {
 };
 
 export function money(minor: number, currency: string): string {
-  return `${currency} ${(minor / 100).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+  const digits = minorDigits(currency);
+  return `${currency} ${majorUnits(minor, currency).toLocaleString('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   })}`;
 }
 

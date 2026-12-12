@@ -10,13 +10,10 @@ import { Empty, Loading, PageHeader, SectionTitle } from "@/components/page-head
 import { ApiError, api, requireSession } from "@/lib/api";
 import { can } from "@/lib/roles";
 import { dateTime, day, dayWithYear, duration, money } from "@/lib/format";
+import { UUID } from "@/lib/parse";
 import type { Run, RunDecision, RunStep, RunText, RunVerify, StepKind } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Run" };
-
-// Run ids are UUIDs. Anything else is not a run, and the backend would
-// answer 400 rather than 404.
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const KIND: Record<StepKind, string> = {
   model: "Model call",
@@ -52,6 +49,8 @@ export default function RunPage({ params }: PageProps<"/runs/[id]">) {
 
 async function Detail({ params }: { params: PageProps<"/runs/[id]">["params"] }) {
   const id = decodeURIComponent((await params).id);
+  // Run ids are UUIDs. Anything else is not a run, and the backend would
+  // answer 400 rather than 404.
   if (!UUID.test(id)) notFound();
 
   let detail;

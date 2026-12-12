@@ -11,6 +11,7 @@ import {
   passkeySignInOptions,
 } from "@/app/people-actions";
 import { Button } from "@/components/ui/button";
+import { Problem } from "@/components/problem";
 
 // The three places a person's device is asked for a passkey: signing in,
 // adding a first one from a link, and adding another while signed in. The
@@ -34,15 +35,6 @@ function deviceName(): string {
   if (/Windows/.test(ua)) return "Windows PC";
   if (/Linux/.test(ua)) return "Linux computer";
   return "Passkey";
-}
-
-function Problem({ text }: { text: string | null }) {
-  if (!text) return null;
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {text}
-    </p>
-  );
 }
 
 export function PasskeySignIn() {

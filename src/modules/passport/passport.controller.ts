@@ -12,7 +12,7 @@ import {
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
-import { actorOf, type Principal } from '../auth/api-keys.service';
+import { actorOrKey, type Principal } from '../auth/api-keys.service';
 import {
   admissionSchema,
   admitOrgSchema,
@@ -29,9 +29,6 @@ import {
 } from './passport.service';
 
 const previewSchema = z.object({ agent: z.string().min(1).max(120) });
-
-const actor = (principal: Principal, given: string | undefined) =>
-  actorOf(principal, given ?? `admin key ${principal.keyId}`);
 
 // A passport for an agent, and admitting an outside agent on one
 // (docs/adr/0041).
@@ -106,7 +103,7 @@ export class PassportController {
     return this.passports.setAdmission(
       principal.tenantId,
       body.mode,
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 
@@ -120,7 +117,7 @@ export class PassportController {
     return this.passports.admitOrg(
       principal.tenantId,
       body,
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 
@@ -134,7 +131,7 @@ export class PassportController {
     return this.passports.removeOrg(
       principal.tenantId,
       body.org_id,
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 }

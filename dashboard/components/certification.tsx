@@ -1,28 +1,20 @@
 "use client";
 
 import { useActionState } from "react";
+import type { ActionState } from "@/app/actions";
 import {
   issueCertificate,
   listCertificate,
   withdrawCertificate,
-  type ActionState,
-} from "@/app/actions";
+} from "@/app/actions/certification";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Problem } from "@/components/problem";
 
 // The forms of the Certification page (ADR 0049). The backend decides
 // everything: whether the standard is met, and who may ask.
-
-function Problem({ text }: { text?: string }) {
-  if (!text) return null;
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {text}
-    </p>
-  );
-}
 
 export function IssueCertificate({ suggested }: { suggested: string }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(issueCertificate, {});

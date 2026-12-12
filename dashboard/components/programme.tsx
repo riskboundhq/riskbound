@@ -1,27 +1,20 @@
 "use client";
 
 import { useActionState } from "react";
+import type { ActionState } from "@/app/actions";
 import {
   claimUnderProgramme,
   enrolInProgramme,
   leaveProgramme,
   withdrawProgrammeClaim,
-  type ActionState,
-} from "@/app/actions";
+} from "@/app/actions/programme";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Problem } from "@/components/problem";
+import { SELECT_TALL_CLASS } from "@/components/ui/field-classes";
 
 // The forms of the cover programme page (ADR 0052).
-
-function Problem({ text }: { text?: string }) {
-  if (!text) return null;
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {text}
-    </p>
-  );
-}
 
 export function EnrolForm({
   version,
@@ -73,12 +66,7 @@ export function ClaimForm({
     <form action={action} className="grid max-w-xl gap-3" data-testid="programme-claim">
       <div className="grid gap-2">
         <Label htmlFor="claim-incident">The incident</Label>
-        <select
-          id="claim-incident"
-          name="incident"
-          required
-          className="h-10 rounded-xl border border-input bg-transparent px-3 text-sm"
-        >
+        <select id="claim-incident" name="incident" required className={SELECT_TALL_CLASS}>
           <option value="">Choose an incident</option>
           {incidents.map((i) => (
             <option key={i.id} value={i.id}>

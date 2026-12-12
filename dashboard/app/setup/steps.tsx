@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { loadStarterPolicy, setupAgentKey, type ActionState, type KeyState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { setupAgentKey, type KeyState } from "@/app/actions/keys";
+import { loadStarterPolicy } from "@/app/actions/policies";
 import { NewKey } from "@/components/new-key";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

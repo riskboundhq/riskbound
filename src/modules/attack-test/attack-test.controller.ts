@@ -12,7 +12,7 @@ import {
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
-import { actorOf, type Principal } from '../auth/api-keys.service';
+import { actorOrKey, type Principal } from '../auth/api-keys.service';
 import {
   ATTACK_TEST,
   AttackTestService,
@@ -21,9 +21,6 @@ import {
 } from './attack-test.service';
 
 const runSchema = z.object({ actor: z.string().min(1).max(200).optional() });
-
-const actor = (principal: Principal, given: string | undefined) =>
-  actorOf(principal, given ?? `admin key ${principal.keyId}`);
 
 // Known attacks, tried against an organisation's own live policy and setup
 // (docs/adr/0039).
@@ -41,7 +38,7 @@ export class AttackTestController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(runSchema)) body: z.infer<typeof runSchema>,
   ) {
-    return this.tests.run(principal.tenantId, actor(principal, body.actor));
+    return this.tests.run(principal.tenantId, actorOrKey(principal, body.actor));
   }
 
   @Get()
@@ -67,7 +64,7 @@ export class AttackTestController {
   ) {
     return this.tests.publish(principal.tenantId, id, {
       name: body.name,
-      actor: actor(principal, body.actor),
+      actor: actorOrKey(principal, body.actor),
     });
   }
 
@@ -81,7 +78,7 @@ export class AttackTestController {
   ) {
     return this.tests.setListed(principal.tenantId, id, {
       on: body.on,
-      actor: actor(principal, body.actor),
+      actor: actorOrKey(principal, body.actor),
     });
   }
 

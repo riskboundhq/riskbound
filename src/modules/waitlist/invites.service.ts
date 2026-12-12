@@ -12,6 +12,7 @@ import { createTenant, TenantExistsError } from '../../db/create-tenant';
 import { rowsOf } from '../../db/rows';
 import type { Db } from '../../db/types';
 import { firstPersonSchema } from '../people/people.service';
+import { isoOrNull } from '../../common/iso';
 
 export const INVITES = Symbol('INVITES');
 
@@ -78,8 +79,6 @@ export interface WaitlistEntry {
   accepted_at: string | null;
 }
 
-const iso = (v: string | Date | null) => (v === null ? null : new Date(v).toISOString());
-
 // Invites, for a hosted Riskbound (docs/adr/0023). The operator reads the
 // waitlist and invites a signup; the person opens the link and makes their
 // organisation, which creates the tenant and its first admin key.
@@ -139,7 +138,7 @@ export class InvitesService {
       referrer: r.referrer ?? null,
       landing: r.landing ?? null,
       campaign: r.campaign ?? null,
-      joined_at: iso(r.created_at)!,
+      joined_at: isoOrNull(r.created_at)!,
       status: r.accepted_at
         ? 'accepted'
         : !r.invited_at
@@ -147,9 +146,9 @@ export class InvitesService {
           : r.invite_expires_at && new Date(r.invite_expires_at).getTime() <= now
             ? 'invite_expired'
             : 'invited',
-      invited_at: iso(r.invited_at),
-      invite_expires_at: iso(r.invite_expires_at),
-      accepted_at: iso(r.accepted_at),
+      invited_at: isoOrNull(r.invited_at),
+      invite_expires_at: isoOrNull(r.invite_expires_at),
+      accepted_at: isoOrNull(r.accepted_at),
     }));
   }
 
@@ -203,7 +202,11 @@ export class InvitesService {
     token: string,
   ): Promise<{ email: string; company: string; expires_at: string }> {
     const row = await this.state(token);
-    return { email: row.email, company: row.company, expires_at: iso(row.expires_at)! };
+    return {
+      email: row.email,
+      company: row.company,
+      expires_at: isoOrNull(row.expires_at)!,
+    };
   }
 
   // Makes the tenant and its first admin key. The key is returned once.

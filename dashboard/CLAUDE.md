@@ -5,7 +5,7 @@ APIs differ from older versions. The docs are in `node_modules/next/dist/docs/`.
 
 - **The admin key or SSO session token never reaches the browser.** It
   lives in the encrypted, httpOnly session cookie (`lib/session.ts`) and is
-  used only in server code (`lib/api.ts`, `app/actions.ts`, the Enterprise
+  used only in server code (`lib/api.ts`, `app/actions.ts`, `app/actions/`, the Enterprise
   SSO callback). Never pass it to a client component.
 - **Every backend call sends `x-riskbound-client: dashboard`** (`CLIENT_HEADER`
   in `lib/api.ts`). A tenant that requires SSO refuses admin keys on it.

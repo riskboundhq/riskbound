@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { replayPolicy, type ReplayState } from "@/app/actions";
+import { replayPolicy, type ReplayState } from "@/app/actions/policies";
 import { OutcomeBadge } from "@/components/badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

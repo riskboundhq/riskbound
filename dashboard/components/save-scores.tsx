@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { saveScores, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { saveScores } from "@/app/actions/agents";
 import { Button } from "@/components/ui/button";
 
 // Saves every agent's score now, with its inputs, so it can be shown later

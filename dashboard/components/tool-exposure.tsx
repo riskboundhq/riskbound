@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { setToolExposure, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { setToolExposure } from "@/app/actions/tools";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

@@ -13,20 +13,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Requirements } from "@/lib/types";
+import { Problem } from "@/components/problem";
+import { SELECT_CLASS } from "@/components/ui/field-classes";
 
 // What this organisation requires of an outside agent, and a check of its
 // own agent against someone else's requirements (ADR 0045).
-
-const SELECT = "h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30";
-
-function Problem({ state }: { state: PeopleState }) {
-  if (!state.error) return null;
-  return (
-    <p role="alert" className="text-xs text-destructive">
-      {state.error}
-    </p>
-  );
-}
 
 function Tick({ name, on, children }: { name: string; on: boolean; children: React.ReactNode }) {
   return (
@@ -66,7 +57,7 @@ export function RequirementsForm({ requirements }: { requirements: Requirements 
             id="req-test"
             name="attack_test"
             defaultValue={r.attack_test ?? ""}
-            className={SELECT}
+            className={SELECT_CLASS}
           >
             <option value="">Not asked</option>
             <option value="run">It ran one</option>
@@ -110,7 +101,7 @@ export function RequirementsForm({ requirements }: { requirements: Requirements 
         the last box the rules are written down and refuse nobody. Your policy still checks every
         action an admitted agent asks for.
       </p>
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </form>
   );
 }
@@ -156,7 +147,7 @@ export function PublishRequirements({
         >
           <input type="hidden" name="unpublish" value="true" />
         </ConfirmDialog>
-        <Problem state={state} />
+        <Problem text={state.error} small />
       </div>
     );
   }
@@ -180,7 +171,7 @@ export function PublishRequirements({
           {pending ? "Publishing…" : "Publish requirements"}
         </Button>
       </div>
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </form>
   );
 }
@@ -205,7 +196,7 @@ export function CheckRequirements({ agents }: { agents: string[] }) {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="check-agent">Your agent</Label>
-          <select id="check-agent" name="agent" required className={SELECT}>
+          <select id="check-agent" name="agent" required className={SELECT_CLASS}>
             {agents.map((a) => (
               <option key={a} value={a}>
                 {a}
@@ -217,7 +208,7 @@ export function CheckRequirements({ agents }: { agents: string[] }) {
           {pending ? "Checking…" : "Check"}
         </Button>
       </form>
-      <Problem state={state} />
+      <Problem text={state.error} small />
       {check && (
         <div className="rounded-xl border border-border bg-card p-5">
           <p className="text-sm">

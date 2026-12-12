@@ -14,7 +14,7 @@ import {
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
-import { actorOf, type Principal } from '../auth/api-keys.service';
+import { actorOrKey, type Principal } from '../auth/api-keys.service';
 import {
   LOSSES,
   listLossesSchema,
@@ -29,9 +29,6 @@ import {
   type UpdateLoss,
 } from './losses.service';
 
-const actor = (principal: Principal, given: string | undefined) =>
-  actorOf(principal, given ?? `admin key ${principal.keyId}`);
-
 // What a failure cost (docs/adr/0043).
 @Controller('v1/losses')
 @UseGuards(ApiKeyGuard)
@@ -44,7 +41,11 @@ export class LossesController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(recordLossSchema)) body: RecordLoss,
   ) {
-    return this.losses.record(principal.tenantId, body, actor(principal, body.actor));
+    return this.losses.record(
+      principal.tenantId,
+      body,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   @Get()
@@ -74,7 +75,12 @@ export class LossesController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body(new ZodPipe(updateLossSchema)) body: UpdateLoss,
   ) {
-    return this.losses.update(principal.tenantId, id, body, actor(principal, body.actor));
+    return this.losses.update(
+      principal.tenantId,
+      id,
+      body,
+      actorOrKey(principal, body.actor),
+    );
   }
 }
 
@@ -99,7 +105,7 @@ export class BenchmarkController {
     return this.losses.setOptIn(
       principal.tenantId,
       body.on,
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 

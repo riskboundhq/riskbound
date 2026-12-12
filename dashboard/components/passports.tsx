@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/table";
 import { dateTime } from "@/lib/format";
 import type { PassportAdmission } from "@/lib/types";
+import { Problem } from "@/components/problem";
 
 // Who this organisation admits on a passport (ADR 0041).
 
@@ -38,15 +39,6 @@ const REASONS: Record<string, string> = {
   requirements_not_met: "It did not meet your requirements",
   malformed: "It could not be read",
 };
-
-function Problem({ state }: { state: PeopleState }) {
-  if (!state.error) return null;
-  return (
-    <p role="alert" className="text-xs text-destructive">
-      {state.error}
-    </p>
-  );
-}
 
 export function AdmissionBox({ admission }: { admission: PassportAdmission }) {
   const [state, action, pending] = useActionState<PeopleState, FormData>(setPassportAdmission, {});
@@ -92,7 +84,7 @@ export function AdmissionBox({ admission }: { admission: PassportAdmission }) {
           </form>
         )}
       </div>
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </div>
   );
 }
@@ -128,7 +120,7 @@ export function AdmitOrgForm() {
         passport carries is what an organisation calls itself, and nobody checked it. The id is what
         you are trusting.
       </p>
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </div>
   );
 }
@@ -152,7 +144,7 @@ function RemoveOrg({ orgId, label }: { orgId: string; label: string }) {
       >
         <input type="hidden" name="org_id" value={orgId} />
       </ConfirmDialog>
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </span>
   );
 }

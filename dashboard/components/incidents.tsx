@@ -1,24 +1,15 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { addIncidentItem, openIncident, setIncidentStatus, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { addIncidentItem, openIncident, setIncidentStatus } from "@/app/actions/incidents";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Problem } from "@/components/problem";
+import { SELECT_TALL_CLASS, TEXTAREA_CLASS } from "@/components/ui/field-classes";
 
 // The forms of the Incidents pages (ADR 0050).
-
-function Problem({ text }: { text?: string }) {
-  if (!text) return null;
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {text}
-    </p>
-  );
-}
-
-const area =
-  "min-h-20 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring";
 
 export function OpenIncident({ decision }: { decision?: string }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(openIncident, {});
@@ -30,7 +21,12 @@ export function OpenIncident({ decision }: { decision?: string }) {
       </div>
       <div className="grid gap-2">
         <Label htmlFor="incident-summary">What is known so far</Label>
-        <textarea id="incident-summary" name="summary" maxLength={4000} className={area} />
+        <textarea
+          id="incident-summary"
+          name="summary"
+          maxLength={4000}
+          className={TEXTAREA_CLASS}
+        />
         <p className="text-xs text-muted-foreground">
           Your own words. They are kept with the incident and never put in the signed record.
         </p>
@@ -75,7 +71,7 @@ export function AddToIncident({ id }: { id: string }) {
           name="kind"
           value={kind}
           onChange={(e) => setKind(e.target.value as typeof kind)}
-          className="h-10 rounded-xl border border-input bg-transparent px-3 text-sm"
+          className={SELECT_TALL_CLASS}
         >
           {KINDS.map((k) => (
             <option key={k.value} value={k.value}>
@@ -96,11 +92,7 @@ export function AddToIncident({ id }: { id: string }) {
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-2">
             <Label htmlFor="incident-cost-kind">For</Label>
-            <select
-              id="incident-cost-kind"
-              name="cost_kind"
-              className="h-10 rounded-xl border border-input bg-transparent px-3 text-sm"
-            >
+            <select id="incident-cost-kind" name="cost_kind" className={SELECT_TALL_CLASS}>
               <option value="response">Responding</option>
               <option value="remediation">Putting it right</option>
               <option value="compensation">Compensation</option>
@@ -132,7 +124,7 @@ export function AddToIncident({ id }: { id: string }) {
             name="text"
             required={kind === "note"}
             maxLength={4000}
-            className={area}
+            className={TEXTAREA_CLASS}
           />
         </div>
       )}

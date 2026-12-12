@@ -2,6 +2,7 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { UNREACHABLE } from "@/lib/action-helpers";
 import { ApiError, callWithKey } from "@/lib/api";
 import { toRole } from "@/lib/roles";
 import { seal, writeSession } from "@/lib/session";
@@ -52,7 +53,7 @@ export async function acceptInvite(_prev: AcceptState, form: FormData): Promise<
     ) {
       return { error: err.message };
     }
-    return { error: "Riskbound could not be reached. Try again." };
+    return { error: UNREACHABLE };
   }
 
   if (person) {

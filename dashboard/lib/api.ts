@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { serverEnv } from "./env";
@@ -89,7 +90,7 @@ const NOT_A_PERSON = "not_a_person";
 
 // Every call says it comes from the dashboard. A tenant that requires SSO
 // then refuses an admin key here, while machines keep using theirs.
-export const CLIENT_HEADER = { "x-riskbound-client": "dashboard" };
+const CLIENT_HEADER = { "x-riskbound-client": "dashboard" };
 
 type Method = "GET" | "POST" | "PUT";
 
@@ -233,8 +234,21 @@ export async function backendEdition(): Promise<Edition | null> {
   }
 }
 
+// Readers that several parts of one page ask for. `cache` serves the calls
+// made while one request renders from a single fetch. Nothing is kept
+// between requests, and an action's own calls are never served from it.
+const tenant = cache(() => callApi<Tenant>("/v1/tenant"));
+const policies = cache(() => callApi<PolicyVersion[]>("/v1/policies"));
+const programme = cache(() => callApi<Programme>("/v1/programme").catch(() => null));
+const bindingRule = cache(() => callApi<BindingRule>("/v1/keys/binding-rule").catch(() => null));
+// The time is taken with the data, so "time left" matches what was fetched.
+const pendingApprovals = cache(async () => ({
+  items: await callApi<PendingApproval[]>("/v1/approvals"),
+  fetchedAt: Date.now(),
+}));
+
 export const api = {
-  tenant: () => callApi<Tenant>("/v1/tenant"),
+  tenant,
   // This month's checked actions. Null on a backend from before the route.
   usage: () => callApi<Usage>("/v1/usage").catch(() => null),
   // The money in the actions checked over the last 30 days. Null on a
@@ -371,7 +385,7 @@ export const api = {
   billingLink: (kind: "checkout" | "portal", actor: string) =>
     callApi<{ url: string }>(`/v1/billing/${kind}`, { method: "POST", body: { actor } }),
   // The cover programme (ADR 0052). Null on a server from before it.
-  programme: () => callApi<Programme>("/v1/programme").catch(() => null),
+  programme,
   enrolInProgramme: (version: string, actor: string) =>
     callApi<Programme>("/v1/programme/enrol", {
       method: "POST",
@@ -485,7 +499,7 @@ export const api = {
       body: { agent, server, actor, ...(tools ? { tools } : {}) },
     }),
   // Null on a backend from before bound keys.
-  bindingRule: () => callApi<BindingRule>("/v1/keys/binding-rule").catch(() => null),
+  bindingRule,
   setBindingRule: (boundOnly: boolean, actor: string) =>
     callApi<BindingRule>("/v1/keys/binding-rule", {
       method: "PUT",
@@ -501,11 +515,7 @@ export const api = {
     daily_spend_cap_minor?: number;
     rate_per_minute?: number;
   }) => callApi<Agent>("/v1/agents", { method: "POST", body }),
-  // The time is taken with the data, so "time left" matches what was fetched.
-  pendingApprovals: async () => ({
-    items: await callApi<PendingApproval[]>("/v1/approvals"),
-    fetchedAt: Date.now(),
-  }),
+  pendingApprovals,
   // Counts by outcome over the last 24 hours, from the newest 200 decisions.
   lastDay: async () => {
     const rows = await callApi<DecisionRow[]>("/v1/decisions?limit=200");
@@ -598,11 +608,11 @@ export const api = {
     tool?: string;
   }) => callApi<ReplayResult>("/v1/policies/replay", { method: "POST", body }),
   agents: () => callApi<Agent[]>("/v1/agents"),
-  policies: () => callApi<PolicyVersion[]>("/v1/policies"),
+  policies,
   policy: (version: number) => callApi<PolicyDetail>(`/v1/policies/${version}`),
   // The text of the live version, or null when nothing is live yet.
   livePolicy: async () => {
-    const live = (await callApi<PolicyVersion[]>("/v1/policies")).find((p) => p.active);
+    const live = (await policies()).find((p) => p.active);
     return live ? callApi<PolicyDetail>(`/v1/policies/${live.version}`) : null;
   },
   verifyChain: () => callApi<ChainCheck>("/v1/events/verify"),
@@ -614,7 +624,7 @@ export const api = {
   }),
   signingKeys: () => callApi<SigningKeys>("/v1/events/keys"),
 
-  // Watch (Phase 4).
+  // Watch.
   inventory: () => callApi<AgentInventory[]>("/v1/watch/inventory"),
   score: (agent: string, windowDays: number) =>
     callApi<RiskScore>(
@@ -632,7 +642,7 @@ export const api = {
     return callApi<FailureReport>(`/v1/watch/failures?${query}`);
   },
 
-  // Standards packs (Phase 5).
+  // Standards packs.
   frameworks: () => callApi<FrameworkList>("/v1/standards"),
   standards: (framework: string, windowDays: number) =>
     callApi<StandardsReport>(

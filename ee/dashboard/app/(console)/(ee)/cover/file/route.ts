@@ -1,10 +1,10 @@
 import { downloadFromApi } from "@/lib/api";
+import { UUID } from "@/lib/parse";
 
 // Enterprise: commercial licence, see ee/LICENSE.
 //
 // Downloads a signed claim file (`?claim=<id>`) or a cover's signed
 // statement (`?statement=<cover id>`) from the backend (ADR 0044).
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COMMUNITY = {
   402: "Cover and claims are part of Riskbound Enterprise. This server runs the Community edition.",
 };

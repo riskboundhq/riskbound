@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Clock } from '../../common/clock';
@@ -12,6 +12,8 @@ import {
 import { rowsOf } from '../../db/rows';
 import type { Db } from '../../db/types';
 import type { RateLimiter } from '../limits/rate-limiter';
+import { sha256 } from '../../common/hash';
+import { iso } from '../../common/iso';
 
 export const OPERATOR_SIGNIN = Symbol('OPERATOR_SIGNIN');
 
@@ -116,9 +118,6 @@ export interface Session {
   expires_at: string;
   email: string;
 }
-
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
-const iso = (v: string | Date) => new Date(v).toISOString();
 
 // Sign-in to the operator's console with passkeys (docs/adr/0036).
 //

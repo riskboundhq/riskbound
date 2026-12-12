@@ -10,13 +10,13 @@ import {
   SIGNED_MESSAGE,
   frameworkInfo,
   itemEvidenceStatus,
-  packDigest,
   type EvidenceStatus,
   type SignedPack,
   type StandardsReport,
 } from './pack';
 import { renderReportHtml } from './report-html';
 import type { ControlId, Coverage, Framework } from './types';
+import { signDocument } from '../evidence/sign-document';
 
 export const STANDARDS = Symbol('STANDARDS');
 
@@ -158,24 +158,12 @@ export class StandardsService {
       windowDays,
     );
     if (!this.signer) return { signed: { pack, signature: null }, organisation };
-    const digest = packDigest(pack);
     try {
-      const [signed, key] = await Promise.all([
-        this.signer.sign(digest),
-        this.signer.publicKey(),
-      ]);
       return {
         organisation,
         signed: {
           pack,
-          signature: {
-            signedMessage: SIGNED_MESSAGE,
-            digestSha256: digest.toString('hex'),
-            algorithm: signed.algorithm,
-            keyId: signed.keyId,
-            signature: signed.signature,
-            publicKeyPem: key.publicKeyPem,
-          },
+          signature: await signDocument(this.signer, pack, SIGNED_MESSAGE),
         },
       };
     } catch (err) {

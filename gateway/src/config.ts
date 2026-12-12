@@ -255,7 +255,6 @@ export type GatewayConfig = z.infer<typeof configSchema>;
 export type ToolMapping = z.infer<typeof toolMapping>;
 export type HttpAgent = z.infer<typeof httpAgent>;
 export type ListenConfig = z.infer<typeof listen>;
-export type PassportsConfig = z.infer<typeof passports>;
 export type StdioUpstream = z.infer<typeof stdioUpstream>;
 export type HttpUpstream = z.infer<typeof httpUpstream>;
 export type UpstreamConfig = StdioUpstream | HttpUpstream;

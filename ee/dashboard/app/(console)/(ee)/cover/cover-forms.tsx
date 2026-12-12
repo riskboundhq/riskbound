@@ -15,12 +15,11 @@ import {
   type CoverState,
 } from "@/lib/ee/cover-actions";
 import type { Claim, Cover } from "@/lib/ee/cover";
+import { SELECT_CLASS } from "@/components/ui/field-classes";
 
 // Enterprise: commercial licence, see ee/LICENSE.
 //
 // The forms of the Cover page (ADR 0044).
-
-const SELECT = "h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30";
 
 function Said({ state }: { state: CoverState }) {
   if (state.error) {
@@ -61,7 +60,7 @@ export function CoverForm({ agents }: { agents: string[] }) {
       <div className="grid gap-4 md:grid-cols-3">
         <div className="grid gap-2">
           <Label htmlFor="cover-agent">Agent</Label>
-          <select id="cover-agent" name="agent" required className={SELECT}>
+          <select id="cover-agent" name="agent" required className={SELECT_CLASS}>
             {agents.map((a) => (
               <option key={a} value={a}>
                 {a}
@@ -231,7 +230,7 @@ export function OpenClaimForm({ losses }: { losses: ClaimableLoss[] }) {
     >
       <div className="grid gap-2">
         <Label htmlFor="claim-loss">Loss</Label>
-        <select id="claim-loss" name="loss_id" required className={SELECT}>
+        <select id="claim-loss" name="loss_id" required className={SELECT_CLASS}>
           {losses.map((l) => (
             <option key={l.id} value={l.id}>
               {l.label}

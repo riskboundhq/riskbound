@@ -27,6 +27,8 @@ import {
 } from "@/components/ui/table";
 import { dateTime } from "@/lib/format";
 import type { PeopleRule, Person } from "@/lib/types";
+import { Problem } from "@/components/problem";
+import { SELECT_CLASS } from "@/components/ui/field-classes";
 
 // The people of an organisation who sign in as themselves (ADR 0040).
 
@@ -36,17 +38,7 @@ const ROLES = [
   { value: "admin", label: "Admin: also changes policies, agents, keys and people" },
 ];
 
-const SELECT = "h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30";
 const DANGER = "text-[#ef8597] hover:text-[#ef8597]";
-
-function Problem({ state }: { state: PeopleState }) {
-  if (!state.error) return null;
-  return (
-    <p role="alert" className="text-xs text-destructive">
-      {state.error}
-    </p>
-  );
-}
 
 // A link just made. Emailed on a hosted service, and then nobody else sees
 // it. Otherwise shown this once, for an admin to hand to the person.
@@ -107,7 +99,7 @@ export function AddPersonForm() {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="person-role">Role</Label>
-          <select id="person-role" name="role" defaultValue="viewer" className={SELECT}>
+          <select id="person-role" name="role" defaultValue="viewer" className={SELECT_CLASS}>
             {ROLES.map((r) => (
               <option key={r.value} value={r.value}>
                 {r.label}
@@ -119,7 +111,7 @@ export function AddPersonForm() {
           {pending ? "Adding…" : "Add person"}
         </Button>
       </form>
-      <Problem state={state} />
+      <Problem text={state.error} small />
       {state.link && <MadeLink link={state.link} />}
     </div>
   );
@@ -135,7 +127,7 @@ function RoleSelect({ person }: { person: Person }) {
         aria-label={`Role of ${person.name}`}
         defaultValue={person.role}
         disabled={pending}
-        className={SELECT}
+        className={SELECT_CLASS}
         // A change of role signs the person out, so it is sent at once and
         // the row shows the new role when the page comes back.
         onChange={(e) => e.currentTarget.form?.requestSubmit()}
@@ -144,7 +136,7 @@ function RoleSelect({ person }: { person: Person }) {
         <option value="approver">Approver</option>
         <option value="admin">Admin</option>
       </select>
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </form>
   );
 }
@@ -181,8 +173,8 @@ function PersonActions({ person }: { person: Person }) {
           <input type="hidden" name="id" value={person.id} />
         </ConfirmDialog>
       </div>
-      <Problem state={linkState} />
-      <Problem state={removeState} />
+      <Problem text={linkState.error} small />
+      <Problem text={removeState.error} small />
       {linkState.link && (
         <div className="w-full max-w-md text-left">
           <MadeLink link={linkState.link} />
@@ -218,7 +210,7 @@ function RemovePasskey({ id, label, own }: { id: string; label: string; own: boo
       >
         <input type="hidden" name="id" value={id} />
       </ConfirmDialog>
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </span>
   );
 }
@@ -370,7 +362,7 @@ export function PeopleRuleBox({ rule, person }: { rule: PeopleRule; person: bool
             </ConfirmDialog>
           ))}
       </div>
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </div>
   );
 }

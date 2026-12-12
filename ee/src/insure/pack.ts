@@ -1,5 +1,5 @@
 import { createPublicKey } from 'node:crypto';
-import { canonicalJson, sha256 } from '../../../src/common/hash';
+import { documentDigest } from '../../../src/modules/evidence/sign-document';
 import type {
   EventSigner,
   SignatureAlgorithm,
@@ -40,7 +40,7 @@ export interface SignedPack<T> {
 }
 
 export function packDigest(pack: unknown): string {
-  return sha256(canonicalJson(pack));
+  return documentDigest(pack).toString('hex');
 }
 
 export async function signPack<T>(

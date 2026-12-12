@@ -882,10 +882,12 @@ export class AppModule
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(TRACES) private readonly traces: TracesService,
     @Inject(BILLING) private readonly billing: BillingService,
+    @Inject(CERTIFICATION) private readonly certification: CertificationService,
   ) {}
 
   private purgeTimer: NodeJS.Timeout | null = null;
   private billingTimer: NodeJS.Timeout | null = null;
+  private certificateTimer: NodeJS.Timeout | null = null;
 
   // Every request starts with no tenant. The auth guard binds the tenant of
   // the API key, and row-level security keeps the request to it.
@@ -925,6 +927,14 @@ export class AppModule
         .catch((err) => console.error('trace housekeeping failed', err));
     }, TRACE_PURGE_EVERY_MS);
     this.purgeTimer.unref();
+    // Listed certificates are checked against the standard again, the
+    // stalest first (ADR 0049), so the public directory only ever reads.
+    this.certificateTimer = setInterval(() => {
+      this.certification
+        .recheckListed()
+        .catch((err) => console.error('certificate recheck failed', err));
+    }, TRACE_PURGE_EVERY_MS);
+    this.certificateTimer.unref();
     // Paying organisations' checked actions are reported to Stripe every
     // hour (ADR 0051). Off, and no timer, without the Stripe settings.
     if (this.billing.open) {
@@ -938,6 +948,7 @@ export class AppModule
   async onApplicationShutdown(): Promise<void> {
     if (this.purgeTimer) clearInterval(this.purgeTimer);
     if (this.billingTimer) clearInterval(this.billingTimer);
+    if (this.certificateTimer) clearInterval(this.certificateTimer);
     await this.sealing?.stop();
     await this.pool.end();
     this.redis?.disconnect();

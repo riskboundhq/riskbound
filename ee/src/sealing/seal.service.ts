@@ -106,8 +106,12 @@ export class SealService {
     for (const { id } of due) {
       try {
         seals += (await runWithTenant(id, () => this.sealTenant(id))).sealed.length;
-      } catch {
+      } catch (err) {
         failed += 1;
+        console.warn(
+          `evidence not sealed for an organisation (${id})`,
+          err instanceof Error ? err.message : err,
+        );
       }
     }
     return { tenants: due.length, seals, failed };

@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { listAttackTest, publishAttackTest, runAttackTest, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { listAttackTest, publishAttackTest, runAttackTest } from "@/app/actions/attack-test";
 import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 

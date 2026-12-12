@@ -16,8 +16,8 @@ import {
   type SsoSettingsState,
 } from "@/lib/ee/sso-settings-actions";
 import type { SsoProtocol, SsoSettings } from "@/lib/ee/sso-settings";
+import { SELECT_CLASS } from "@/components/ui/field-classes";
 
-const SELECT = "h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30";
 const CARD = "grid gap-5 rounded-xl border border-border bg-card p-5";
 
 const PROTOCOL_NAME: Record<SsoProtocol, string> = { oidc: "OpenID Connect", saml: "SAML" };
@@ -159,7 +159,7 @@ function Fields({
             name="protocol"
             value={protocol}
             onChange={(e) => setProtocol(e.target.value === "saml" ? "saml" : "oidc")}
-            className={`${SELECT} max-w-xs`}
+            className={`${SELECT_CLASS} max-w-xs`}
           >
             <option value="oidc">OpenID Connect</option>
             <option value="saml">SAML 2.0</option>
@@ -442,7 +442,7 @@ function Fields({
             name="default_role"
             value={defaultRole}
             onChange={(e) => setDefaultRole(e.target.value)}
-            className={`${SELECT} max-w-xs`}
+            className={`${SELECT_CLASS} max-w-xs`}
           >
             {DEFAULT_ROLES.map((r) => (
               <option key={r.value} value={r.value}>
