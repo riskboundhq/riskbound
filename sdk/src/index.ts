@@ -12,6 +12,7 @@ export type {
   CallOptions,
   Decision,
   DecisionStatus,
+  Exposure,
   FailMode,
   GuardOptions,
   GuardResult,

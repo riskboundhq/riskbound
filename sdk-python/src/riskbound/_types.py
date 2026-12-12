@@ -133,6 +133,12 @@ class GuardResult(Generic[T]):
     value: T
 
 
+# What an action reaches outside the organisation if it runs: a customer
+# reads it, anyone can see it, it moves or commits money, or it sends data
+# out.
+Exposure = Literal["customer", "public", "money", "data"]
+
+
 class PassportRef(TypedDict, total=False):
     """A passport an action came on, for the side that admits an outside agent.
 

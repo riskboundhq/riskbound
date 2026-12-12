@@ -21,6 +21,7 @@ from ._tool import OnRefused, ParamsOf, async_tool, sync_tool
 from ._transport import Transport, TransportError, urllib_transport
 from ._types import (
     Decision,
+    Exposure,
     FailMode,
     GuardResult,
     IssuedPassport,
@@ -124,6 +125,7 @@ class _Core:
         screen: Optional[Mapping[str, str]] = None,
         link: Optional[tuple[str, str]] = None,
         passport: Optional[PassportRef] = None,
+        exposes: Optional[Sequence[Exposure]] = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {
             "agent": agent,
@@ -144,6 +146,10 @@ class _Core:
         # again before the policy reads it.
         if passport is not None:
             body["passport"] = dict(passport)
+        # What the tool exposes, when the caller says. An empty list is sent:
+        # it says the tool exposes nothing.
+        if exposes is not None:
+            body["exposure"] = list(exposes)
         return body
 
     def result_body(self, status: str, detail: Optional[str]) -> dict[str, Any]:
@@ -225,15 +231,26 @@ class Riskbound:
         agent: str,
         fail_mode: Optional[FailMode] = None,
         passport: Optional[PassportRef] = None,
+        exposes: Optional[Sequence[Exposure]] = None,
     ) -> Guard:
         """Returns a function that asks Riskbound before running an action.
 
         passport: for the side that admits an outside agent, the passport
         the action came on and where it was shown. Riskbound checks it again
         and blocks the action if it does not check out.
+        exposes: what this tool reaches outside the organisation, when you
+        know: ["customer"] for a reply a customer reads, ["public"] for a
+        post. A policy reads it as `context.exposure`. Left out, Riskbound
+        reads it from the tool's name, which is a guess. An empty list says
+        the tool exposes nothing.
         """
         return Guard(
-            self, tool, agent, _check_guard(agent, fail_mode, self._core), passport=passport
+            self,
+            tool,
+            agent,
+            _check_guard(agent, fail_mode, self._core),
+            passport=passport,
+            exposes=exposes,
         )
 
     def tool(
@@ -243,6 +260,7 @@ class Riskbound:
         agent: str,
         fail_mode: Optional[FailMode] = None,
         passport: Optional[PassportRef] = None,
+        exposes: Optional[Sequence[Exposure]] = None,
         params: Optional[ParamsOf] = None,
         on_refused: Optional[OnRefused] = None,
     ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -259,7 +277,7 @@ class Riskbound:
         says why. A request Riskbound rejects, such as a bad key, is raised.
         """
         return sync_tool(
-            self.guard(tool, agent=agent, fail_mode=fail_mode, passport=passport),
+            self.guard(tool, agent=agent, fail_mode=fail_mode, passport=passport, exposes=exposes),
             params,
             on_refused,
         )
@@ -421,12 +439,14 @@ class Guard:
         fail_mode: FailMode,
         trace: Optional[Trace] = None,
         passport: Optional[PassportRef] = None,
+        exposes: Optional[Sequence[Exposure]] = None,
     ) -> None:
         self._client = client
         self.tool = tool
         self.agent = agent
         self.fail_mode: FailMode = fail_mode
         self._passport = passport
+        self._exposes = exposes
         # Set for a guard made by a run. Each call is then one tool step.
         self._trace = trace
 
@@ -477,6 +497,7 @@ class Guard:
                         screen,
                         link,
                         self._passport,
+                        self._exposes,
                     ),
                 ),
             )
@@ -545,7 +566,13 @@ class Run:
         """Records one step: times the block and notes whether it raised."""
         return self._trace.step(None, kind, name)
 
-    def guard(self, tool: str, *, fail_mode: Optional[FailMode] = None) -> Guard:
+    def guard(
+        self,
+        tool: str,
+        *,
+        fail_mode: Optional[FailMode] = None,
+        exposes: Optional[Sequence[Exposure]] = None,
+    ) -> Guard:
         """A guard whose decisions carry this run.
 
         Each call is recorded as a tool step. It decides exactly as an
@@ -553,7 +580,7 @@ class Run:
         """
         core = self._client._core
         mode = _check_guard(self.agent, fail_mode, core)
-        return Guard(self._client, tool, self.agent, mode, self._trace)
+        return Guard(self._client, tool, self.agent, mode, self._trace, exposes=exposes)
 
     def flush(self) -> None:
         """Sends the steps that are waiting. Never raises."""
@@ -654,10 +681,16 @@ class AsyncRiskbound:
         agent: str,
         fail_mode: Optional[FailMode] = None,
         passport: Optional[PassportRef] = None,
+        exposes: Optional[Sequence[Exposure]] = None,
     ) -> AsyncGuard:
         """See Riskbound.guard."""
         return AsyncGuard(
-            self, tool, agent, _check_guard(agent, fail_mode, self._core), passport=passport
+            self,
+            tool,
+            agent,
+            _check_guard(agent, fail_mode, self._core),
+            passport=passport,
+            exposes=exposes,
         )
 
     def tool(
@@ -667,6 +700,7 @@ class AsyncRiskbound:
         agent: str,
         fail_mode: Optional[FailMode] = None,
         passport: Optional[PassportRef] = None,
+        exposes: Optional[Sequence[Exposure]] = None,
         params: Optional[ParamsOf] = None,
         on_refused: Optional[OnRefused] = None,
     ) -> Callable[[Callable[..., Any]], Callable[..., Coroutine[Any, Any, Any]]]:
@@ -685,7 +719,7 @@ class AsyncRiskbound:
         says why. A request Riskbound rejects, such as a bad key, is raised.
         """
         return async_tool(
-            self.guard(tool, agent=agent, fail_mode=fail_mode, passport=passport),
+            self.guard(tool, agent=agent, fail_mode=fail_mode, passport=passport, exposes=exposes),
             params,
             on_refused,
         )
@@ -817,12 +851,14 @@ class AsyncGuard:
         fail_mode: FailMode,
         trace: Optional[Trace] = None,
         passport: Optional[PassportRef] = None,
+        exposes: Optional[Sequence[Exposure]] = None,
     ) -> None:
         self._client = client
         self.tool = tool
         self.agent = agent
         self.fail_mode: FailMode = fail_mode
         self._passport = passport
+        self._exposes = exposes
         # Set for a guard made by a run. Each call is then one tool step.
         self._trace = trace
 
@@ -911,6 +947,7 @@ class AsyncGuard:
                         screen,
                         link,
                         self._passport,
+                        self._exposes,
                     ),
                 ),
             )
@@ -977,7 +1014,13 @@ class AsyncRun:
         """Records one step: times the block and notes whether it raised."""
         return self._trace.step(None, kind, name)
 
-    def guard(self, tool: str, *, fail_mode: Optional[FailMode] = None) -> AsyncGuard:
+    def guard(
+        self,
+        tool: str,
+        *,
+        fail_mode: Optional[FailMode] = None,
+        exposes: Optional[Sequence[Exposure]] = None,
+    ) -> AsyncGuard:
         """A guard whose decisions carry this run.
 
         Each call is recorded as a tool step. It decides exactly as an
@@ -985,7 +1028,7 @@ class AsyncRun:
         """
         core = self._client._core
         mode = _check_guard(self.agent, fail_mode, core)
-        return AsyncGuard(self._client, tool, self.agent, mode, self._trace)
+        return AsyncGuard(self._client, tool, self.agent, mode, self._trace, exposes=exposes)
 
     async def flush(self) -> None:
         """Sends the steps that are waiting. Never raises."""

@@ -7,6 +7,12 @@ const toolMapping = z.object({
   // Policy param name to argument path, for example
   // { "amount_minor": "amount_cents" } or { "order_id": "order.id" }.
   params: z.record(z.string().min(1)).default({}),
+  // What the tool reaches outside the organisation, when you know: a
+  // customer reads it, anyone can see it, it moves or commits money, or it
+  // sends data out. A policy reads it as `context.exposure`. Left out,
+  // Riskbound reads it from the tool's name, which is a guess. An empty
+  // list says the tool exposes nothing.
+  exposes: z.array(z.enum(['customer', 'public', 'money', 'data'])).optional(),
 });
 
 const toolList = z.array(z.string().min(1));

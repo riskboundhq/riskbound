@@ -3,6 +3,8 @@ import type { ToolMapping } from './config.js';
 export interface DecisionRequest {
   tool: string;
   params: Record<string, unknown>;
+  // What the tool exposes, when the config says. Absent when it does not.
+  exposes?: ToolMapping['exposes'];
 }
 
 // Turns a real MCP call into what policy sees. Every argument is passed as a
@@ -18,7 +20,11 @@ export function toDecisionRequest(
     const value = readPath(args, path);
     if (value !== undefined) params[param] = value;
   }
-  return { tool: mapping?.tool ?? name, params };
+  return {
+    tool: mapping?.tool ?? name,
+    params,
+    ...(mapping?.exposes ? { exposes: mapping.exposes } : {}),
+  };
 }
 
 function readPath(source: Record<string, unknown>, path: string): unknown {

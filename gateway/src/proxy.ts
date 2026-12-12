@@ -554,6 +554,9 @@ export function createGatewayServer(options: GatewayOptions): Server {
         // An outside agent is never let through unchecked.
         failMode: options.passport ? 'closed' : config.riskbound.failMode,
         passport: options.passport,
+        // What the config says this tool exposes. Left out, Riskbound reads
+        // it from the tool's name.
+        exposes: decision.exposes,
       });
 
       const started = performance.now();

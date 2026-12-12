@@ -335,6 +335,20 @@ def test_sends_no_screen_field_unless_asked(server: Server, fake: FakeRiskbound)
     assert "screen" not in ask.body
 
 
+def test_says_what_a_tool_exposes_and_nothing_unless_told(
+    server: Server, fake: FakeRiskbound
+) -> None:
+    riskbound = client(server)
+    riskbound.guard("reply", agent="support-bot", exposes=["customer"])(PARAMS, Action())
+    riskbound.guard("lookup", agent="support-bot", exposes=[])(PARAMS, Action())
+    riskbound.guard("refund", agent="support-bot")(PARAMS, Action())
+    asks = fake.of("POST", "/v1/decisions")
+    assert asks[0].body["exposure"] == ["customer"]
+    # An empty list is sent: it says the tool exposes nothing.
+    assert asks[1].body["exposure"] == []
+    assert "exposure" not in asks[2].body
+
+
 def test_check_result_sends_the_text_and_returns_the_answer(
     server: Server, fake: FakeRiskbound
 ) -> None:

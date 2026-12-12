@@ -55,6 +55,22 @@ to run the action unchecked instead; the result says `outcome="fail_open"`
 and the error goes to `on_error`. Fail-open never applies to a rejected
 request (4xx, `RiskboundRequestError`), and never once a person has been asked.
 
+## Saying what a tool exposes
+
+Tell Riskbound what a tool reaches outside your organisation, so a policy
+can treat it by who will see it and not only by its size:
+
+```python
+reply = riskbound.guard("send_reply", agent="support-bot", exposes=["customer"])
+```
+
+The four kinds are `customer` (a customer reads it), `public` (anyone can see
+it), `money` (it moves or commits money) and `data` (it sends data out). A
+policy reads them as `context.exposure`, for example
+`when { context.exposure.outward }`. Left out, Riskbound reads the kinds from
+the tool's name, which is a guess. An empty list says the tool exposes
+nothing. The `tool` decorator takes the same argument.
+
 ## Reporting the result
 
 After the action runs, the SDK tells Riskbound whether it worked. A raised

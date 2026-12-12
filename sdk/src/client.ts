@@ -206,6 +206,7 @@ export function createRiskbound(options: RiskboundOptions): Riskbound {
           idempotency_key: callOptions.idempotencyKey,
           via,
           screen: callOptions.screen,
+          exposure: guardOptions.exposes,
           run_id: linked?.runId,
           step_id: linked?.stepId,
           passport:

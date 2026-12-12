@@ -406,6 +406,27 @@ describe('guard', () => {
     expect(calls[1]?.body).not.toHaveProperty('screen');
   });
 
+  it('says what a tool exposes, and says nothing unless told', async () => {
+    const { calls, fetchImpl } = backend(() => json(200, decision({})));
+    const riskbound = client(fetchImpl);
+    await riskbound.guard('reply', { agent: 'support-bot', exposes: ['customer'] })(
+      PARAMS,
+      () => 1,
+    );
+    await riskbound.guard('lookup', { agent: 'support-bot', exposes: [] })(
+      PARAMS,
+      () => 1,
+    );
+    await riskbound.guard('refund', { agent: 'support-bot' })(PARAMS, () => 1);
+
+    // Each guarded call also reports its result, so pick out the questions.
+    const asked = calls.filter((c) => c.path === '/v1/decisions');
+    expect(asked[0]?.body).toMatchObject({ exposure: ['customer'] });
+    // An empty list is sent: it says the tool exposes nothing.
+    expect(asked[1]?.body).toMatchObject({ exposure: [] });
+    expect(asked[2]?.body).not.toHaveProperty('exposure');
+  });
+
   it('checkResult sends the text and returns the answer, and throws when it cannot ask', async () => {
     const answer = {
       outcome: 'withhold',

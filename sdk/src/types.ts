@@ -62,10 +62,20 @@ export interface RiskboundOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+// What an action reaches outside the organisation if it runs: a customer
+// reads it, anyone can see it, it moves or commits money, or it sends data
+// out.
+export type Exposure = 'customer' | 'public' | 'money' | 'data';
+
 export interface GuardOptions {
   // The registered name of the agent that is acting.
   agent: string;
   failMode?: FailMode;
+  // What this tool exposes, when you know: `['customer']` for a reply a
+  // customer reads, `['public']` for a post. A policy reads it as
+  // `context.exposure`. Left out, Riskbound reads it from the tool's name,
+  // which is a guess. An empty list says the tool exposes nothing.
+  exposes?: Exposure[];
   // For the side that admits an outside agent: the passport the action
   // came on, and where it was shown. Riskbound checks it again before the
   // policy reads it, and blocks the action if it does not check out. A

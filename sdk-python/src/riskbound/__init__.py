@@ -14,6 +14,7 @@ from ._transport import Transport, TransportError, urllib_transport
 from ._types import (
     Decision,
     DecisionStatus,
+    Exposure,
     FailMode,
     GuardResult,
     IssuedPassport,
@@ -41,6 +42,7 @@ __all__ = [
     "IssuedPassport",
     "Outcome",
     "PassportCheck",
+    "Exposure",
     "PassportRef",
     "ReportResultMode",
     "ResultCheck",
