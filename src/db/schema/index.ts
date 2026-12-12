@@ -112,6 +112,49 @@ export const people = pgTable('people', {
   lockedUntil: timestamp('locked_until', { withTimezone: true, mode: 'date' }),
 });
 
+// Incidents (docs/adr/0050): what went wrong, kept together.
+export const incidents = pgTable('incidents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  title: text('title').notNull(),
+  summary: text('summary'),
+  status: text('status').$type<'open' | 'closed'>().notNull().default('open'),
+  openedAt: timestamp('opened_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+  openedBy: text('opened_by').notNull(),
+  closedAt: timestamp('closed_at', { withTimezone: true, mode: 'date' }),
+  closedBy: text('closed_by'),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+});
+
+export const incidentItems = pgTable('incident_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  incidentId: uuid('incident_id')
+    .notNull()
+    .references(() => incidents.id),
+  kind: text('kind').$type<'decision' | 'loss' | 'cost' | 'note'>().notNull(),
+  decisionId: uuid('decision_id'),
+  lossId: uuid('loss_id'),
+  costKind: text('cost_kind').$type<
+    'response' | 'remediation' | 'compensation' | 'legal' | 'other'
+  >(),
+  amountMinor: bigint('amount_minor', { mode: 'number' }),
+  currency: text('currency'),
+  text: text('text'),
+  addedAt: timestamp('added_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+  addedBy: text('added_by').notNull(),
+});
+
 // Riskbound Certified (docs/adr/0049): a certificate an organisation holds
 // while it meets the published standard.
 export const certificates = pgTable('certificates', {
@@ -541,6 +584,11 @@ export type EventType =
   // A password beside a passkey (docs/adr/0046).
   // What an admin says a tool exposes (docs/adr/0047).
   | 'tool.exposure_set'
+  // Incidents (docs/adr/0050).
+  | 'incident.opened'
+  | 'incident.item_added'
+  | 'incident.closed'
+  | 'incident.reopened'
   // Riskbound Certified (docs/adr/0049).
   | 'certificate.issued'
   | 'certificate.withdrawn'

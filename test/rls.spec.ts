@@ -177,6 +177,15 @@ async function twoTenants() {
         currency, claimed_minor, opened_by)
       select ${tenantId}, c.id, l.id, l.decision_id, '[]'::jsonb, true, 'USD', 100, 'test'
       from c, l`);
+    // incidents and what is in them (ADR 0050).
+    const [incident] = rowsOf<{ id: string }>(
+      await t.appDb.execute(sql`
+        insert into incidents (tenant_id, title, opened_by)
+        values (${tenantId}, 'A wrong reply', 'test') returning id`),
+    );
+    await t.appDb.execute(sql`
+      insert into incident_items (tenant_id, incident_id, kind, text, added_by)
+      values (${tenantId}, ${incident!.id}, 'note', 'What happened', 'test')`);
     // certificates (ADR 0049).
     await t.appDb.execute(sql`
       insert into certificates (tenant_id, public_id, name, domain, standard, statement, signature, issued_by)

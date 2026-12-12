@@ -133,6 +133,60 @@ export interface PendingApproval {
 // What an action reaches outside the organisation (ADR 0047).
 export type Exposure = "customer" | "public" | "money" | "data";
 
+// Incidents (ADR 0050).
+export interface IncidentHead {
+  id: string;
+  title: string;
+  summary: string | null;
+  status: "open" | "closed";
+  openedAt: string;
+  openedBy: string;
+  closedAt: string | null;
+  closedBy: string | null;
+}
+
+export interface IncidentRow extends IncidentHead {
+  decisions: number;
+  losses: number;
+  costs: number;
+  notes: number;
+}
+
+export interface IncidentItem {
+  id: string;
+  kind: "decision" | "loss" | "cost" | "note";
+  addedAt: string;
+  addedBy: string;
+  decision?: {
+    id: string;
+    agent: string;
+    tool: string;
+    outcome: Outcome;
+    status: string;
+    reasons: string[];
+    amountMinor: number | null;
+    currency: string | null;
+    exposure: Exposure[];
+    createdAt: string;
+  } | null;
+  loss?: {
+    id: string;
+    kind: string;
+    agent: string;
+    amountMinor: number;
+    recoveredMinor: number;
+    currency: string;
+    status: string;
+  } | null;
+  cost?: { kind: string; amountMinor: number; currency: string; text: string | null };
+  text?: string | null;
+}
+
+export interface Incident extends IncidentHead {
+  timeline: IncidentItem[];
+  totals: { currency: string; lostMinor: number; recoveredMinor: number; costMinor: number }[];
+}
+
 // GET /v1/certification: where the organisation stands against the
 // Riskbound standard, and its certificate if it holds one (ADR 0049).
 export interface CertificationStatus {

@@ -277,6 +277,8 @@ function severityOf(type: string, p: Record<string, unknown>): FeedSeverity {
   if (type === 'person.sign_in_held') return 'medium';
   // A certificate that lapsed is something an admin should see.
   if (type === 'certificate.lapsed') return 'medium';
+  if (type === 'incident.opened') return 'medium';
+  if (type === 'incident.item_added' || type === 'incident.closed') return 'info';
   if (
     type === 'person.signed_in' ||
     type === 'sso.signed_in' ||
@@ -330,6 +332,14 @@ function summaryOf(type: string, p: Record<string, unknown>): string {
       return `${text(p.email) ?? 'A person'} was removed${by}`;
     case 'person.role_changed':
       return `${text(p.email) ?? 'A person'} went from ${String(p.from)} to ${String(p.to)}${by}`;
+    case 'incident.opened':
+      return `An incident was opened${by}`;
+    case 'incident.closed':
+      return `An incident was closed${by}`;
+    case 'incident.reopened':
+      return `An incident was reopened${by}`;
+    case 'incident.item_added':
+      return `A ${String(p.kind)} was added to an incident${by}`;
     case 'certificate.issued':
       return `A Riskbound certificate was issued to ${text(p.name) ?? 'this organisation'}${by}`;
     case 'certificate.lapsed':
