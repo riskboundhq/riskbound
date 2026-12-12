@@ -271,6 +271,8 @@ function severityOf(type: string, p: Record<string, unknown>): FeedSeverity {
   if (type === 'passport.presented') return p.admitted === false ? 'low' : 'info';
   if (type === 'agent.status_changed') return 'low';
   if (type === 'run.stopped') return 'low';
+  // Many wrong passwords in a row for one person: someone may be guessing.
+  if (type === 'person.sign_in_held') return 'medium';
   if (
     type === 'person.signed_in' ||
     type === 'sso.signed_in' ||
@@ -324,6 +326,10 @@ function summaryOf(type: string, p: Record<string, unknown>): string {
       return `${text(p.email) ?? 'A person'} was removed${by}`;
     case 'person.role_changed':
       return `${text(p.email) ?? 'A person'} went from ${String(p.from)} to ${String(p.to)}${by}`;
+    case 'person.password_set':
+      return `${text(p.email) ?? 'A person'} set a password`;
+    case 'person.sign_in_held':
+      return `Sign-in by password was held for ${text(p.email) ?? 'a person'} after ${String(p.tries)} wrong tries`;
     case 'person.signed_in':
     case 'sso.signed_in':
       return `${text(p.email) ?? 'A person'} signed in`;

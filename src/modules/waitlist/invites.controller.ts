@@ -21,6 +21,8 @@ import {
   type InvitesService,
 } from './invites.service';
 import { LOSSES, windowSchema, type LossesService } from '../losses/losses.service';
+import { opened } from '../people/people.controller';
+import { PEOPLE, type PeopleService } from '../people/people.service';
 import {
   setLimitSchema,
   USAGE,
@@ -103,6 +105,7 @@ export class InvitesController {
   constructor(
     @Inject(INVITES) private readonly invites: InvitesService,
     @Inject(USAGE) private readonly usage: UsageService,
+    @Inject(PEOPLE) private readonly people: PeopleService,
   ) {}
 
   @Get(':token')
@@ -116,7 +119,18 @@ export class InvitesController {
     @Param('token') token: string,
     @Body(new ZodPipe(acceptInviteSchema)) body: AcceptInvite,
   ) {
+    // Checked before anything is made, so a refused password leaves no
+    // organisation behind.
+    if (body.person) {
+      const invite = await this.invites.look(token);
+      this.people.passwordAllowed(body.person.password, invite.email);
+    }
     const made = await this.invites.accept(token, body);
+    // The person who made it becomes its first admin and is signed in, so
+    // nobody has to sign in with the admin key (docs/adr/0046).
+    const session = body.person
+      ? opened(await this.people.addFirst(made.tenant_id, made.email, body.person))
+      : null;
     // Tell the operator's receiver, which can welcome the person. The admin
     // key is never part of it.
     this.usage.notify({
@@ -125,6 +139,6 @@ export class InvitesController {
       name: body.organisation,
       contact_email: made.email,
     });
-    return { tenant_id: made.tenant_id, admin_key: made.admin_key };
+    return { tenant_id: made.tenant_id, admin_key: made.admin_key, session };
   }
 }

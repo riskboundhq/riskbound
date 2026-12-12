@@ -141,9 +141,10 @@ test('first run: a new organisation gets from nothing to a checked action in the
   const fresh = api(adminKey);
   await page.context().clearCookies();
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Newcomer');
   await page.getByLabel('Admin API key').fill(adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 
   // The Overview says what to do, and nothing is done yet.
@@ -234,9 +235,10 @@ test('SSO: an admin sets up sign-in on the settings page', async ({ page }) => {
   );
 
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Admin');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 
   // The link is offered to an admin on a server that runs SSO.

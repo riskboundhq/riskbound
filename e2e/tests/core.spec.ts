@@ -111,9 +111,10 @@ test('3b. a run is traced, sealed, and readable in the dashboard', async ({ page
   expect(JSON.stringify(stored)).not.toContain('where is my refund');
 
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Reviewer');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 
   // It is in the list, and its page shows the steps, the decision and the seal.
@@ -153,9 +154,10 @@ test('3c. text is kept only once an admin turns it on, and a reviewer can read i
   expect(await admin.get(`/v1/runs/${before}/content`)).toEqual([]);
 
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Reviewer');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 
   try {
@@ -238,9 +240,10 @@ test('4. a refund over the limit waits for a person, who approves it in the dash
 
   // A person in finance signs in to the dashboard with the admin key.
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Finance');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 
   // The request is on the approvals page with its amount, and they approve it.
@@ -283,9 +286,10 @@ test('4. a refund over the limit waits for a person, who approves it in the dash
 
 test('4b. the Keys page makes a key, shows it once, and revokes it', async ({ page }) => {
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Admin');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 
   await page.goto('/keys');
@@ -429,9 +433,10 @@ test('5b. an agent blocked again and again raises one alert, which a person reso
   expect(JSON.stringify(alert)).not.toContain(`ord_${t.runId}`);
 
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Admin');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 
   await page.getByRole('link', { name: 'Alerts' }).click();
@@ -523,9 +528,10 @@ test('5d. an alert is handed to the mail receiver for the addresses the organisa
   try {
     // An admin names the address on the Alerts page.
     await page.goto('/login');
+    await page.getByText('Sign in with an admin API key').click();
     await page.getByLabel('Your name').fill('E2E Admin');
     await page.getByLabel('Admin API key').fill(t.adminKey);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in with the key' }).click();
     await expect(page).not.toHaveURL(/\/login/);
     await page.goto('/alerts');
     const form = page.getByTestId('alert-email');
@@ -640,9 +646,10 @@ test('5f. a held action is handed to the mail receiver for the addresses the org
   try {
     // An admin names the address on the Approvals page.
     await page.goto('/login');
+    await page.getByText('Sign in with an admin API key').click();
     await page.getByLabel('Your name').fill('E2E Admin');
     await page.getByLabel('Admin API key').fill(t.adminKey);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in with the key' }).click();
     await expect(page).not.toHaveURL(/\/login/);
     await page.goto('/approvals');
     const form = page.getByTestId('approval-email');
@@ -764,9 +771,10 @@ permit (principal, action == Action::"act", resource == Tool::"lookup_order");
     note: 'e2e replay',
   });
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Admin');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto(`/policies/${stored.version}`);
   const panel = page.getByTestId('policy-replay');
@@ -838,9 +846,10 @@ test('5e. one run is held to its budget and another is stopped from the dashboar
     expect(await refundIn(second, 4)).toMatchObject({ ran: true });
 
     await page.goto('/login');
+    await page.getByText('Sign in with an admin API key').click();
     await page.getByLabel('Your name').fill('E2E Admin');
     await page.getByLabel('Admin API key').fill(t.adminKey);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in with the key' }).click();
     await expect(page).not.toHaveURL(/\/login/);
 
     await page.goto(`/runs/${second.id}`);
@@ -914,9 +923,10 @@ test('5g. the Overview adds up the money in what was checked', async ({ page }) 
   );
 
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Finance');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/');
   const card = page.getByTestId('value-checked');
@@ -939,9 +949,10 @@ test('5h. the attack test tries known attacks on the live policy and changes not
   const before = (await admin.get('/v1/decisions?limit=100')).length;
 
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Security');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/attack-test');
   await page.getByRole('button', { name: /Run (the attack test|it again)/ }).click();
@@ -993,9 +1004,10 @@ test('5i. a person is added, adds a passkey from their link and signs in as them
 
   // An admin, signed in with the key, adds a person.
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Reviewer');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/people');
   const email = `e2e-${Date.now()}@example.com`;
@@ -1034,7 +1046,7 @@ test('5i. a person is added, adds a passkey from their link and signs in as them
   });
   try {
     await theirs.goto(link);
-    await expect(theirs.getByText('you were added to')).toBeVisible();
+    await expect(theirs.getByText('this is for')).toBeVisible();
     if (process.env.E2E_SHOTS) {
       await theirs.screenshot({ path: `${process.env.E2E_SHOTS}/join.png` });
     }
@@ -1077,9 +1089,10 @@ test('5i. a person is added, adds a passkey from their link and signs in as them
       // no longer signs in there. A machine with the key keeps working.
       await page.goto('/agents');
       await expect(page).toHaveURL(/\/login\?person_required/);
+      await page.getByText('Sign in with an admin API key').click();
       await page.getByLabel('Your name').fill('E2E Reviewer');
       await page.getByLabel('Admin API key').fill(t.adminKey);
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await page.getByRole('button', { name: 'Sign in with the key' }).click();
       await expect(page.getByText('Use Sign in with a passkey')).toBeVisible();
       expect((await admin.raw('GET', '/v1/agents')).status).toBe(200);
     } finally {
@@ -1092,6 +1105,92 @@ test('5i. a person is added, adds a passkey from their link and signs in as them
   } finally {
     await context.close();
     // The person is removed, so nothing of this flow is left to sign in.
+    const people = await admin.get('/v1/people');
+    for (const p of people.people as { id: string; email: string }[]) {
+      if (p.email === email) await admin.raw('POST', `/v1/people/${p.id}/remove`, {});
+    }
+  }
+});
+
+test('5i-2. a person sets a password from their link, signs in with it and changes it', async ({
+  browser,
+}) => {
+  const admin = api(t.adminKey);
+  test.skip(
+    !(await hasRoute(admin, '/v1/people/sign-in')),
+    'this server has no sign-in for people',
+  );
+  const state = await admin.get('/v1/people/sign-in');
+  test.skip(!state.available, 'this server has no dashboard address set');
+  test.skip(!state.password, 'this server has no passwords');
+
+  const email = `e2e-pw-${Date.now()}@example.com`;
+  const added = await admin.post('/v1/people', {
+    email,
+    name: 'Pia Password',
+    role: 'admin',
+  });
+  const link: string = added.link.url;
+  expect(link).toMatch(/\/join\/rbj_/);
+  const first = 'a first long password';
+  const second = 'a second long password';
+
+  const context = await browser.newContext();
+  const theirs = await context.newPage();
+  try {
+    // The link sets a password and signs the person in.
+    await theirs.goto(link);
+    await expect(theirs.getByText('Set a password')).toBeVisible();
+    const join = theirs.getByTestId('join-password');
+    await join.getByLabel('Password', { exact: true }).fill(first);
+    await join.getByLabel('The same password again').fill(first);
+    if (process.env.E2E_SHOTS) {
+      await theirs.screenshot({ path: `${process.env.E2E_SHOTS}/join-password.png` });
+    }
+    await join.getByRole('button', { name: 'Set the password and sign in' }).click();
+    await expect(theirs).not.toHaveURL(/\/join|\/login/);
+    await expect(theirs.getByText(`Pia Password <${email}>`)).toBeVisible();
+
+    // They change it on the People page, giving the current one.
+    await theirs.goto('/people');
+    const mine = theirs.getByTestId('my-password');
+    await expect(mine).toContainText('You have a password');
+    await mine.getByLabel('Current password').fill(first);
+    await mine.getByLabel('Password', { exact: true }).fill(second);
+    await mine.getByLabel('The same password again').fill(second);
+    await mine.getByRole('button', { name: 'Change password' }).click();
+    await expect(mine).toContainText('Your password is saved');
+
+    // Signed out, the old password is refused and the new one signs in.
+    await theirs.getByRole('button', { name: 'Sign out' }).click();
+    await expect(theirs).toHaveURL(/\/login/);
+    if (process.env.E2E_SHOTS) {
+      await theirs.screenshot({ path: `${process.env.E2E_SHOTS}/login.png` });
+    }
+    const form = theirs.getByTestId('password-sign-in');
+    await form.getByLabel('Email address').fill(email);
+    await form.getByLabel('Password').fill(first);
+    await form.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(form.getByRole('alert')).toContainText(
+      'email address or the password is wrong',
+    );
+    await form.getByLabel('Password').fill(second);
+    await form.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(theirs).not.toHaveURL(/\/login/);
+    await expect(theirs.getByText(`Pia Password <${email}>`)).toBeVisible();
+
+    // The forgot page says what this server can do. It sends no email here.
+    const forgot = await context.newPage();
+    await forgot.goto('/forgot');
+    await expect(forgot.getByText('Forgot your password')).toBeVisible();
+    if (state.reset_by_email) {
+      await expect(forgot.getByTestId('forgot-form')).toBeVisible();
+    } else {
+      await expect(forgot.getByTestId('forgot-no-email')).toBeVisible();
+    }
+    await forgot.close();
+  } finally {
+    await context.close();
     const people = await admin.get('/v1/people');
     for (const p of people.people as { id: string; email: string }[]) {
       if (p.email === email) await admin.raw('POST', `/v1/people/${p.id}/remove`, {});
@@ -1170,9 +1269,10 @@ test('5k. a loss is recorded against the decision it came from, and the price re
   expect(ran).toBeTruthy();
 
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Finance');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/losses');
   const form = page.getByTestId('record-loss');
@@ -1257,9 +1357,10 @@ test('5l. a cover comes into force, and a claim on it is checked against the rec
   );
 
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Finance');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/cover');
   await expect(page.getByRole('note')).toContainText('does not give this guarantee');
@@ -1388,9 +1489,10 @@ test('5m. requirements are set, published and read, and a report is listed', asy
   );
 
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Security');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/passports');
 

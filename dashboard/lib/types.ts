@@ -761,6 +761,8 @@ export interface Person {
   createdAt: string;
   createdBy: string;
   passkeys: { id: string; label: string | null; createdAt: string; lastUsedAt: string | null }[];
+  // Whether the person has set a password. Absent on an older server.
+  hasPassword?: boolean;
   // Whether a link to add a passkey is still waiting to be used.
   linkWaiting: boolean;
 }

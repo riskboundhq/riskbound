@@ -14,6 +14,7 @@ import {
   ConflictError,
   DomainError,
   ForbiddenError,
+  InvalidInputError,
   NotFoundError,
   UnauthenticatedError,
 } from '../../common/errors';
@@ -38,6 +39,13 @@ import {
 } from '../auth/dashboard-sso';
 import type { EventLog } from '../decisions/event-log';
 import type { RateLimiter } from '../limits/rate-limiter';
+import {
+  hashPassword,
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  spendTime,
+  verifyPassword,
+} from './password';
 
 export const PEOPLE = Symbol('PEOPLE');
 
@@ -57,6 +65,15 @@ export const MAX_PEOPLE = 200;
 export const MAX_PASSKEYS = 10;
 // The most link emails one organisation is sent in an hour.
 export const LINK_EMAILS_AN_HOUR = 20;
+// Wrong passwords in a row before sign-in by password is held for a person,
+// and for how long (docs/adr/0046).
+export const PASSWORD_TRIES = 5;
+export const PASSWORD_HOLD_MINUTES = 15;
+// The most password sign-ins tried for one address in a quarter of an
+// hour, right or wrong, and the most new links one address can ask for in
+// an hour.
+export const PASSWORD_TRIES_A_QUARTER = 20;
+export const FORGOT_AN_HOUR = 3;
 
 const role = z.enum(PERSON_ROLES);
 const token = z.string().min(20).max(200);
@@ -91,6 +108,43 @@ export const peopleRuleSchema = z.object({
   actor: z.string().trim().min(1).max(120).optional(),
 });
 export type PeopleRule = z.infer<typeof peopleRuleSchema>;
+
+const email = z.string().trim().toLowerCase().email().max(254);
+const newPassword = z
+  .string()
+  .min(PASSWORD_MIN, `must be at least ${PASSWORD_MIN} characters`)
+  .max(PASSWORD_MAX);
+
+export const passwordSignInSchema = z.object({
+  email,
+  password: z.string().min(1).max(PASSWORD_MAX),
+});
+export type PasswordSignIn = z.infer<typeof passwordSignInSchema>;
+
+export const linkPasswordSchema = z.object({ link_token: token, password: newPassword });
+export type LinkPassword = z.infer<typeof linkPasswordSchema>;
+
+export const forgotSchema = z.object({ email });
+export type Forgot = z.infer<typeof forgotSchema>;
+
+export const myPasswordSchema = z.object({
+  // Needed when the person already has a password.
+  current_password: z.string().min(1).max(PASSWORD_MAX).optional(),
+  new_password: newPassword,
+});
+export type MyPassword = z.infer<typeof myPasswordSchema>;
+
+// The first person of a new organisation: its admin, with a password.
+export const firstPersonSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .refine((v) => !/https?:|www\.|\/\//i.test(v), 'must not contain a web address'),
+  password: newPassword,
+});
+export type FirstPerson = z.infer<typeof firstPersonSchema>;
 
 export const linkTokenSchema = z.object({ link_token: token });
 export type LinkTokenBody = z.infer<typeof linkTokenSchema>;
@@ -128,6 +182,16 @@ export class NotSetUpError extends DomainError {
   }
 }
 
+export class TooManyTriesError extends DomainError {
+  constructor() {
+    super(
+      'too_many_tries',
+      'Too many tries. Wait a quarter of an hour and try again',
+      429,
+    );
+  }
+}
+
 export class LastAdminError extends DomainError {
   constructor() {
     super(
@@ -151,6 +215,8 @@ export interface PersonView {
     createdAt: string;
     lastUsedAt: string | null;
   }[];
+  // Whether the person has set a password. Never the password.
+  hasPassword: boolean;
   // Whether a link to add a passkey is still waiting to be used.
   linkWaiting: boolean;
 }
@@ -219,6 +285,12 @@ export class PeopleService {
 
   get available(): boolean {
     return this.rp !== null;
+  }
+
+  // Whether a person who forgot their password can be emailed a new link
+  // by this server. Where it cannot, an admin makes the link.
+  get canEmailLinks(): boolean {
+    return this.rp !== null && Boolean(this.deps.receiver);
   }
 
   private site(): { origin: string; id: string } {
@@ -324,6 +396,7 @@ export class PeopleService {
           createdAt: iso(k.createdAt),
           lastUsedAt: k.lastUsedAt ? iso(k.lastUsedAt) : null,
         })),
+      hasPassword: p.passwordHash !== null,
       linkWaiting: links.some((l) => l.personId === p.id && l.expiresAt > now),
     }));
   }
@@ -390,6 +463,7 @@ export class PeopleService {
         createdAt: iso(person.createdAt),
         createdBy: person.createdBy,
         passkeys: [],
+        hasPassword: false,
         linkWaiting: true,
       },
       link,
@@ -423,6 +497,8 @@ export class PeopleService {
     tenantId: string,
     person: { id: string; email: string; name: string },
     actor: string,
+    // Why the link is made: a person was added, or forgot their password.
+    why: 'invited' | 'reset' = 'invited',
   ): Promise<MadeLink> {
     const site = this.site();
     const now = this.deps.clock();
@@ -462,7 +538,7 @@ export class PeopleService {
         tenantId,
         type: 'person.link_made',
         decisionId: null,
-        payload: { person_id: person.id, email: person.email, actor },
+        payload: { person_id: person.id, email: person.email, actor, why },
       });
       const [tenant] = await tx
         .select({ name: tenants.name })
@@ -471,7 +547,7 @@ export class PeopleService {
       return tenant?.name ?? '';
     });
     const url = `${site.origin}/join/${made}`;
-    const emailed = await this.email(tenantId, {
+    const emailed = await this.email(tenantId, why, {
       to: person.email,
       name: person.name,
       organisation,
@@ -485,7 +561,11 @@ export class PeopleService {
   // Hands a link to the operator's receiver to be emailed. False when there
   // is none, the cap is reached or it did not take it: the caller then shows
   // the link to the admin, so a person is never left without one.
-  private async email(tenantId: string, body: Record<string, string>): Promise<boolean> {
+  private async email(
+    tenantId: string,
+    why: 'invited' | 'reset',
+    body: Record<string, string>,
+  ): Promise<boolean> {
     const receiver = this.deps.receiver;
     if (!receiver) return false;
     const within = await this.deps.limiter.hit(
@@ -501,7 +581,11 @@ export class PeopleService {
           'content-type': 'application/json',
           authorization: `Bearer ${receiver.secret}`,
         },
-        body: JSON.stringify({ type: 'person.invited', tenant_id: tenantId, ...body }),
+        body: JSON.stringify({
+          type: why === 'reset' ? 'person.password_reset' : 'person.invited',
+          tenant_id: tenantId,
+          ...body,
+        }),
         redirect: 'error',
         signal: AbortSignal.timeout(8000),
       });
@@ -700,7 +784,7 @@ export class PeopleService {
     }
   }
 
-  // Admins who hold at least one passkey.
+  // Admins who hold at least one passkey, or a password.
   private async adminsWhoCanSignIn(
     db: Db,
     tenantId: string,
@@ -715,7 +799,7 @@ export class PeopleService {
           eq(people.role, 'admin'),
           isNull(people.removedAt),
           exceptPersonId ? sql`${people.id} <> ${exceptPersonId}` : undefined,
-          sql`exists (select 1 from ${personPasskeys} where ${personPasskeys.personId} = ${people.id} and ${personPasskeys.removedAt} is null)`,
+          sql`(${people.passwordHash} is not null or exists (select 1 from ${personPasskeys} where ${personPasskeys.personId} = ${people.id} and ${personPasskeys.removedAt} is null))`,
         ),
       );
     return row?.n ?? 0;
@@ -942,7 +1026,8 @@ export class PeopleService {
     tx: Db,
     tenantId: string,
     person: { id: string; email: string; name: string; role: PersonRole },
-    passkeyId: string,
+    // The passkey that opened it, or null when a password did.
+    passkeyId: string | null,
     now: Date,
   ): Promise<OpenedSession> {
     const made = `rb_person_${randomBytes(32).toString('base64url')}`;
@@ -967,6 +1052,7 @@ export class PeopleService {
         session_id: row!.id,
         person_id: person.id,
         passkey_id: passkeyId,
+        method: passkeyId ? 'passkey' : 'password',
         email: person.email,
         name: person.name,
         role: person.role,
@@ -1030,6 +1116,297 @@ export class PeopleService {
           isNull(personSessions.revokedAt),
         ),
       );
+  }
+
+  // ---- Passwords (docs/adr/0046). A person may hold a password beside a
+  // passkey, or in place of one.
+
+  // Refuses a password that is the person's own address.
+  passwordAllowed(password: string, personEmail: string): void {
+    if (password.trim().toLowerCase() === personEmail.toLowerCase()) {
+      throw new InvalidInputError('The password must not be your email address');
+    }
+  }
+
+  private async checkNewPassword(password: string, personEmail: string): Promise<string> {
+    this.passwordAllowed(password, personEmail);
+    return hashPassword(password);
+  }
+
+  // Signs a person in with their address and password. Every refusal reads
+  // the same, so a stranger learns nothing about which addresses are here.
+  async signInWithPassword(input: PasswordSignIn): Promise<OpenedSession> {
+    const refused = () =>
+      new UnauthenticatedError('The email address or the password is wrong');
+    const within = await this.deps.limiter.hit(
+      `person-password:${sha256(input.email)}`,
+      PASSWORD_TRIES_A_QUARTER,
+      900,
+    );
+    if (!within) throw new TooManyTriesError();
+
+    const found = rowsOf<{
+      id: string;
+      tenant_id: string;
+      email: string;
+      name: string;
+      role: PersonRole;
+      password_hash: string | null;
+      failed_sign_ins: number;
+      locked_until: string | Date | null;
+    }>(
+      await this.deps.db.execute(
+        sql`select * from riskbound_find_people_by_email(${input.email})`,
+      ),
+    );
+    const now = this.deps.clock();
+    let checked = false;
+    for (const row of found) {
+      if (!row.password_hash) continue;
+      // Held after too many wrong tries: not checked at all until it ends.
+      if (row.locked_until && new Date(row.locked_until).getTime() > now.getTime()) {
+        continue;
+      }
+      checked = true;
+      const tenantId = row.tenant_id;
+      if (!(await verifyPassword(input.password, row.password_hash))) {
+        await this.wrongPassword(tenantId, row.id, row.email, now);
+        continue;
+      }
+      if (await runWithTenant(tenantId, () => this.deps.ssoRequired(tenantId))) {
+        throw new SsoRequiredError(
+          'This organisation signs in with SSO. A password does not sign in here',
+        );
+      }
+      return runWithTenant(tenantId, () =>
+        this.deps.db.transaction(async (tx) => {
+          await tx
+            .update(people)
+            .set({ failedSignIns: 0, lockedUntil: null })
+            .where(and(eq(people.tenantId, tenantId), eq(people.id, row.id)));
+          return this.openSession(tx, tenantId, row, null, now);
+        }),
+      );
+    }
+    if (!checked) await spendTime(input.password);
+    throw refused();
+  }
+
+  // Counts a wrong password, and holds sign-in by password for the person
+  // once there have been too many in a row.
+  private async wrongPassword(
+    tenantId: string,
+    personId: string,
+    personEmail: string,
+    now: Date,
+  ): Promise<void> {
+    const until = new Date(now.getTime() + PASSWORD_HOLD_MINUTES * 60 * 1000);
+    await runWithTenant(tenantId, () =>
+      this.deps.db.transaction(async (tx) => {
+        const [after] = await tx
+          .update(people)
+          .set({
+            failedSignIns: sql`${people.failedSignIns} + 1`,
+            lockedUntil: sql`case when ${people.failedSignIns} + 1 >= ${PASSWORD_TRIES} then ${until.toISOString()}::timestamptz else ${people.lockedUntil} end`,
+          })
+          .where(and(eq(people.tenantId, tenantId), eq(people.id, personId)))
+          .returning({ failed: people.failedSignIns });
+        if (after && after.failed === PASSWORD_TRIES) {
+          await this.deps.eventLog.append(tx, now, {
+            tenantId,
+            type: 'person.sign_in_held',
+            decisionId: null,
+            payload: {
+              person_id: personId,
+              email: personEmail,
+              tries: PASSWORD_TRIES,
+              until: until.toISOString(),
+            },
+          });
+        }
+      }),
+    );
+  }
+
+  // Writes a new password for a person and says so in the record. Their
+  // other sessions end, so a stolen one does not outlive the change.
+  private async storePassword(
+    tx: Db,
+    tenantId: string,
+    person: { id: string; email: string },
+    hash: string,
+    how: 'link' | 'signed_in' | 'first',
+    now: Date,
+    keepSessionId?: string,
+  ): Promise<void> {
+    await tx
+      .update(people)
+      .set({
+        passwordHash: hash,
+        passwordSetAt: now,
+        failedSignIns: 0,
+        lockedUntil: null,
+      })
+      .where(and(eq(people.tenantId, tenantId), eq(people.id, person.id)));
+    await tx
+      .update(personSessions)
+      .set({ revokedAt: now })
+      .where(
+        and(
+          eq(personSessions.tenantId, tenantId),
+          eq(personSessions.personId, person.id),
+          isNull(personSessions.revokedAt),
+          keepSessionId ? sql`${personSessions.id} <> ${keepSessionId}` : undefined,
+        ),
+      );
+    await this.deps.eventLog.append(tx, now, {
+      tenantId,
+      type: 'person.password_set',
+      decisionId: null,
+      payload: { person_id: person.id, email: person.email, how },
+    });
+  }
+
+  // Uses a link to set a password: a first one, or a new one after it was
+  // forgotten. The person is signed in.
+  async setPasswordWithLink(input: LinkPassword): Promise<OpenedSession> {
+    const row = await this.link(input.link_token);
+    const hash = await this.checkNewPassword(input.password, row.email);
+    const linkHash = sha256(input.link_token);
+    const tenantId = row.tenant_id;
+    const now = this.deps.clock();
+    return runWithTenant(tenantId, () =>
+      this.deps.db.transaction(async (tx) => {
+        const used = await tx
+          .update(personTokens)
+          .set({ usedAt: now })
+          .where(
+            and(
+              eq(personTokens.tenantId, tenantId),
+              eq(personTokens.tokenHash, linkHash),
+              eq(personTokens.kind, 'link'),
+              isNull(personTokens.usedAt),
+            ),
+          )
+          .returning({ personId: personTokens.personId });
+        if (used.length !== 1) {
+          throw new LinkGoneError('This link has already been used');
+        }
+        const [person] = await tx
+          .select()
+          .from(people)
+          .where(
+            and(
+              eq(people.tenantId, tenantId),
+              eq(people.id, row.person_id),
+              isNull(people.removedAt),
+            ),
+          );
+        if (!person) throw new LinkGoneError('This link no longer works');
+        await this.storePassword(tx, tenantId, person, hash, 'link', now);
+        return this.openSession(tx, tenantId, person, null, now);
+      }),
+    );
+  }
+
+  // A signed-in person sets or changes their own password. One who already
+  // has a password must give it. Their other browsers are signed out.
+  async setMyPassword(
+    tenantId: string,
+    person: Person,
+    input: MyPassword,
+  ): Promise<void> {
+    const row = await this.person(tenantId, person.subject);
+    if (row.passwordHash) {
+      const right =
+        input.current_password !== undefined &&
+        (await verifyPassword(input.current_password, row.passwordHash));
+      if (!right) {
+        throw new ForbiddenError('wrong_password', 'The current password is wrong');
+      }
+    }
+    const hash = await this.checkNewPassword(input.new_password, row.email);
+    const now = this.deps.clock();
+    await this.deps.db.transaction((tx) =>
+      this.storePassword(tx, tenantId, row, hash, 'signed_in', now, person.sessionId),
+    );
+  }
+
+  // Someone says they forgot their password. Where this server can email,
+  // each person with that address is sent a new link; anyone else is told
+  // nothing. It always answers the same, and it never says whether the
+  // address is known.
+  async forgot(input: Forgot): Promise<void> {
+    if (!this.rp || !this.deps.receiver) return;
+    const within = await this.deps.limiter.hit(
+      `person-forgot:${sha256(input.email)}`,
+      FORGOT_AN_HOUR,
+      3600,
+    );
+    if (!within) return;
+    const found = rowsOf<{ id: string; tenant_id: string; email: string; name: string }>(
+      await this.deps.db.execute(
+        sql`select * from riskbound_find_people_by_email(${input.email})`,
+      ),
+    );
+    for (const row of found) {
+      const tenantId = row.tenant_id;
+      try {
+        await runWithTenant(tenantId, async () => {
+          if (await this.deps.ssoRequired(tenantId)) return;
+          await this.makeLink(tenantId, row, 'the person, by "forgot password"', 'reset');
+        });
+      } catch {
+        // One organisation's failure must not show in the answer.
+      }
+    }
+  }
+
+  // The first person of a new organisation: its admin, with a password, so
+  // nobody has to sign in with the admin key. Called once, when the
+  // organisation is made.
+  async addFirst(
+    tenantId: string,
+    personEmail: string,
+    input: FirstPerson,
+  ): Promise<OpenedSession> {
+    const hash = await this.checkNewPassword(input.password, personEmail);
+    const now = this.deps.clock();
+    return runWithTenant(tenantId, () =>
+      this.deps.db.transaction(async (tx) => {
+        const [count] = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(people)
+          .where(eq(people.tenantId, tenantId));
+        if ((count?.n ?? 0) > 0)
+          throw new ConflictError('This organisation has people already');
+        const [row] = await tx
+          .insert(people)
+          .values({
+            tenantId,
+            email: personEmail.toLowerCase(),
+            name: input.name,
+            role: 'admin',
+            createdAt: now,
+            createdBy: 'the person who made the organisation',
+          })
+          .returning();
+        await this.deps.eventLog.append(tx, now, {
+          tenantId,
+          type: 'person.added',
+          decisionId: null,
+          payload: {
+            person_id: row!.id,
+            email: row!.email,
+            name: row!.name,
+            role: row!.role,
+            actor: 'the person who made the organisation',
+          },
+        });
+        await this.storePassword(tx, tenantId, row!, hash, 'first', now);
+        return this.openSession(tx, tenantId, row!, null, now);
+      }),
+    );
   }
 
   // ---- Adding a passkey: with a link, or signed in.
