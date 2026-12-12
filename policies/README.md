@@ -14,6 +14,7 @@ one, change the limits, and load it into Riskbound.
 | [access](access/)                 | `grant_access`, `revoke_access`                              | Admin grants, agents granting to themselves, long grants                                     |
 | [cloud-spend](cloud-spend/)       | `provision_resource`                                         | Costly resources, GPUs, unknown regions                                                      |
 | [code-execution](code-execution/) | `run_code`                                                   | Code outside a sandbox, known dangerous commands                                             |
+| [outward](outward/)               | `send_reply`, `publish_post`, and two limits for every tool  | Promises, admissions and abuse in what a person outside will read                            |
 | [coding-agents](coding-agents/)   | `shell`, `read_file`, `edit_file`, `web_fetch`, `web_search` | Claude Code and other coding agents: deletes, force pushes, publishing, secrets, credentials |
 
 Three templates model whole support desks, for the industries where agents
@@ -49,8 +50,8 @@ person instead of blocking it (see `cloud-spend`).
 
 The params a guard sends become `context`. Riskbound adds keys of its own,
 which a request cannot overwrite: `context.tool`, `context.agent`,
-`context.spent_today_minor`, `context.behaviour`, `context.screening` and
-`context.run`.
+`context.spent_today_minor`, `context.behaviour`, `context.screening`,
+`context.exposure` and `context.run`.
 
 ### `context.behaviour`: what is normal for this agent
 
@@ -85,21 +86,47 @@ forbid (principal, action == Action::"act", resource)
 when { !context.behaviour.available };
 ```
 
+### `context.exposure`: who the action reaches
+
+Riskbound says what each action exposes outside your organisation
+(docs/adr/0047). Your code states it with `exposes` on the guard, or on the
+tool in the gateway's config. Otherwise it is read from the tool's name,
+which is a guess. It is always present:
+
+| Key                                   | Type    | Meaning                                                                              |
+| ------------------------------------- | ------- | ------------------------------------------------------------------------------------ |
+| `customer`, `public`, `money`, `data` | boolean | A customer reads it, anyone can see it, it moves or commits money, it sends data out |
+| `outward`                             | boolean | A customer or the public                                                             |
+| `any`                                 | boolean | Any of the four                                                                      |
+| `known`                               | boolean | False when nothing was stated and the name said nothing                              |
+| `source`                              | string  | `stated`, `guessed` or `none`                                                        |
+
+```cedar
+// A promise to someone outside waits for a person, whatever the tool.
+@id("outward-wording-needs-a-person")
+forbid (principal, action == Action::"act", resource)
+when { context.exposure.outward && context.screening.wording };
+```
+
+The `outward` template uses it.
+
 ### `context.screening`: what the action carries
 
 Content screening reads every string in the params, and any text the caller
 sends to be screened, and says what it found (docs/adr/0027). It never
 decides; a policy can. It is always present, so reading it never errors:
 
-| Key                                                                                        | Type    | Meaning                                            |
-| ------------------------------------------------------------------------------------------ | ------- | -------------------------------------------------- |
-| `any`                                                                                      | boolean | Something was found                                |
-| `secrets`, `pii`, `injection`                                                              | boolean | Something of that group was found                  |
-| `secret_private_key`, `secret_cloud_key`, `secret_api_token`, `secret_jwt`                 | boolean | Which secret                                       |
-| `pii_email`, `pii_phone`, `pii_card`, `pii_iban`, `pii_ssn`                                | boolean | Which personal data                                |
-| `injection_override`, `injection_system_prompt`, `injection_role`, `injection_hidden_text` | boolean | Which injected wording                             |
-| `findings`                                                                                 | number  | How many matches in all                            |
-| `truncated`                                                                                | boolean | True if some text was too long or too deep to read |
+| Key                                                                                        | Type    | Meaning                                                              |
+| ------------------------------------------------------------------------------------------ | ------- | -------------------------------------------------------------------- |
+| `any`                                                                                      | boolean | A secret, personal data or injected wording was found                |
+| `secrets`, `pii`, `injection`                                                              | boolean | Something of that group was found                                    |
+| `secret_private_key`, `secret_cloud_key`, `secret_api_token`, `secret_jwt`                 | boolean | Which secret                                                         |
+| `pii_email`, `pii_phone`, `pii_card`, `pii_iban`, `pii_ssn`                                | boolean | Which personal data                                                  |
+| `injection_override`, `injection_system_prompt`, `injection_role`, `injection_hidden_text` | boolean | Which injected wording                                               |
+| `wording`                                                                                  | boolean | The text makes a promise, admits fault or is abusive (docs/adr/0048) |
+| `wording_commitment`, `wording_admission`, `wording_abuse`                                 | boolean | Which of the three                                                   |
+| `findings`                                                                                 | number  | How many matches of secrets, personal data and injected wording      |
+| `truncated`                                                                                | boolean | True if some text was too long or too deep to read                   |
 
 ```cedar
 // A secret never leaves, whatever the tool.

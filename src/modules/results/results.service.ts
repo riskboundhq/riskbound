@@ -132,7 +132,8 @@ export class ResultsService {
     let outcome: ResultCheck['outcome'] = 'withhold';
     let reasons: string[] = [];
     try {
-      const screening = screen({}, input.text);
+      // A result is text the agent receives: a promise in it is not ours.
+      const screening = screen({}, input.text, { wording: false });
       if (input.truncated) screening.truncated = true;
       findings = screening.findings;
       record = screeningRecord(screening);

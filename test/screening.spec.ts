@@ -184,7 +184,7 @@ describe('screening in the pipeline', () => {
     const d = await t.refund(4_000, { order_id: 'ord_1', note: `key ${AWS_KEY}` });
     expect(d.outcome).toBe('allow');
     expect((await stored(t, d.id)).screening).toMatchObject({
-      method: 's1',
+      method: 's2',
       findings: [{ code: 'secret_cloud_key', where: 'params.note', count: 1 }],
     });
   });

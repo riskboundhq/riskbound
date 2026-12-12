@@ -71,6 +71,7 @@ describe('policy templates', () => {
       'email',
       'food-delivery',
       'marketplace',
+      'outward',
       'payments',
       'purchases',
       'records',

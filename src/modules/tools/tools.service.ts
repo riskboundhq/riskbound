@@ -134,7 +134,7 @@ export class ToolsService {
 
     const injectionIn = (description: string | undefined): string[] =>
       description
-        ? screen({}, { description })
+        ? screen({}, { description }, { wording: false })
             .findings.map((f) => f.code)
             .filter((c) => c.startsWith('injection_'))
         : [];
