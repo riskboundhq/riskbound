@@ -6,6 +6,17 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.19.0 (2026-12-12)
+
+### Added
+
+- The Attack test page shows a badge for a published report, as a shield or a strip, for a dark or a light page, with a snippet to copy onto your own website. The badge is drawn from the report each time, and turns grey if the report is taken down. It needs `RISKBOUND_VERIFIED_URL` to be set.
+- A person can sign in with an email address and a password, beside a passkey. A link sets it, five wrong tries hold it for 15 minutes, and a forgotten one is mended by a new link. A new organisation's maker becomes its first admin. Only a hash is kept. See ADR 0046.
+
+### Changed
+
+- The dashboard now says that a published attack test and published requirements are on a public page that search engines may list, not only shown to people who hold the link. Take one down to remove it.
+
 ## 0.18.0 (2026-12-11)
 
 ### Added
