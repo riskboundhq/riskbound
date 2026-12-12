@@ -34,6 +34,12 @@ export default defineConfig({
     },
     { name: 'gateway', testMatch: /gateway\.spec\.ts/, dependencies: ['setup'] },
     { name: 'optional', testMatch: /optional\.spec\.ts/, dependencies: ['setup'] },
+    // Takes the README's screenshots. Skips itself unless asked to run.
+    {
+      name: 'readme',
+      testMatch: /readme-shots\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
   ],
   // The real dashboard, built by src/run.ts, pointed at the API under test.
   // Skipped when E2E_DASHBOARD_URL names one that is already running.

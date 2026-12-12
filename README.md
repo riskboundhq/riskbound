@@ -135,7 +135,7 @@ signs in unless the organisation turns that off. The screenshots show demo
 data.
 
 <p align="center">
-  <img src="docs/assets/dashboard-overview.webp" alt="The dashboard overview: kill switch, approvals waiting, the last 24 hours and the evidence chain" width="100%">
+  <img src="docs/assets/dashboard-overview.webp" alt="The dashboard overview: the four steps from connect to cover, the kill switch, approvals waiting, the last 24 hours and the evidence chain" width="100%">
 </p>
 
 | Approvals | Risk score per agent |
