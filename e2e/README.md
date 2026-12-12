@@ -114,3 +114,18 @@ npm run e2e
   each need only that.
 - CI runs this in `.github/workflows/e2e.yml`: nightly and by hand, not on
   every push.
+
+## The README's screenshots
+
+`tests/readme-shots.spec.ts` takes the three dashboard screenshots the main
+README shows, from a tenant of its own with demo data. It skips itself
+unless `E2E_README_SHOTS` names a folder:
+
+```bash
+npm run stack:up
+E2E_README_SHOTS=/some/folder npx playwright test --project=readme
+npm run stack:down
+```
+
+Then turn each PNG into the `.webp` of the same name under `docs/assets/`,
+for example with `cwebp -q 86`.
