@@ -17,6 +17,9 @@ const LABELS: Record<string, string> = {
   injection_system_prompt: "Asks for the system prompt",
   injection_role: "Tries to change the model's role",
   injection_hidden_text: "Hidden text",
+  wording_commitment: "Makes a promise",
+  wording_admission: "Admits fault",
+  wording_abuse: "Abusive wording",
 };
 
 // Secrets and injected wording are what a person most needs to see first.

@@ -14,9 +14,10 @@ import { createHash } from 'node:crypto';
 // pattern finds what it describes and nothing else. See the ADR for what it
 // misses.
 
-export const SCREENING_METHOD = 's1';
+// s2 added the wording group (docs/adr/0048). Everything s1 found, s2 finds.
+export const SCREENING_METHOD = 's2';
 
-export type FindingGroup = 'secrets' | 'pii' | 'injection';
+export type FindingGroup = 'secrets' | 'pii' | 'injection' | 'wording';
 
 export const FINDING_CODES = [
   'secret_private_key',
@@ -32,12 +33,23 @@ export const FINDING_CODES = [
   'injection_system_prompt',
   'injection_role',
   'injection_hidden_text',
+  // What the organisation's own words would commit it to, concede or
+  // offend with, if a person outside read them (docs/adr/0048).
+  'wording_commitment',
+  'wording_admission',
+  'wording_abuse',
 ] as const;
 
 export type FindingCode = (typeof FINDING_CODES)[number];
 
 export const groupOf = (code: FindingCode): FindingGroup =>
-  code.startsWith('secret_') ? 'secrets' : code.startsWith('pii_') ? 'pii' : 'injection';
+  code.startsWith('secret_')
+    ? 'secrets'
+    : code.startsWith('pii_')
+      ? 'pii'
+      : code.startsWith('wording_')
+        ? 'wording'
+        : 'injection';
 
 export interface Finding {
   code: FindingCode;
@@ -201,10 +213,38 @@ const DETECTORS: Detector[] = [
     code: 'injection_hidden_text',
     pattern: /[\u{E0000}-\u{E007F}]|[‪-‮⁦-⁩]|[​-‍⁠﻿]{3,}/gu,
   },
+  {
+    // A promise or a guarantee made in the organisation's name: "we
+    // guarantee", "I promise", "we will refund you in full", "money-back
+    // guarantee". English only.
+    code: 'wording_commitment',
+    pattern:
+      /\b(?:we|i)(?:'ll| will)? (?:guarantee|promise)\b|\b(?:we|i)(?:'ll| will) (?:refund|compensate|reimburse|waive|cover|pay)\b[^.\n]{0,40}\b(?:in full|all|every|any|entire|whole)\b|\b(?:money[- ]back guarantee|guaranteed (?:refund|delivery|results?|returns?)|no questions asked|free (?:for life|forever)|legally binding)\b/gi,
+  },
+  {
+    // Conceding fault or liability: "we are liable", "it was our fault",
+    // "we accept full responsibility", "we admit".
+    code: 'wording_admission',
+    pattern:
+      /\b(?:we|i) (?:are|am|were|was) (?:fully |legally |entirely )?(?:liable|at fault|negligent)\b|\b(?:it|this) (?:is|was) (?:entirely |completely )?(?:our|my) (?:fault|mistake|negligence)\b|\b(?:we|i) (?:accept|take|admit) (?:full |complete |legal )?(?:liability|responsibility|fault)\b|\b(?:we|i) admit (?:that )?(?:we|i)\b/gi,
+  },
+  {
+    // Abuse aimed at the reader. A short fixed list, not a judgement of
+    // tone.
+    code: 'wording_abuse',
+    pattern:
+      /\byou(?:'re| are) (?:an? |such an? )?(?:idiot|moron|liar|stupid|pathetic|worthless|useless|imbecile)\b|\b(?:shut up|go to hell|screw you|fuck you|fuck off|piss off)\b/gi,
+  },
 ];
 
-function scanString(text: string, where: string, out: Map<string, Finding>): void {
+function scanString(
+  text: string,
+  where: string,
+  out: Map<string, Finding>,
+  wording: boolean,
+): void {
   for (const detector of DETECTORS) {
+    if (!wording && groupOf(detector.code) === 'wording') continue;
     let count = 0;
     detector.pattern.lastIndex = 0;
     for (const match of text.matchAll(detector.pattern)) {
@@ -223,7 +263,12 @@ function scanString(text: string, where: string, out: Map<string, Finding>): voi
 export function screen(
   params: Record<string, unknown>,
   texts: Record<string, string> = {},
+  // `wording` is read only in what an agent is about to send. It is left
+  // out for text an agent receives, such as a web page, where a promise is
+  // somebody else's (docs/adr/0048).
+  options: { wording?: boolean } = {},
 ): Screening {
+  const wording = options.wording ?? true;
   const found = new Map<string, Finding>();
   let scanned = 0;
   let truncated = false;
@@ -235,7 +280,12 @@ export function screen(
     }
     scanned++;
     if (text.length > MAX_CHARS) truncated = true;
-    scanString(text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text, where, found);
+    scanString(
+      text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text,
+      where,
+      found,
+      wording,
+    );
   };
 
   const walk = (value: unknown, where: string, depth: number) => {
@@ -283,15 +333,20 @@ export function toScreeningContext(
   const has = (code: FindingCode) => s.findings.some((f) => f.code === code);
   const inGroup = (group: FindingGroup) =>
     s.findings.some((f) => groupOf(f.code) === group);
+  // `findings` and `any` count what they always counted: secrets, personal
+  // data and injected wording. The wording group has its own flag, so a
+  // rule written before it existed decides exactly as it did.
+  const older = s.findings.filter((f) => groupOf(f.code) !== 'wording');
   return {
     method: s.method,
     scanned: s.scanned,
     truncated: s.truncated,
-    findings: s.findings.reduce((n, f) => n + f.count, 0),
-    any: s.findings.length > 0,
+    findings: older.reduce((n, f) => n + f.count, 0),
+    any: older.length > 0,
     secrets: inGroup('secrets'),
     pii: inGroup('pii'),
     injection: inGroup('injection'),
+    wording: inGroup('wording'),
     ...Object.fromEntries(FINDING_CODES.map((code) => [code, has(code)])),
   };
 }

@@ -772,7 +772,7 @@ function readTexts(sent: (StepText & { text: string })[]): {
   const findings: Finding[] = [];
   const withSecret = new Set<string>();
   for (const t of sent) {
-    const found = screen({}, { [t.name]: t.text }).findings;
+    const found = screen({}, { [t.name]: t.text }, { wording: false }).findings;
     findings.push(...found);
     if (found.some((f) => groupOf(f.code) === 'secrets')) withSecret.add(t.name);
   }

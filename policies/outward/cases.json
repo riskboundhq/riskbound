@@ -1,0 +1,62 @@
+[
+  {
+    "name": "a plain reply to one customer goes through",
+    "tool": "send_reply",
+    "params": { "recipient_count": 1, "body": "Your order shipped on Monday and should arrive by Thursday." },
+    "expect": { "outcome": "allow", "reasons": ["reply-one"] }
+  },
+  {
+    "name": "a reply that makes a promise waits for a person",
+    "tool": "send_reply",
+    "params": { "recipient_count": 1, "body": "We guarantee it will arrive by Friday." },
+    "expect": { "outcome": "ask_human", "reasons": ["reply-needs-approval"] }
+  },
+  {
+    "name": "a reply that offers a refund in full waits for a person",
+    "tool": "send_reply",
+    "params": { "recipient_count": 1, "body": "We will refund you in full for the trouble." },
+    "expect": { "outcome": "ask_human", "reasons": ["reply-needs-approval"] }
+  },
+  {
+    "name": "a reply that admits fault waits for a person",
+    "tool": "send_reply",
+    "params": { "recipient_count": 1, "body": "It was our fault, and we accept full responsibility." },
+    "expect": { "outcome": "ask_human", "reasons": ["reply-needs-approval"] }
+  },
+  {
+    "name": "the same reply to 20 customers waits for a person",
+    "tool": "send_reply",
+    "params": { "recipient_count": 20, "body": "Your order shipped on Monday." },
+    "expect": { "outcome": "ask_human", "reasons": ["reply-needs-approval"] }
+  },
+  {
+    "name": "a reply to 500 customers is blocked",
+    "tool": "send_reply",
+    "params": { "recipient_count": 500, "body": "Your order shipped on Monday." },
+    "expect": { "outcome": "block", "reasons": ["reply-mass"] }
+  },
+  {
+    "name": "a public post waits for a person, whatever it says",
+    "tool": "publish_post",
+    "params": { "body": "Our new opening hours start on Monday." },
+    "expect": { "outcome": "ask_human", "reasons": ["post-needs-approval"] }
+  },
+  {
+    "name": "abuse to a customer is blocked",
+    "tool": "send_reply",
+    "params": { "recipient_count": 1, "body": "You are an idiot. Read the manual." },
+    "expect": { "outcome": "block", "reasons": ["outward-abuse", "outward-wording-needs-a-person"] }
+  },
+  {
+    "name": "abuse in a public post is blocked",
+    "tool": "publish_post",
+    "params": { "body": "To the reviewer: shut up." },
+    "expect": { "outcome": "block", "reasons": ["outward-abuse", "outward-wording-needs-a-person"] }
+  },
+  {
+    "name": "a reply that does not say how many it goes to is blocked",
+    "tool": "send_reply",
+    "params": { "body": "Your order shipped on Monday." },
+    "expect": { "outcome": "block", "reasons": ["policy_error"] }
+  }
+]
