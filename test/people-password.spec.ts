@@ -50,7 +50,7 @@ async function addPerson(role: 'viewer' | 'approver' | 'admin' = 'approver') {
 }
 
 // A person who has set a password with their link.
-async function withPassword(role: 'viewer' | 'approver' | 'admin' = 'approver') {
+async function joined(role: 'viewer' | 'approver' | 'admin' = 'approver') {
   const added = await addPerson(role);
   const res = await call('POST', '/v1/people/links/password', {
     body: { link_token: added.link, password: GOOD },
@@ -104,7 +104,7 @@ describe('setting a password with a link', () => {
   });
 
   it('keeps a hash and never the password', async () => {
-    const p = await withPassword();
+    const p = await joined();
     const [row] = rowsOf<{ password_hash: string }>(
       await h.db.execute(sql`select password_hash from people where id = ${p.id}`),
     );
@@ -142,7 +142,7 @@ describe('setting a password with a link', () => {
 
 describe('signing in with a password', () => {
   it('takes the right password, whatever the case of the address', async () => {
-    const p = await withPassword();
+    const p = await joined();
     const res = await signIn(p.email.toUpperCase(), GOOD);
     expect(res.status).toBe(200);
     expect(res.body.person.email).toBe(p.email);
@@ -151,7 +151,7 @@ describe('signing in with a password', () => {
   });
 
   it('says the same thing for a wrong password, an unknown address and a person with none', async () => {
-    const p = await withPassword();
+    const p = await joined();
     const none = await addPerson();
     const wrong = await signIn(p.email, 'not the password at all');
     const unknown = await signIn('nobody-here@example.com', GOOD);
@@ -163,7 +163,7 @@ describe('signing in with a password', () => {
   });
 
   it('is held after too many wrong tries, even for the right password, then let go', async () => {
-    const p = await withPassword();
+    const p = await joined();
     for (let i = 0; i < PASSWORD_TRIES; i += 1) {
       expect((await signIn(p.email, 'wrong wrong wrong')).status).toBe(401);
     }
@@ -186,13 +186,13 @@ describe('signing in with a password', () => {
   });
 
   it('does not sign in a person who was removed', async () => {
-    const p = await withPassword();
+    const p = await joined();
     expect((await asAdmin('POST', `/v1/people/${p.id}/remove`, {})).status).toBe(204);
     expect((await signIn(p.email, GOOD)).status).toBe(401);
   });
 
   it('signs in to the organisation whose password it is, when two share an address', async () => {
-    const p = await withPassword();
+    const p = await joined();
     // The same address in another organisation, with another password.
     const [other] = rowsOf<{ id: string }>(
       await h.db.execute(
@@ -216,7 +216,7 @@ describe('signing in with a password', () => {
 
 describe('a signed-in person', () => {
   it('changes their password with the current one, and their other browsers are signed out', async () => {
-    const p = await withPassword('admin');
+    const p = await joined('admin');
     const other = (await signIn(p.email, GOOD)).body.token as string;
     const wrong = await call('POST', '/v1/people/me/password', {
       key: p.token,
@@ -251,7 +251,7 @@ describe('a signed-in person', () => {
 
 describe('a forgotten password', () => {
   it('answers the same for any address, and sends nothing where no link can be emailed', async () => {
-    const p = await withPassword();
+    const p = await joined();
     const known = await call('POST', '/v1/people/password/forgot', {
       body: { email: p.email },
     });
@@ -267,7 +267,7 @@ describe('a forgotten password', () => {
   });
 
   it('on a hosted service a new link is emailed, and it sets a new password', async () => {
-    const p = await withPassword();
+    const p = await joined();
     const sent: Record<string, string>[] = [];
     const service = new PeopleService({
       db: h.app.get<Db>(DB),

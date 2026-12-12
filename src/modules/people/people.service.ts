@@ -1318,9 +1318,9 @@ export class PeopleService {
   ): Promise<void> {
     const row = await this.person(tenantId, person.subject);
     if (row.passwordHash) {
-      const right =
-        input.current_password !== undefined &&
-        (await verifyPassword(input.current_password, row.passwordHash));
+      // A missing current password is checked like a wrong one: an empty
+      // string matches no hash.
+      const right = await verifyPassword(input.current_password ?? '', row.passwordHash);
       if (!right) {
         throw new ForbiddenError('wrong_password', 'The current password is wrong');
       }
