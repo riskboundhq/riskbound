@@ -58,9 +58,10 @@ Every decision says what the action exposes, and a policy can read it.
   call, not what the tool does with it.
 - **It says who is reached, not what is said.** Whether the words damage
   the organisation is a different question, for screening.
-- **The SDKs and the gateway do not send it yet.** Until they do, a
-  caller states it by calling the API with the field, and everything else
-  is read from the name.
+- **It is stated for a tool, not for a call.** Both SDKs take `exposes`
+  on a guard and on `tool()`, and the gateway takes it for a tool in its
+  config. A tool that sometimes reaches a customer and sometimes does not
+  is stated as reaching one.
 - **There is no per-tool setting by an admin yet.** A wrong guess cannot
   be corrected in the dashboard; it is corrected by the caller stating it.
 - **Decisions made before this have no exposure,** and are not matched by
@@ -74,5 +75,7 @@ Every decision says what the action exposes, and a policy can read it.
   build the same context, so they see the guess a real decision would.
 - `GET /v1/decisions` takes `exposure` as a filter and returns the kinds
   on each row.
-- Next: the SDKs and the gateway send it, an admin sets it per tool, and
-  screening looks for wording that commits the organisation.
+- Both SDKs send it from `exposes` on a guard, and the gateway from
+  `exposes` on a tool in its config.
+- Next: an admin sets it per tool in the dashboard, and screening looks
+  for wording that commits the organisation.

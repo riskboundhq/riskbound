@@ -46,6 +46,25 @@ action does not run. Pass `failMode: "open"` to a guard to run the action
 unchecked instead. A rejected request, such as a bad key, is never treated as
 unavailable.
 
+## Saying what a tool exposes
+
+Tell Riskbound what a tool reaches outside your organisation, so a policy
+can treat it by who will see it and not only by its size:
+
+```ts
+const reply = riskbound.guard('send_reply', {
+  agent: 'support-bot',
+  exposes: ['customer'],
+});
+```
+
+The four kinds are `customer` (a customer reads it), `public` (anyone can see
+it), `money` (it moves or commits money) and `data` (it sends data out). A
+policy reads them as `context.exposure`, for example
+`when { context.exposure.outward }`. Left out, Riskbound reads the kinds from
+the tool's name, which is a guess. An empty list says the tool exposes
+nothing. `tool()` takes the same option.
+
 ## Reporting the result
 
 After the action runs, the SDK tells Riskbound whether it worked. By default the

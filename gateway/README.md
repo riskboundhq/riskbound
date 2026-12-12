@@ -74,18 +74,18 @@ config, or if Riskbound cannot say.
 }
 ```
 
-| Field                 | Meaning                                                                                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `agent`               | The registered agent this gateway acts for over stdio. Not used over HTTP                                                                                                                              |
-| `riskbound.baseUrl`   | The Riskbound backend                                                                                                                                                                                  |
-| `riskbound.apiKeyEnv` | Environment variable holding the gateway key, in both modes. Default `RISKBOUND_API_KEY`. Never put the key in the file                                                                                |
-| `riskbound.failMode`  | `closed` (default): if Riskbound cannot be reached, the tool is not called                                                                                                                             |
-| `upstream`            | The real tool server. Either `command` (with `args`, `env`, `cwd`) to start it, where `${NAME}` in `env` is read from the gateway's environment, or `url` (with `headers`) to connect to it. See below |
-| `readOnlyTools`       | Tools forwarded without a check. Keep it to lookups                                                                                                                                                    |
-| `allowedTools`        | Optional. The only tools the agent sees and may call. Read-only tools must be listed too. Any other tool is refused by the gateway, without asking Riskbound or calling the tool                       |
-| `listen`              | Optional. Serve MCP over HTTP instead of stdio. See below                                                                                                                                              |
-| `traces`              | Optional. Records each tool call as a step of a run. On by default, with hashes only. See below                                                                                                        |
-| `tools`               | Optional per tool: the name policy sees, and params copied from arguments (dot paths work)                                                                                                             |
+| Field                 | Meaning                                                                                                                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `agent`               | The registered agent this gateway acts for over stdio. Not used over HTTP                                                                                                                                                                  |
+| `riskbound.baseUrl`   | The Riskbound backend                                                                                                                                                                                                                      |
+| `riskbound.apiKeyEnv` | Environment variable holding the gateway key, in both modes. Default `RISKBOUND_API_KEY`. Never put the key in the file                                                                                                                    |
+| `riskbound.failMode`  | `closed` (default): if Riskbound cannot be reached, the tool is not called                                                                                                                                                                 |
+| `upstream`            | The real tool server. Either `command` (with `args`, `env`, `cwd`) to start it, where `${NAME}` in `env` is read from the gateway's environment, or `url` (with `headers`) to connect to it. See below                                     |
+| `readOnlyTools`       | Tools forwarded without a check. Keep it to lookups                                                                                                                                                                                        |
+| `allowedTools`        | Optional. The only tools the agent sees and may call. Read-only tools must be listed too. Any other tool is refused by the gateway, without asking Riskbound or calling the tool                                                           |
+| `listen`              | Optional. Serve MCP over HTTP instead of stdio. See below                                                                                                                                                                                  |
+| `traces`              | Optional. Records each tool call as a step of a run. On by default, with hashes only. See below                                                                                                                                            |
+| `tools`               | Optional per tool: the name policy sees, params copied from arguments (dot paths work), and `exposes`, what the tool reaches outside your organisation (`customer`, `public`, `money`, `data`), which a policy reads as `context.exposure` |
 
 With no mapping, a tool is checked under its own name and its arguments are
 the params.

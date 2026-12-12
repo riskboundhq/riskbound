@@ -21,7 +21,10 @@ decision goes into a signed log.
 5. **Send every param the policy reads.** A missing one blocks the call.
 6. **Leave `failMode` alone.** The default fails closed. Set `"open"`
    only if the user asks for it in words.
-7. **The agent's key comes from the environment.** Never write a key into
+7. **Say what a tool exposes when you know.** Pass `exposes` to the guard:
+   `customer` for a message a customer reads, `public` for a post, `money`
+   for a payment or refund, `data` for an export. Do not understate it.
+8. **The agent's key comes from the environment.** Never write a key into
    code, a config file or a prompt. Never give an agent an admin key.
 
 ## TypeScript

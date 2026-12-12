@@ -137,6 +137,28 @@ describe('mapping', () => {
     });
   });
 
+  it('carries what a tool exposes, and nothing when the config does not say', () => {
+    const stated = toDecisionRequest(
+      'send_reply',
+      {},
+      { params: {}, exposes: ['customer'] },
+    );
+    expect(stated.exposes).toEqual(['customer']);
+    // An empty list is kept: it says the tool exposes nothing.
+    expect(toDecisionRequest('t', {}, { params: {}, exposes: [] }).exposes).toEqual([]);
+    expect(toDecisionRequest('t', {}, { params: {} })).not.toHaveProperty('exposes');
+    expect(toDecisionRequest('t', {}, undefined)).not.toHaveProperty('exposes');
+  });
+
+  it('refuses a kind of exposure that is not one of the four', () => {
+    expect(() =>
+      parseConfig({ ...minimal, tools: { t: { exposes: ['everyone'] } } }),
+    ).toThrow(ConfigError);
+    expect(
+      parseConfig({ ...minimal, tools: { t: { exposes: ['public', 'money'] } } }).tools.t,
+    ).toMatchObject({ exposes: ['public', 'money'] });
+  });
+
   it('leaves out a mapped param whose argument is missing', () => {
     const request = toDecisionRequest('t', {}, { params: { amount_minor: 'amount' } });
     expect(request.params).toEqual({});
