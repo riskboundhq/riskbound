@@ -133,6 +133,56 @@ export const billingAccounts = pgTable('billing_accounts', {
     .defaultNow(),
 });
 
+// The cover programme (docs/adr/0052): who joined, on what terms, and
+// what they claimed.
+export const programmeEnrolments = pgTable('programme_enrolments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  status: text('status').$type<'enrolled' | 'left'>().notNull().default('enrolled'),
+  provider: text('provider').notNull(),
+  termsVersion: text('terms_version').notNull(),
+  termsUrl: text('terms_url').notNull(),
+  capMinor: bigint('cap_minor', { mode: 'number' }).notNull(),
+  currency: text('currency').notNull(),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true, mode: 'date' }).notNull(),
+  acceptedBy: text('accepted_by').notNull(),
+  leftAt: timestamp('left_at', { withTimezone: true, mode: 'date' }),
+  leftBy: text('left_by'),
+});
+
+export interface ProgrammeCheck {
+  key: string;
+  ok: boolean;
+  detail: string;
+}
+
+export const programmeClaims = pgTable('programme_claims', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  enrolmentId: uuid('enrolment_id')
+    .notNull()
+    .references(() => programmeEnrolments.id),
+  incidentId: uuid('incident_id').notNull(),
+  amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+  currency: text('currency').notNull(),
+  status: text('status')
+    .$type<'submitted' | 'approved' | 'declined' | 'paid' | 'withdrawn'>()
+    .notNull()
+    .default('submitted'),
+  checks: jsonb('checks').$type<ProgrammeCheck[]>().notNull(),
+  submittedAt: timestamp('submitted_at', { withTimezone: true, mode: 'date' }).notNull(),
+  submittedBy: text('submitted_by').notNull(),
+  decidedMinor: bigint('decided_minor', { mode: 'number' }),
+  decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'date' }),
+  decidedBy: text('decided_by'),
+  reason: text('reason'),
+  paidAt: timestamp('paid_at', { withTimezone: true, mode: 'date' }),
+});
+
 // Incidents (docs/adr/0050): what went wrong, kept together.
 export const incidents = pgTable('incidents', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -607,6 +657,13 @@ export type EventType =
   | 'tool.exposure_set'
   // Billing (docs/adr/0051).
   | 'billing.changed'
+  // The cover programme (docs/adr/0052).
+  | 'programme.enrolled'
+  | 'programme.left'
+  | 'programme.claim_submitted'
+  | 'programme.claim_withdrawn'
+  | 'programme.claim_decided'
+  | 'programme.claim_paid'
   // Incidents (docs/adr/0050).
   | 'incident.opened'
   | 'incident.item_added'

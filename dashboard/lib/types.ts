@@ -143,6 +143,54 @@ export interface Billing {
   canManage: boolean;
 }
 
+// GET /v1/programme (ADR 0052).
+export interface ProgrammeCheck {
+  key: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface ProgrammeClaim {
+  id: string;
+  incidentId: string;
+  amountMinor: number;
+  currency: string;
+  status: "submitted" | "approved" | "declined" | "paid" | "withdrawn";
+  checks: ProgrammeCheck[];
+  submittedAt: string;
+  submittedBy: string;
+  decidedMinor: number | null;
+  decidedAt: string | null;
+  reason: string | null;
+  paidAt: string | null;
+}
+
+export interface Programme {
+  open: boolean;
+  note: string;
+  offer?: {
+    provider: string;
+    capMinor: number;
+    currency: string;
+    termsVersion: string;
+    termsUrl: string;
+  } | null;
+  eligibility?: { eligible: boolean; checks: ProgrammeCheck[] };
+  enrolment?: {
+    provider: string;
+    termsVersion: string;
+    termsUrl: string;
+    capMinor: number;
+    currency: string;
+    acceptedAt: string;
+    acceptedBy: string;
+    yearEnds: string;
+    usedMinor: number;
+    remainingMinor: number;
+  } | null;
+  claims?: ProgrammeClaim[];
+}
+
 // Incidents (ADR 0050).
 export interface IncidentHead {
   id: string;

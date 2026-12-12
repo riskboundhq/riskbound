@@ -125,6 +125,20 @@ jobs:
           USAGE_ALERT_WEBHOOK_URL: ${{ vars.USAGE_ALERT_WEBHOOK_URL }}
           ALERT_WEBHOOK_URL: ${{ vars.ALERT_WEBHOOK_URL }}
           ALERT_WEBHOOK_SECRET: ${{ secrets.ALERT_WEBHOOK_SECRET }}
+          # Optional. Billing through Stripe (docs/adr/0051). Off unless the
+          # two secrets and the price are all set.
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          STRIPE_PRICE_ID: ${{ vars.STRIPE_PRICE_ID }}
+          STRIPE_METER_EVENT: ${{ vars.STRIPE_METER_EVENT || 'checked_actions' }}
+          # Optional. The cover programme (docs/adr/0052). Off unless it is
+          # on and the provider, the cap and the terms are all set.
+          COVER_PROGRAMME: ${{ vars.COVER_PROGRAMME || 'off' }}
+          COVER_PROGRAMME_PROVIDER: ${{ vars.COVER_PROGRAMME_PROVIDER }}
+          COVER_PROGRAMME_CAP_MINOR: ${{ vars.COVER_PROGRAMME_CAP_MINOR }}
+          COVER_PROGRAMME_CURRENCY: ${{ vars.COVER_PROGRAMME_CURRENCY || 'USD' }}
+          COVER_PROGRAMME_TERMS_VERSION: ${{ vars.COVER_PROGRAMME_TERMS_VERSION }}
+          COVER_PROGRAMME_TERMS_URL: ${{ vars.COVER_PROGRAMME_TERMS_URL }}
           # Optional. The operator's key, for the waitlist and invites (docs/adr/0023).
           RISKBOUND_OPERATOR_KEY: ${{ secrets.RISKBOUND_OPERATOR_KEY }}
         run: |
@@ -194,6 +208,16 @@ jobs:
             echo "ALERT_WEBHOOK_URL=$ALERT_WEBHOOK_URL"
             echo "ALERT_WEBHOOK_SECRET=$ALERT_WEBHOOK_SECRET"
             echo "RISKBOUND_OPERATOR_KEY=$RISKBOUND_OPERATOR_KEY"
+            echo "STRIPE_SECRET_KEY=$STRIPE_SECRET_KEY"
+            echo "STRIPE_WEBHOOK_SECRET=$STRIPE_WEBHOOK_SECRET"
+            echo "STRIPE_PRICE_ID=$STRIPE_PRICE_ID"
+            echo "STRIPE_METER_EVENT=$STRIPE_METER_EVENT"
+            echo "COVER_PROGRAMME=$COVER_PROGRAMME"
+            echo "COVER_PROGRAMME_PROVIDER='$COVER_PROGRAMME_PROVIDER'"
+            echo "COVER_PROGRAMME_CAP_MINOR=$COVER_PROGRAMME_CAP_MINOR"
+            echo "COVER_PROGRAMME_CURRENCY=$COVER_PROGRAMME_CURRENCY"
+            echo "COVER_PROGRAMME_TERMS_VERSION=$COVER_PROGRAMME_TERMS_VERSION"
+            echo "COVER_PROGRAMME_TERMS_URL=$COVER_PROGRAMME_TERMS_URL"
             echo "SSO_CLIENT_SECRETS='$SSO_CLIENT_SECRETS'"
             echo "SSO_REDIRECT_URIS=$SSO_REDIRECT_URIS"
             echo "DASHBOARD_URL=$DASHBOARD_URL"

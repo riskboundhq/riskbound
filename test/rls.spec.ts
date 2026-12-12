@@ -190,6 +190,18 @@ async function twoTenants() {
     await t.appDb.execute(sql`
       insert into incident_items (tenant_id, incident_id, kind, text, added_by)
       values (${tenantId}, ${incident!.id}, 'note', 'What happened', 'test')`);
+    // the cover programme (ADR 0052).
+    const [enrolment] = rowsOf<{ id: string }>(
+      await t.appDb.execute(sql`
+        insert into programme_enrolments
+          (tenant_id, provider, terms_version, terms_url, cap_minor, currency, accepted_at, accepted_by)
+        values (${tenantId}, 'A provider', '1', 'https://example.test/terms', 100000, 'USD', now(), 'test')
+        returning id`),
+    );
+    await t.appDb.execute(sql`
+      insert into programme_claims
+        (tenant_id, enrolment_id, incident_id, amount_minor, currency, checks, submitted_at, submitted_by)
+      values (${tenantId}, ${enrolment!.id}, ${incident!.id}, 5000, 'USD', '[]'::jsonb, now(), 'test')`);
     // certificates (ADR 0049).
     await t.appDb.execute(sql`
       insert into certificates (tenant_id, public_id, name, domain, standard, statement, signature, issued_by)

@@ -26,6 +26,7 @@ import type {
   DecisionRow,
   Incident,
   IncidentRow,
+  Programme,
   Exposure,
   ToolExposure,
   Edition,
@@ -369,6 +370,25 @@ export const api = {
   billing: () => callApi<Billing>("/v1/billing").catch(() => null),
   billingLink: (kind: "checkout" | "portal", actor: string) =>
     callApi<{ url: string }>(`/v1/billing/${kind}`, { method: "POST", body: { actor } }),
+  // The cover programme (ADR 0052). Null on a server from before it.
+  programme: () => callApi<Programme>("/v1/programme").catch(() => null),
+  enrolInProgramme: (version: string, actor: string) =>
+    callApi<Programme>("/v1/programme/enrol", {
+      method: "POST",
+      body: { accept_terms_version: version, actor },
+    }),
+  leaveProgramme: (actor: string) =>
+    callApi<Programme>("/v1/programme/leave", { method: "POST", body: { actor } }),
+  claimUnderProgramme: (incidentId: string, amountMinor: number, actor: string) =>
+    callApi<unknown>("/v1/programme/claims", {
+      method: "POST",
+      body: { incident_id: incidentId, amount_minor: amountMinor, actor },
+    }),
+  withdrawProgrammeClaim: (id: string, actor: string) =>
+    callApi<Programme>(`/v1/programme/claims/${encodeURIComponent(id)}/withdraw`, {
+      method: "POST",
+      body: { actor },
+    }),
   // Incidents (ADR 0050). Null on a server from before them.
   incidents: () =>
     callApi<{ incidents: IncidentRow[] }>("/v1/incidents?limit=100")
