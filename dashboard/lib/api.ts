@@ -358,6 +358,11 @@ export const api = {
     callApi<{ person: Person | null }>("/v1/people/me")
       .then((r) => r.person)
       .catch(() => null),
+  setMyPassword: (password: string, current?: string) =>
+    callApi<void>("/v1/people/me/password", {
+      method: "POST",
+      body: { new_password: password, current_password: current },
+    }),
   addPerson: (email: string, name: string, role: Role, actor: string) =>
     callApi<{ person: Person; link: PersonLink }>("/v1/people", {
       method: "POST",

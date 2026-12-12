@@ -45,7 +45,7 @@ export function LoginForm({ next }: { next?: "/setup" }) {
         </p>
       )}
       <Button type="submit" size="lg" disabled={pending}>
-        {pending ? "Checking…" : "Sign in"}
+        {pending ? "Checking…" : "Sign in with the key"}
       </Button>
     </form>
   );

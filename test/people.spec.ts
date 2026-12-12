@@ -506,7 +506,11 @@ describe('where the dashboard address is not set', () => {
 
   it('nobody adds a person or signs in with a passkey', async () => {
     const state = await httpCall(off.baseUrl, 'GET', '/v1/people/sign-in');
-    expect(state.body).toEqual({ available: false });
+    expect(state.body).toEqual({
+      available: false,
+      password: true,
+      reset_by_email: false,
+    });
     const options = await httpCall(off.baseUrl, 'POST', '/v1/people/sign-in/options');
     expect(options.status).toBe(409);
     expect(options.body.code).toBe('not_set_up');

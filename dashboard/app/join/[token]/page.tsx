@@ -3,14 +3,16 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { JoinWithPasskey } from "@/components/passkey";
+import { JoinWithPassword } from "@/components/password";
 import { ApiError, callWithKey } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 
-// Where a person lands from the link an admin sent them: they add a passkey
-// and are signed in (ADR 0040). The link works once.
+// Where a person lands from the link an admin sent them, or one they asked
+// for after forgetting a password: they set a password or add a passkey,
+// and are signed in (ADR 0040, ADR 0046). The link works once.
 
 export const metadata: Metadata = {
-  title: "Add a passkey",
+  title: "Set up your sign-in",
   robots: { index: false, follow: false },
   // The link is in the address. It must not travel to another site.
   referrer: "no-referrer",
@@ -63,6 +65,12 @@ async function Join({ params }: { params: PageProps<"/join/[token]">["params"] }
     problem = "This link is not known. Check that you copied all of it.";
   }
 
+  // An older backend has no passwords: the page then offers a passkey only.
+  const state = await callWithKey<{ password?: boolean }>(null, "/v1/people/sign-in").catch(
+    () => null,
+  );
+  const password = state?.password === true;
+
   if (!link) {
     return (
       <>
@@ -80,15 +88,25 @@ async function Join({ params }: { params: PageProps<"/join/[token]">["params"] }
   }
   return (
     <>
-      <h1 className="mt-8 text-2xl font-normal">Add a passkey</h1>
+      <h1 className="mt-8 text-2xl font-normal">Set up your sign-in</h1>
       <p className="mt-4 text-sm">
-        {link.name}, you were added to <span className="font-medium">{link.organisation}</span> on
-        Riskbound as {link.email}.
+        {link.name}, this is for <span className="font-medium">{link.organisation}</span> on
+        Riskbound, where you are {link.email}.
       </p>
-      <p className="mt-3 text-sm text-muted-foreground">
-        A passkey is how you sign in from now on. Your device makes it and checks you with a
-        fingerprint, your face or a PIN. There is no password, and nothing secret leaves your
-        device.
+      {password && (
+        <>
+          <h2 className="mt-8 text-base font-normal">Set a password</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            You sign in with your email address and this password. A password you had before stops
+            working.
+          </p>
+          <JoinWithPassword token={token} />
+          <h2 className="mt-10 text-base font-normal">Or add a passkey</h2>
+        </>
+      )}
+      <p className="mt-2 text-sm text-muted-foreground">
+        With a passkey your device checks you with a fingerprint, your face or a PIN. Nothing secret
+        leaves your device, and there is nothing to remember.
       </p>
       <JoinWithPasskey token={token} />
       <p className="mt-6 text-xs text-muted-foreground">

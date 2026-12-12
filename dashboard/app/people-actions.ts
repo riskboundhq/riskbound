@@ -75,6 +75,99 @@ export async function passkeySignIn(response: unknown): Promise<{ error: string 
   redirect("/");
 }
 
+// ---- A password, beside a passkey (ADR 0046).
+
+export interface PasswordState {
+  error?: string;
+  // The address just tried, so the form keeps it after a refusal.
+  email?: string;
+  done?: boolean;
+}
+
+const MIN = 12;
+const tooShort = `Use at least ${MIN} characters. A few words you can remember work well.`;
+
+// Signs a person in with their address and password. The backend checks
+// both and says the same thing whatever was wrong.
+export async function passwordSignIn(_prev: PasswordState, form: FormData): Promise<PasswordState> {
+  const email = String(form.get("email") ?? "").trim();
+  const password = String(form.get("password") ?? "");
+  if (!email || !password) return { error: "Enter your email address and password.", email };
+  try {
+    await keep(
+      await callWithKey<Opened>(null, "/v1/people/sign-in/password", {
+        method: "POST",
+        body: { email, password },
+      }),
+    );
+  } catch (err) {
+    return { error: message(err), email };
+  }
+  redirect("/");
+}
+
+// Uses a link to set a password, and signs the person in.
+export async function joinWithPassword(
+  _prev: PasswordState,
+  form: FormData,
+): Promise<PasswordState> {
+  const linkToken = String(form.get("token") ?? "");
+  const password = String(form.get("password") ?? "");
+  if (password.length < MIN) return { error: tooShort };
+  if (password !== String(form.get("again") ?? "")) {
+    return { error: "The two passwords are not the same." };
+  }
+  try {
+    await keep(
+      await callWithKey<Opened>(null, "/v1/people/links/password", {
+        method: "POST",
+        body: { link_token: linkToken, password },
+      }),
+    );
+  } catch (err) {
+    return { error: message(err) };
+  }
+  redirect("/");
+}
+
+// Asks for a new link by email. The answer is the same for every address,
+// so this page cannot be used to find out who is here.
+export async function forgotPassword(_prev: PasswordState, form: FormData): Promise<PasswordState> {
+  const email = String(form.get("email") ?? "").trim();
+  if (!email) return { error: "Enter your email address." };
+  try {
+    await callWithKey<void>(null, "/v1/people/password/forgot", {
+      method: "POST",
+      body: { email },
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 400) {
+      return { error: "That does not look like an email address.", email };
+    }
+    return { error: UNREACHABLE, email };
+  }
+  return { done: true, email };
+}
+
+// A signed-in person sets or changes their own password.
+export async function setMyPassword(_prev: PasswordState, form: FormData): Promise<PasswordState> {
+  const session = await readSession();
+  if (session?.kind !== "passkey") return { error: "Sign in as yourself first." };
+  const current = String(form.get("current") ?? "");
+  const password = String(form.get("password") ?? "");
+  if (password.length < MIN) return { error: tooShort };
+  if (password !== String(form.get("again") ?? "")) {
+    return { error: "The two passwords are not the same." };
+  }
+  try {
+    await api.setMyPassword(password, current || undefined);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return { done: true };
+}
+
 // ---- Adding a first passkey from a link.
 
 export async function joinOptions(linkToken: string): Promise<Options> {

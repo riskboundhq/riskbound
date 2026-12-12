@@ -105,6 +105,11 @@ export const people = pgTable('people', {
   createdAt: createdAt(),
   createdBy: text('created_by').notNull(),
   removedAt: timestamp('removed_at', { withTimezone: true, mode: 'date' }),
+  // A salted scrypt hash, never the password (ADR 0046). Null for none.
+  passwordHash: text('password_hash'),
+  passwordSetAt: timestamp('password_set_at', { withTimezone: true, mode: 'date' }),
+  failedSignIns: integer('failed_sign_ins').notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true, mode: 'date' }),
 });
 
 // The public half of each person's passkeys. Nothing here can sign in.
@@ -136,9 +141,8 @@ export const personSessions = pgTable('person_sessions', {
   personId: uuid('person_id')
     .notNull()
     .references(() => people.id),
-  passkeyId: uuid('passkey_id')
-    .notNull()
-    .references(() => personPasskeys.id),
+  // Null for a session opened with a password (ADR 0046).
+  passkeyId: uuid('passkey_id').references(() => personPasskeys.id),
   role: text('role').$type<'viewer' | 'approver' | 'admin'>().notNull(),
   createdAt: createdAt(),
   expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
@@ -486,6 +490,9 @@ export type EventType =
   | 'person.passkey_added'
   | 'person.passkey_removed'
   | 'person.signed_in'
+  // A password beside a passkey (docs/adr/0046).
+  | 'person.password_set'
+  | 'person.sign_in_held'
   | 'tenant.people_only_changed'
   // Passports (docs/adr/0041).
   | 'passport.issued'

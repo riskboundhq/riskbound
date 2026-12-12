@@ -19,7 +19,11 @@ import {
   actorSchema,
   addPasskeySchema,
   addPersonSchema,
+  forgotSchema,
+  linkPasswordSchema,
   linkTokenSchema,
+  myPasswordSchema,
+  passwordSignInSchema,
   LOCAL_ISSUER,
   PEOPLE,
   peopleRuleSchema,
@@ -28,7 +32,11 @@ import {
   type ActorBody,
   type AddPasskeyBody,
   type AddPerson,
+  type Forgot,
+  type LinkPassword,
   type LinkTokenBody,
+  type MyPassword,
+  type PasswordSignIn,
   type OpenedSession,
   type PeopleRule,
   type PeopleService,
@@ -41,7 +49,7 @@ const actor = (principal: Principal, given: string | undefined) =>
 
 // What the dashboard needs to keep a person signed in. The tenant's id is
 // left out: the session token says it.
-const opened = (s: OpenedSession) => ({
+export const opened = (s: OpenedSession) => ({
   token: s.token,
   expiresAt: s.expiresAt,
   person: {
@@ -59,10 +67,39 @@ const opened = (s: OpenedSession) => ({
 export class PeopleSignInController {
   constructor(@Inject(PEOPLE) private readonly people: PeopleService) {}
 
-  // Whether this server can sign people in with a passkey at all.
+  // What this server can do to sign a person in: a passkey needs the
+  // dashboard's address, a password does not, and a forgotten password can
+  // be mended by email only where the server has somewhere to hand a link.
   @Get('sign-in')
   state() {
-    return { available: this.people.available };
+    return {
+      available: this.people.available,
+      password: true,
+      reset_by_email: this.people.canEmailLinks,
+    };
+  }
+
+  // Signing in with an address and a password (docs/adr/0046).
+  @Post('sign-in/password')
+  @HttpCode(200)
+  async signInWithPassword(
+    @Body(new ZodPipe(passwordSignInSchema)) body: PasswordSignIn,
+  ) {
+    return opened(await this.people.signInWithPassword(body));
+  }
+
+  // Always answers the same, whether or not the address is known.
+  @Post('password/forgot')
+  @HttpCode(204)
+  async forgot(@Body(new ZodPipe(forgotSchema)) body: Forgot) {
+    await this.people.forgot(body);
+  }
+
+  // Sets a password with a link, and signs the person in.
+  @Post('links/password')
+  @HttpCode(200)
+  async setWithLink(@Body(new ZodPipe(linkPasswordSchema)) body: LinkPassword) {
+    return opened(await this.people.setPasswordWithLink(body));
   }
 
   @Post('sign-in/options')
@@ -105,7 +142,7 @@ function local(principal: Principal): Person {
   if (principal.person?.issuer !== LOCAL_ISSUER) {
     throw new ForbiddenError(
       'not_a_person',
-      'This is for a person signed in with a passkey',
+      'This is for a person signed in with a passkey or a password',
     );
   }
   return principal.person;
@@ -171,6 +208,17 @@ export class PeopleController {
     @Body(new ZodPipe(addPasskeySchema)) body: AddPasskeyBody,
   ) {
     return this.people.addSignedIn(principal.tenantId, local(principal), body);
+  }
+
+  // A signed-in person sets or changes their own password.
+  @Post('me/password')
+  @HttpCode(204)
+  @People('viewer')
+  async setMyPassword(
+    @CurrentPrincipal() principal: Principal,
+    @Body(new ZodPipe(myPasswordSchema)) body: MyPassword,
+  ) {
+    await this.people.setMyPassword(principal.tenantId, local(principal), body);
   }
 
   // A person removes one of their own passkeys. They are signed out.

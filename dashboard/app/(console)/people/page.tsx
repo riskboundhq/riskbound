@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Empty, Loading, Notice, PageHeader, SectionTitle } from "@/components/page-header";
 import { AddPersonForm, MyPasskeys, PeopleRuleBox, PeopleTable } from "@/components/people";
+import { MyPassword } from "@/components/password";
 import { api, requireSession } from "@/lib/api";
 import { can } from "@/lib/roles";
 
@@ -15,7 +16,7 @@ export default function PeoplePage() {
     <div className="space-y-8">
       <PageHeader
         title="People"
-        description="Each person signs in as themselves with a passkey, and what they approve or change is recorded under their name."
+        description="Each person signs in as themselves, with a password or a passkey, and what they approve or change is recorded under their name."
       />
       <Suspense fallback={<Loading />}>
         <People />
@@ -51,6 +52,12 @@ async function People() {
         <section>
           <SectionTitle>Your passkeys</SectionTitle>
           <MyPasskeys me={me} />
+        </section>
+      )}
+      {me && me.hasPassword !== undefined && (
+        <section>
+          <SectionTitle>Your password</SectionTitle>
+          <MyPassword has={me.hasPassword} />
         </section>
       )}
       {admin ? (

@@ -39,6 +39,21 @@ export function InviteForm({ token, company }: { token: string; company: string 
         />
         <p className="text-xs text-muted-foreground">Recorded on every approval and stop action.</p>
       </div>
+      <div className="grid gap-2">
+        <Label htmlFor="password">Choose a password</Label>
+        <Input
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={12}
+          maxLength={200}
+        />
+        <p className="text-xs text-muted-foreground">
+          At least 12 characters. You sign in with your email address and this password.
+        </p>
+      </div>
       {state.error && (
         <p role="alert" className="text-sm text-destructive">
           {state.error}

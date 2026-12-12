@@ -65,8 +65,15 @@ export function PasskeySignIn() {
     }
   }
   return (
-    <div className="mt-6 grid gap-3">
-      <Button type="button" size="lg" className="w-full" disabled={busy} onClick={go}>
+    <div className="mt-4 grid gap-3">
+      <Button
+        type="button"
+        size="lg"
+        variant="outline"
+        className="w-full"
+        disabled={busy}
+        onClick={go}
+      >
         {busy ? "Waiting for your device…" : "Sign in with a passkey"}
       </Button>
       <Problem text={error} />

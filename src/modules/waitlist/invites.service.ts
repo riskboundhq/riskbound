@@ -11,6 +11,7 @@ import {
 import { createTenant, TenantExistsError } from '../../db/create-tenant';
 import { rowsOf } from '../../db/rows';
 import type { Db } from '../../db/types';
+import { firstPersonSchema } from '../people/people.service';
 
 export const INVITES = Symbol('INVITES');
 
@@ -27,6 +28,10 @@ export type CreateInvite = z.infer<typeof createInviteSchema>;
 export const acceptInviteSchema = z.object({
   // The name of the organisation, which becomes the tenant's name.
   organisation: z.string().trim().min(1).max(200),
+  // The person making the organisation, who becomes its first admin and
+  // signs in with this password from then on (docs/adr/0046). Left out, the
+  // organisation starts with its admin key alone, as before.
+  person: firstPersonSchema.optional(),
 });
 export type AcceptInvite = z.infer<typeof acceptInviteSchema>;
 

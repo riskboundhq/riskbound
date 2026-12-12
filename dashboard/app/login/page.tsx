@@ -6,6 +6,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { backendEdition, setupState } from "@/lib/api";
 import { DASHBOARD_EE } from "@/lib/edition";
 import { PasskeySignIn } from "@/components/passkey";
+import { PasswordSignIn } from "@/components/password";
 import { callWithKey } from "@/lib/api";
 import { LoginForm } from "./login-form";
 
@@ -30,6 +31,9 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           <SignInNote searchParams={searchParams} />
         </Suspense>
         <Suspense fallback={null}>
+          <Password />
+        </Suspense>
+        <Suspense fallback={null}>
           <Passkey />
         </Suspense>
         {DASHBOARD_EE && (
@@ -37,12 +41,18 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
             <SsoLink />
           </Suspense>
         )}
-        <h2 className="mt-10 text-base font-normal">With an admin API key</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          The key is kept on the server in an encrypted cookie and never reaches this page&apos;s
-          code.
-        </p>
-        <LoginForm />
+        {/* An admin key is for machines and for first setup, so it sits
+            out of the way of people signing in as themselves. */}
+        <details className="mt-10 text-sm" data-testid="key-sign-in">
+          <summary className="cursor-pointer text-muted-foreground underline-offset-4 hover:underline">
+            Sign in with an admin API key
+          </summary>
+          <p className="mt-3 text-sm text-muted-foreground">
+            For first setup and for machines. The key is kept on the server in an encrypted cookie
+            and never reaches this page&apos;s code.
+          </p>
+          <LoginForm />
+        </details>
       </div>
     </main>
   );
@@ -57,7 +67,7 @@ async function SignInNote({ searchParams }: { searchParams: PageProps<"/login">[
   const text = ssoRequired
     ? "Your organisation now signs in with SSO. Admin keys are for machines."
     : personRequired
-      ? "People of your organisation now sign in with a passkey. Admin keys are for machines."
+      ? "People of your organisation now sign in as themselves. Admin keys are for machines."
       : expired
         ? "Your sign-in stopped working. It may have been revoked or ended. Sign in again."
         : null;
@@ -90,12 +100,25 @@ async function SsoLink() {
   const edition = await backendEdition();
   if (!edition?.features.includes("sso")) return null;
   return (
-    <p className="mt-6">
-      <Link href="/login/sso" className={buttonVariants({ size: "lg", className: "w-full" })}>
+    <p className="mt-3">
+      <Link
+        href="/login/sso"
+        className={buttonVariants({ size: "lg", variant: "outline", className: "w-full" })}
+      >
         Sign in with SSO
       </Link>
     </p>
   );
+}
+
+// Sign-in with an email address and a password (ADR 0046). An older
+// backend does not say it has it, and the form is then left out.
+async function Password() {
+  const state = await callWithKey<{ password?: boolean }>(null, "/v1/people/sign-in").catch(
+    () => null,
+  );
+  if (!state?.password) return null;
+  return <PasswordSignIn />;
 }
 
 // Sign-in with a passkey, where the backend has it set up. People are added

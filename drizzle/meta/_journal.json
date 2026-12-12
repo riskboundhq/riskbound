@@ -281,6 +281,13 @@
       "when": 1797160000000,
       "tag": "0041_network",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797250000000,
+      "tag": "0042_passwords",
+      "breakpoints": true
     }
   ]
 }

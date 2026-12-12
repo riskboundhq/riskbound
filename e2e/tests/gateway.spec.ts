@@ -418,9 +418,10 @@ test("8f4. a person approves an agent's tools, and only approved tools are offer
 
   // A person approves the lookups, on the Agents page, and turns the rule on.
   await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
   await page.getByLabel('Your name').fill('E2E Security');
   await page.getByLabel('Admin API key').fill(t.adminKey);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/agents');
   const tools = page.getByTestId('agent-tools');
@@ -544,9 +545,10 @@ test("8f5. another organisation's agent is admitted on its passport, and stopped
     });
 
     await page.goto('/login');
+    await page.getByText('Sign in with an admin API key').click();
     await page.getByLabel('Your name').fill('E2E Reviewer');
     await page.getByLabel('Admin API key').fill(t.adminKey);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in with the key' }).click();
     await expect(page).not.toHaveURL(/\/login/);
     await page.goto('/passports');
     await expect(page.getByTestId('org-id')).toContainText('org_');

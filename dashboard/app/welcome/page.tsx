@@ -46,7 +46,8 @@ async function Key() {
       <h2 className="text-base font-normal">Your admin key</h2>
       <p className="text-sm text-muted-foreground">
         Store it now, in a password manager. It is shown this once: only its hash is kept, so nobody
-        can show it to you again. You sign in to this dashboard with it.
+        can show it to you again. It is for your agents and scripts: you sign in to this dashboard
+        with your email address and the password you just chose.
       </p>
       <code className="break-all rounded-xl border border-border bg-black/60 px-3 py-3 text-sm">
         {welcome.adminKey}
