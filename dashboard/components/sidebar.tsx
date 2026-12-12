@@ -17,6 +17,7 @@ import {
   Megaphone,
   ScrollText,
   ShieldAlert,
+  Siren,
   ReceiptText,
   Stamp,
   Swords,
@@ -49,6 +50,7 @@ const GROUPS: { title: string; links: NavLink[] }[] = [
       { href: "/", label: "Overview", icon: LayoutDashboard },
       { href: "/approvals", label: "Approvals", icon: Inbox },
       { href: "/alerts", label: "Alerts", icon: Bell },
+      { href: "/incidents", label: "Incidents", icon: Siren, adminOnly: true },
     ],
   },
   {

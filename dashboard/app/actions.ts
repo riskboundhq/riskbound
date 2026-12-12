@@ -566,6 +566,83 @@ export async function setBoundKeysOnly(_prev: ActionState, form: FormData): Prom
   return {};
 }
 
+// Incidents (ADR 0050). The backend checks each id belongs to this
+// organisation; these only carry the request.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function openIncident(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const title = String(form.get("title") ?? "").trim();
+  const summary = String(form.get("summary") ?? "").trim();
+  const decision = String(form.get("decision") ?? "").trim();
+  if (title.length < 3) return { error: "Say in a few words what went wrong." };
+  if (decision && !UUID.test(decision)) {
+    return { error: "That is not a decision's id. Copy it from the Decisions page." };
+  }
+  let id: string;
+  try {
+    id = (await api.openIncident(title, summary || undefined, decision ? [decision] : [], by)).id;
+  } catch (err) {
+    return { error: message(err) };
+  }
+  redirect(`/incidents/${id}`);
+}
+
+export async function addIncidentItem(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const id = String(form.get("id") ?? "");
+  const kind = String(form.get("kind") ?? "");
+  const text = String(form.get("text") ?? "").trim();
+  let item: Record<string, unknown>;
+  if (kind === "note") {
+    if (!text) return { error: "Write the note." };
+    item = { kind, text };
+  } else if (kind === "cost") {
+    const amount = Number(String(form.get("amount") ?? "").trim());
+    const currency = String(form.get("currency") ?? "")
+      .trim()
+      .toUpperCase();
+    if (!Number.isFinite(amount) || amount < 0) return { error: "Enter the amount as a number." };
+    if (!/^[A-Z]{3,8}$/.test(currency)) return { error: "Enter the currency, such as USD." };
+    item = {
+      kind,
+      cost_kind: String(form.get("cost_kind") ?? "other"),
+      // Typed in whole units with decimals; stored in minor units.
+      amount_minor: Math.round(amount * 100),
+      currency,
+      text: text || undefined,
+    };
+  } else if (kind === "decision" || kind === "loss") {
+    const ref = String(form.get("ref") ?? "").trim();
+    if (!UUID.test(ref)) return { error: `That is not a ${kind}'s id.` };
+    item = kind === "decision" ? { kind, decision_id: ref } : { kind, loss_id: ref };
+  } else {
+    return { error: "Choose what to add." };
+  }
+  try {
+    await api.addIncidentItem(id, item, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function setIncidentStatus(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  try {
+    await api.setIncidentStatus(
+      String(form.get("id") ?? ""),
+      form.get("to") === "reopen" ? "reopen" : "close",
+      by,
+    );
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
 // Riskbound Certified (ADR 0049). The backend checks the standard again
 // and refuses anything it does not allow: these only carry the request.
 export async function issueCertificate(_prev: ActionState, form: FormData): Promise<ActionState> {

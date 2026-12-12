@@ -23,6 +23,8 @@ import type {
   Certificate,
   CertificationStatus,
   DecisionRow,
+  Incident,
+  IncidentRow,
   Exposure,
   ToolExposure,
   Edition,
@@ -362,6 +364,33 @@ export const api = {
     callApi<{ person: Person | null }>("/v1/people/me")
       .then((r) => r.person)
       .catch(() => null),
+  // Incidents (ADR 0050). Null on a server from before them.
+  incidents: () =>
+    callApi<{ incidents: IncidentRow[] }>("/v1/incidents?limit=100")
+      .then((r) => r.incidents)
+      .catch(() => null),
+  incident: (id: string) =>
+    callApi<Incident>(`/v1/incidents/${encodeURIComponent(id)}`).catch(() => null),
+  openIncident: (
+    title: string,
+    summary: string | undefined,
+    decisionIds: string[],
+    actor: string,
+  ) =>
+    callApi<Incident>("/v1/incidents", {
+      method: "POST",
+      body: { title, summary, decision_ids: decisionIds, actor },
+    }),
+  addIncidentItem: (id: string, item: Record<string, unknown>, actor: string) =>
+    callApi<Incident>(`/v1/incidents/${encodeURIComponent(id)}/items`, {
+      method: "POST",
+      body: { ...item, actor },
+    }),
+  setIncidentStatus: (id: string, status: "close" | "reopen", actor: string) =>
+    callApi<Incident>(`/v1/incidents/${encodeURIComponent(id)}/${status}`, {
+      method: "POST",
+      body: { actor },
+    }),
   // Riskbound Certified (ADR 0049). Null on a server from before it.
   certification: () => callApi<CertificationStatus>("/v1/certification").catch(() => null),
   issueCertificate: (name: string, actor: string) =>

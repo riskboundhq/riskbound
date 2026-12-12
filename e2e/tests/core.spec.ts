@@ -1311,6 +1311,68 @@ test('5i-4. the Certification page shows the standard and what is missing', asyn
   expect([403, 409]).toContain(refused.status);
 });
 
+test('5i-5. an incident is opened from a decision, added to, and exported as a signed file', async ({
+  page,
+}) => {
+  const admin = api(t.adminKey);
+  test.skip(!(await hasRoute(admin, '/v1/incidents')), 'this server has no incidents');
+  const [latest] = (await admin.get('/v1/decisions?limit=1')) as { id: string }[];
+  expect(latest).toBeTruthy();
+
+  await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
+  await page.getByLabel('Your name').fill('E2E Reviewer');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  // Opened from a decision, with a few words.
+  await page.goto(`/incidents?decision=${latest!.id}`);
+  const open = page.getByTestId('open-incident');
+  await expect(open.getByLabel('The decision it started from')).toHaveValue(latest!.id);
+  await open.getByLabel('What went wrong').fill(`E2E wrong refund ${t.runId}`);
+  await open.getByLabel('What is known so far').fill('Found by support.');
+  await open.getByRole('button', { name: 'Open the incident' }).click();
+  await expect(page).toHaveURL(/\/incidents\/[0-9a-f-]{36}$/);
+  const timeline = page.getByTestId('incident-timeline');
+  await expect(timeline.locator('[data-kind="decision"]')).toHaveCount(1);
+
+  // A cost and a note are added, and the cost is in the total.
+  const add = page.getByTestId('add-to-incident');
+  await add.getByLabel('Add').selectOption('cost');
+  await add.getByLabel('Amount').fill('250');
+  await add.getByLabel('What it was for').fill('Two hours of counsel');
+  await add.getByRole('button', { name: 'Add to the incident' }).click();
+  await expect(timeline.locator('[data-kind="cost"]')).toContainText('$250.00');
+  await add.getByLabel('Add').selectOption('note');
+  await add.getByLabel('The note').fill('Customer told.');
+  await add.getByRole('button', { name: 'Add to the incident' }).click();
+  await expect(timeline.locator('[data-kind="note"]')).toContainText('Customer told.');
+  await expect(page.getByText('What it cost, USD')).toBeVisible();
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/incident.png`,
+      fullPage: true,
+    });
+  }
+
+  // The signed file holds the incident and the signed events of its decision.
+  const id = page.url().split('/').pop()!;
+  const pack = await admin.get(`/v1/incidents/${id}/pack`);
+  expect(pack.format).toBe('riskbound-incident-pack');
+  expect(pack.incident.timeline).toHaveLength(3);
+  expect(pack.events.length).toBeGreaterThan(0);
+  expect(
+    pack.events.every((e: { decision_id: string }) => e.decision_id === latest!.id),
+  ).toBe(true);
+  expect(pack.signature?.signature).toBeTruthy();
+
+  // Closed, it takes nothing more.
+  await page.getByRole('button', { name: 'Close the incident' }).click();
+  await expect(page.getByRole('button', { name: 'Reopen the incident' })).toBeVisible();
+  await expect(page.getByTestId('add-to-incident')).toHaveCount(0);
+});
+
 test('5j. a security tool reads the feed with a key that can do nothing else', async () => {
   const admin = api(t.adminKey);
   test.skip(!(await hasRoute(admin, '/v1/feed')), 'this server has no feed');
