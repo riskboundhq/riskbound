@@ -51,6 +51,7 @@ import {
   type Exposure,
   type ExposureKind,
 } from '../exposure/exposure';
+import { toolExposureSetting } from '../exposure/exposure.service';
 import { decisionAttributes, failSpan, tracer } from '../telemetry/telemetry';
 import type { EventLog } from './event-log';
 
@@ -270,7 +271,12 @@ export class DecisionsService {
 
     // What the action exposes: stated by the caller, or read from the
     // tool's name. It describes and never decides (docs/adr/0047).
-    const exposure = exposureOf(input.tool, input.exposure);
+    // What an admin set for the tool wins over both.
+    const exposure = exposureOf(
+      input.tool,
+      input.exposure,
+      await toolExposureSetting(db, tenantId, input.tool),
+    );
 
     // Filled in by evaluate when the action names a run: what the run had
     // used before this action.

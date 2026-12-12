@@ -172,8 +172,12 @@ export async function Exposed() {
       <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
         {unknown.length > 0 &&
           `${unknown.length} said nothing about what they expose and had a name Riskbound could not read. `}
-        Most of this is read from each tool&apos;s name, which is a guess. A policy rule can send
-        anything a person outside will read to an approver:{" "}
+        Most of this is read from each tool&apos;s name, which is a guess. An admin can set what
+        each tool exposes on the{" "}
+        <Link href="/exposure" className="underline underline-offset-4">
+          Exposure
+        </Link>{" "}
+        page. A policy rule can send anything a person outside will read to an approver:{" "}
         <code className="font-mono">context.exposure.outward</code>.
       </p>
     </section>

@@ -3,6 +3,7 @@ import { startOfUtcDay, type Clock } from '../../common/clock';
 import { ConflictError, DomainError } from '../../common/errors';
 import { decisions, type DecisionStatus, type Outcome } from '../../db/schema';
 import type { Db } from '../../db/types';
+import { exposureKindsOf, type Exposure } from '../exposure/exposure';
 import {
   SIGNAL_CODES,
   bandOf,
@@ -220,6 +221,14 @@ export class PolicyReplayService {
             spentTodayMinor: spent.get(row.id) ?? 0,
             behaviour: behaviourOf(row.behaviour),
             screening: screeningOf(row.screening, row.params),
+            // What the decision was given at the time. One from before
+            // exposure existed is read from the tool's name.
+            exposure: row.exposure
+              ? {
+                  kinds: exposureKindsOf(row.exposure),
+                  source: row.exposure.source as Exposure['source'],
+                }
+              : undefined,
             run: row.runSeen,
           }),
         });

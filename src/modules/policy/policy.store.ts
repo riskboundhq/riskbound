@@ -5,6 +5,8 @@ import { sha256 } from '../../common/hash';
 import { policies, type RunSeen } from '../../db/schema';
 import type { Db } from '../../db/types';
 import type { EventLog } from '../decisions/event-log';
+import { exposureOf } from '../exposure/exposure';
+import { toolExposureSetting } from '../exposure/exposure.service';
 import {
   buildPolicyContext,
   evaluatePolicy,
@@ -149,6 +151,12 @@ export class PolicyStore {
         agent: input.agent,
         spentTodayMinor: input.spentTodayMinor,
         run: input.run,
+        // What an admin set for the tool, as a real decision would see.
+        exposure: exposureOf(
+          input.tool,
+          undefined,
+          await toolExposureSetting(this.db, tenantId, input.tool),
+        ),
       }),
       dryRunSupported: input.dryRunSupported,
     };

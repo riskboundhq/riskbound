@@ -15,11 +15,11 @@ export type ExposureKind = (typeof EXPOSURE_KINDS)[number];
 
 export interface Exposure {
   kinds: ExposureKind[];
-  // Where the kinds came from. `stated`: the caller said so. `guessed`:
-  // read from the tool's name by the word lists below. `none`: nothing was
-  // said and nothing was recognised, which is not the same as "exposes
-  // nothing".
-  source: 'stated' | 'guessed' | 'none';
+  // Where the kinds came from. `set`: an admin set them for this tool.
+  // `stated`: the caller said so. `guessed`: read from the tool's name by
+  // the word lists below. `none`: nothing was said and nothing was
+  // recognised, which is not the same as "exposes nothing".
+  source: 'set' | 'stated' | 'guessed' | 'none';
 }
 
 // Words in a tool's name that suggest a kind. Whole words only, after the
@@ -77,10 +77,18 @@ const wordsOf = (name: string): string[] =>
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
-// What an action exposes. What the caller states wins over a guess: the
-// caller knows its own tool. A caller that states an empty list is saying
-// "nothing", and that is kept.
-export function exposureOf(tool: string, stated?: readonly ExposureKind[]): Exposure {
+// What an action exposes. What an admin set for the tool wins over
+// everything: it is how a wrong guess, or a caller that says too little, is
+// corrected. Then what the caller states: it knows its own tool. An empty
+// list from either is saying "nothing", and that is kept.
+export function exposureOf(
+  tool: string,
+  stated?: readonly ExposureKind[],
+  set?: readonly string[] | null,
+): Exposure {
+  if (set) {
+    return { kinds: EXPOSURE_KINDS.filter((k) => set.includes(k)), source: 'set' };
+  }
   if (stated) {
     return {
       kinds: EXPOSURE_KINDS.filter((k) => stated.includes(k)),

@@ -326,6 +326,8 @@ function summaryOf(type: string, p: Record<string, unknown>): string {
       return `${text(p.email) ?? 'A person'} was removed${by}`;
     case 'person.role_changed':
       return `${text(p.email) ?? 'A person'} went from ${String(p.from)} to ${String(p.to)}${by}`;
+    case 'tool.exposure_set':
+      return `What the tool ${text(p.tool) ?? ''} exposes was ${p.to === null ? 'left to the caller again' : 'set'}${by}`;
     case 'person.password_set':
       return `${text(p.email) ?? 'A person'} set a password`;
     case 'person.sign_in_held':

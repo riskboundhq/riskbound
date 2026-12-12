@@ -6,6 +6,7 @@ import {
   exposureOf,
   toExposureContext,
 } from '../src/modules/exposure/exposure';
+import { ToolExposureService } from '../src/modules/exposure/exposure.service';
 import { buildPolicyContext } from '../src/modules/policy/policy-engine';
 import { setup, type Setup } from './helpers';
 
@@ -166,5 +167,112 @@ describe('exposure in the pipeline', () => {
   it('reads an older decision, with nothing stored, as exposing nothing known', () => {
     expect(exposureKindsOf(null)).toEqual([]);
     expect(exposureKindsOf({ kinds: ['money', 'nonsense'] })).toEqual(['money']);
+  });
+});
+
+describe('what an admin sets for a tool', () => {
+  const service = (t: Setup) =>
+    new ToolExposureService({ db: t.appDb, clock: t.clock, eventLog: t.eventLog });
+
+  it('wins over what the caller states and over the name', async () => {
+    const t = await withPolicy();
+    // The name says nothing and the caller says it exposes nothing.
+    expect((await decide(t, 'run_step_7', [])).outcome).toBe('allow');
+    await service(t).set(t.tenantId, { tool: 'run_step_7', kinds: ['customer'] }, 'Ada');
+    const d = await decide(t, 'run_step_7', []);
+    expect(d.outcome).toBe('ask_human');
+    const [row] = await t.db.select().from(decisions).where(eq(decisions.id, d.id));
+    expect(row!.exposure).toEqual({ kinds: ['customer'], source: 'set' });
+  });
+
+  it('can say a tool exposes nothing, against its name', async () => {
+    const t = await withPolicy();
+    expect((await decide(t, 'post_process')).outcome).toBe('ask_human');
+    await service(t).set(t.tenantId, { tool: 'post_process', kinds: [] }, 'Ada');
+    expect((await decide(t, 'post_process')).outcome).toBe('allow');
+  });
+
+  it('is taken away with null, and the name is read again', async () => {
+    const t = await withPolicy();
+    await service(t).set(t.tenantId, { tool: 'send_email', kinds: [] }, 'Ada');
+    expect((await decide(t, 'send_email')).outcome).toBe('allow');
+    await service(t).set(t.tenantId, { tool: 'send_email', kinds: null }, 'Ada');
+    expect((await decide(t, 'send_email')).outcome).toBe('ask_human');
+    // Taking away a setting that is not there does nothing and records nothing.
+    await service(t).set(t.tenantId, { tool: 'never_set', kinds: null }, 'Ada');
+    const set = (await t.db.select().from(events)).filter(
+      (e) => e.type === 'tool.exposure_set',
+    );
+    expect(set.map((e) => (e.payload as { tool: string; to: unknown }).to)).toEqual([
+      [],
+      null,
+    ]);
+  });
+
+  it('records who set it, from what and to what', async () => {
+    const t = await withPolicy();
+    await service(t).set(
+      t.tenantId,
+      { tool: 'send_reply', kinds: ['public', 'customer'] },
+      'Ada',
+    );
+    await service(t).set(t.tenantId, { tool: 'send_reply', kinds: ['customer'] }, 'Bo');
+    const set = (await t.db.select().from(events)).filter(
+      (e) => e.type === 'tool.exposure_set',
+    );
+    expect(set.map((e) => e.payload)).toEqual([
+      { tool: 'send_reply', from: null, to: ['customer', 'public'], actor: 'Ada' },
+      { tool: 'send_reply', from: ['customer', 'public'], to: ['customer'], actor: 'Bo' },
+    ]);
+  });
+
+  it('lists the tools that were used and the tools that were set, with where each comes from', async () => {
+    const t = await withPolicy();
+    await decide(t, 'send_email');
+    await decide(t, 'send_email');
+    await decide(t, 'lookup_account');
+    await decide(t, 'crm_action', ['data']);
+    await service(t).set(t.tenantId, { tool: 'unused_tool', kinds: ['money'] }, 'Ada');
+    await service(t).set(t.tenantId, { tool: 'lookup_account', kinds: [] }, 'Ada');
+    const listed = await service(t).list(t.tenantId);
+    const of = (tool: string) => listed.find((x) => x.tool === tool)!;
+    expect(of('send_email')).toMatchObject({
+      kinds: ['customer'],
+      source: 'guessed',
+      decisions: 2,
+    });
+    expect(of('crm_action')).toMatchObject({
+      kinds: ['data'],
+      source: 'stated',
+      decisions: 1,
+    });
+    expect(of('lookup_account')).toMatchObject({
+      kinds: [],
+      source: 'set',
+      setBy: 'Ada',
+      decisions: 1,
+    });
+    expect(of('unused_tool')).toMatchObject({
+      kinds: ['money'],
+      source: 'set',
+      decisions: 0,
+    });
+    // The most used first.
+    expect(listed[0]!.tool).toBe('send_email');
+  });
+
+  it('is seen by the simulator, as a real decision would see it', async () => {
+    const t = await withPolicy();
+    const ask = () =>
+      t.policies.simulate(t.tenantId, {
+        agent: 'support-bot',
+        tool: 'run_step_7',
+        params: {},
+        spentTodayMinor: 0,
+        dryRunSupported: false,
+      });
+    expect((await ask()).live?.outcome).toBe('allow');
+    await service(t).set(t.tenantId, { tool: 'run_step_7', kinds: ['public'] }, 'Ada');
+    expect((await ask()).live?.outcome).toBe('ask_human');
   });
 });
