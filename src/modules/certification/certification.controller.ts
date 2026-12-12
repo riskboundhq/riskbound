@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
-import { actorOf, type Principal } from '../auth/api-keys.service';
+import { actorOrKey, type Principal } from '../auth/api-keys.service';
 import {
   CERTIFICATION,
   issueSchema,
@@ -19,9 +19,6 @@ import {
   type IssueCertificate,
   type ListCertificate,
 } from './certification.service';
-
-const actor = (principal: Principal, given: string | undefined) =>
-  actorOf(principal, given ?? `admin key ${principal.keyId}`);
 
 // Riskbound Certified, for an organisation's admins (docs/adr/0049).
 @Controller('v1/certification')
@@ -44,7 +41,7 @@ export class CertificationController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(issueSchema)) body: IssueCertificate,
   ) {
-    return this.certification.issue(principal, body, actor(principal, body.actor));
+    return this.certification.issue(principal, body, actorOrKey(principal, body.actor));
   }
 
   @Post('list')
@@ -56,14 +53,17 @@ export class CertificationController {
     return this.certification.setListed(
       principal.tenantId,
       { on: body.on },
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 
   @Post('withdraw')
   @HttpCode(204)
   async withdraw(@CurrentPrincipal() principal: Principal) {
-    await this.certification.withdraw(principal.tenantId, actor(principal, undefined));
+    await this.certification.withdraw(
+      principal.tenantId,
+      actorOrKey(principal, undefined),
+    );
   }
 }
 

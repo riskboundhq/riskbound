@@ -27,6 +27,7 @@ import {
 } from './claim-file';
 import { inForce, RAN, termsOf, type CoverService } from './cover.service';
 import { signPack, type SignedPack } from './pack';
+import { moneyText } from '../../../src/common/money';
 
 export const CLAIMS = Symbol('CLAIMS');
 
@@ -105,8 +106,7 @@ type CoverRow = typeof insureCovers.$inferSelect;
 type LossRow = typeof losses.$inferSelect;
 type DecisionRow = typeof decisions.$inferSelect;
 
-const money = (minorUnits: number, currency: string) =>
-  `${(minorUnits / 100).toFixed(2)} ${currency}`;
+const money = moneyText;
 
 // Claims (docs/adr/0044). A claim is made on a cover for one recorded loss
 // that came from one decision. What Riskbound adds is the checks: each is

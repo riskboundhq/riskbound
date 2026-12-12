@@ -1,14 +1,14 @@
-import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Clock } from '../../common/clock';
 import { ConflictError, NotFoundError } from '../../common/errors';
-import { canonicalJson } from '../../common/hash';
 import { decisions, events, incidentItems, incidents, losses } from '../../db/schema';
 import type { Db } from '../../db/types';
 import type { EventLog } from '../decisions/event-log';
 import type { EventSigner } from '../evidence/signer';
 import { exposureKindsOf } from '../exposure/exposure';
+import { signDocument } from '../evidence/sign-document';
+import { isoOrNull } from '../../common/iso';
 
 export const INCIDENTS = Symbol('INCIDENTS');
 
@@ -72,8 +72,6 @@ export type ListIncidents = z.infer<typeof listIncidentsSchema>;
 type Incident = typeof incidents.$inferSelect;
 type Item = typeof incidentItems.$inferSelect;
 
-const iso = (d: Date | null) => (d ? d.toISOString() : null);
-
 const head = (row: Incident) => ({
   id: row.id,
   title: row.title,
@@ -81,7 +79,7 @@ const head = (row: Incident) => ({
   status: row.status,
   openedAt: row.openedAt.toISOString(),
   openedBy: row.openedBy,
-  closedAt: iso(row.closedAt),
+  closedAt: isoOrNull(row.closedAt),
   closedBy: row.closedBy,
 });
 
@@ -493,18 +491,6 @@ export class IncidentsService {
       })),
     };
     if (!signer) return { ...body, signature: null };
-    const digest = createHash('sha256').update(canonicalJson(body), 'utf8').digest();
-    const [signed, key] = await Promise.all([signer.sign(digest), signer.publicKey()]);
-    return {
-      ...body,
-      signature: {
-        signedMessage: SIGNED_MESSAGE,
-        digestSha256: digest.toString('hex'),
-        algorithm: signed.algorithm,
-        keyId: signed.keyId,
-        signature: signed.signature,
-        publicKeyPem: key.publicKeyPem,
-      },
-    };
+    return { ...body, signature: await signDocument(signer, body, SIGNED_MESSAGE) };
   }
 }

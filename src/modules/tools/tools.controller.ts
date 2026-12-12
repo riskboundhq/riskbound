@@ -12,7 +12,7 @@ import {
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
-import { actorOf, type Principal } from '../auth/api-keys.service';
+import { actorOrKey, type Principal } from '../auth/api-keys.service';
 import {
   approveToolsSchema,
   TOOLS,
@@ -24,9 +24,6 @@ import {
 } from './tools.service';
 
 const listSchema = z.object({ agent: z.string().min(1).max(120).optional() });
-
-const actor = (principal: Principal, given: string | undefined) =>
-  actorOf(principal, given ?? `admin key ${principal.keyId}`);
 
 // The tools each agent is offered, and which a person approved
 // (docs/adr/0038).
@@ -64,7 +61,7 @@ export class ToolsController {
   ) {
     return this.tools.approve(principal.tenantId, {
       ...body,
-      actor: actor(principal, body.actor),
+      actor: actorOrKey(principal, body.actor),
     });
   }
 
@@ -84,7 +81,7 @@ export class ToolsController {
     return this.tools.setRule(
       principal.tenantId,
       body.approved_only,
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 }

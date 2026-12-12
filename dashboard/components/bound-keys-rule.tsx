@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { setBoundKeysOnly, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { setBoundKeysOnly } from "@/app/actions/keys";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import type { BindingRule } from "@/lib/types";

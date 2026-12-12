@@ -13,7 +13,7 @@ import {
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, Roles } from '../auth/api-key.guard';
-import { actorOf, type Principal } from '../auth/api-keys.service';
+import { actorOrKey, type Principal } from '../auth/api-keys.service';
 import {
   addItemSchema,
   INCIDENTS,
@@ -24,9 +24,6 @@ import {
   type ListIncidents,
   type OpenIncident,
 } from './incidents.service';
-
-const actor = (principal: Principal, given: string | undefined) =>
-  actorOf(principal, given ?? `admin key ${principal.keyId}`);
 
 const actorSchema = z.object({ actor: z.string().trim().min(1).max(120).optional() });
 
@@ -51,7 +48,11 @@ export class IncidentsController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(openIncidentSchema)) body: OpenIncident,
   ) {
-    return this.incidents.open(principal.tenantId, body, actor(principal, body.actor));
+    return this.incidents.open(
+      principal.tenantId,
+      body,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   @Get(':id')
@@ -72,7 +73,12 @@ export class IncidentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(addItemSchema)) body: AddItem,
   ) {
-    return this.incidents.add(principal.tenantId, id, body, actor(principal, body.actor));
+    return this.incidents.add(
+      principal.tenantId,
+      id,
+      body,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   @Post(':id/close')
@@ -86,7 +92,7 @@ export class IncidentsController {
       principal.tenantId,
       id,
       'closed',
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 
@@ -101,7 +107,7 @@ export class IncidentsController {
       principal.tenantId,
       id,
       'open',
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 }

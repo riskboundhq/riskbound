@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { approveTools, setApprovedToolsOnly, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { approveTools, setApprovedToolsOnly } from "@/app/actions/tools";
 import { StatusText, type Tone } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";

@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { revokeKey, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { revokeKey } from "@/app/actions/keys";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import type { KeyView } from "@/lib/types";

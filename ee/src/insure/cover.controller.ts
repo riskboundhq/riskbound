@@ -18,7 +18,7 @@ import {
   CurrentPrincipal,
   Roles,
 } from '../../../src/modules/auth/api-key.guard';
-import { actorOf, type Principal } from '../../../src/modules/auth/api-keys.service';
+import { actorOrKey, type Principal } from '../../../src/modules/auth/api-keys.service';
 import {
   CLAIMS,
   decideClaimSchema,
@@ -40,9 +40,6 @@ import {
   type CoverService,
   type CreateCover,
 } from './cover.service';
-
-const actor = (principal: Principal, given: string | undefined) =>
-  actorOf(principal, given ?? `admin key ${principal.keyId}`);
 
 const downloadSchema = z.object({ download: z.enum(['0', '1']).default('0') });
 type Download = z.infer<typeof downloadSchema>;
@@ -74,7 +71,11 @@ export class CoverController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(createCoverSchema)) body: CreateCover,
   ) {
-    return this.covers.create(principal.tenantId, body, actor(principal, body.actor));
+    return this.covers.create(
+      principal.tenantId,
+      body,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   @Get()
@@ -102,7 +103,7 @@ export class CoverController {
       principal.tenantId,
       id,
       body,
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 
@@ -113,7 +114,7 @@ export class CoverController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body(new ZodPipe(actorSchema)) body: Actor,
   ) {
-    return this.covers.end(principal.tenantId, id, actor(principal, body.actor));
+    return this.covers.end(principal.tenantId, id, actorOrKey(principal, body.actor));
   }
 
   // The value guaranteed month by month and the fee on it, signed.
@@ -147,7 +148,7 @@ export class ClaimsController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(openClaimSchema)) body: OpenClaim,
   ) {
-    return this.claims.open(principal.tenantId, body, actor(principal, body.actor));
+    return this.claims.open(principal.tenantId, body, actorOrKey(principal, body.actor));
   }
 
   @Get()
@@ -173,7 +174,7 @@ export class ClaimsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body(new ZodPipe(actorSchema)) body: Actor,
   ) {
-    return this.claims.submit(principal.tenantId, id, actor(principal, body.actor));
+    return this.claims.submit(principal.tenantId, id, actorOrKey(principal, body.actor));
   }
 
   // What the provider answered.
@@ -184,7 +185,12 @@ export class ClaimsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body(new ZodPipe(decideClaimSchema)) body: DecideClaim,
   ) {
-    return this.claims.decide(principal.tenantId, id, body, actor(principal, body.actor));
+    return this.claims.decide(
+      principal.tenantId,
+      id,
+      body,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   @Post(':id/paid')
@@ -194,7 +200,12 @@ export class ClaimsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body(new ZodPipe(paidClaimSchema)) body: PaidClaim,
   ) {
-    return this.claims.paid(principal.tenantId, id, body, actor(principal, body.actor));
+    return this.claims.paid(
+      principal.tenantId,
+      id,
+      body,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   @Post(':id/withdraw')
@@ -204,7 +215,11 @@ export class ClaimsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body(new ZodPipe(actorSchema)) body: Actor,
   ) {
-    return this.claims.withdraw(principal.tenantId, id, actor(principal, body.actor));
+    return this.claims.withdraw(
+      principal.tenantId,
+      id,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   // The signed claim file. `download=1` sends it as a file.

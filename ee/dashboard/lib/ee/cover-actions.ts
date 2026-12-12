@@ -2,7 +2,9 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
+import { message as apiMessage } from "@/lib/action-helpers";
 import { ApiError } from "@/lib/api";
+import { UUID, parseMinor as toMinor } from "@/lib/parse";
 import { can } from "@/lib/roles";
 import { readSession } from "@/lib/session";
 import { coverApi } from "./cover";
@@ -20,13 +22,12 @@ export interface CoverState {
 }
 
 const NOT_ADMIN = "Cover and claims are for admins.";
-const UNREACHABLE = "Riskbound could not be reached. Try again.";
 
 function message(err: unknown): string {
   if (err instanceof ApiError && err.status === 402) {
     return "This Riskbound server runs the Community edition, which has no cover or claims.";
   }
-  return err instanceof ApiError ? err.message : UNREACHABLE;
+  return apiMessage(err);
 }
 
 // The signed-in admin's name, or null for a person who is not an admin.
@@ -38,13 +39,6 @@ async function adminActor(): Promise<string | null> {
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 
-function toMinor(value: string): number | null {
-  const plain = value.replace(/,/g, "");
-  if (!/^\d{1,12}(\.\d{1,2})?$/.test(plain)) return null;
-  return Math.round(Number(plain) * 100);
-}
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 async function run(work: (by: string) => Promise<unknown>, done?: string): Promise<CoverState> {

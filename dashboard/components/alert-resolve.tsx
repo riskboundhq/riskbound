@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { resolveAlert, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { resolveAlert } from "@/app/actions/alerts";
 import { Button } from "@/components/ui/button";
 
 export function ResolveAlert({ id }: { id: string }) {

@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { savePolicy, simulatePolicy, type ActionState, type SimulateState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { savePolicy, simulatePolicy, type SimulateState } from "@/app/actions/policies";
 import { OutcomeBadge } from "@/components/badges";
 import { PolicyReplay } from "@/components/policy-replay";
 import { Button } from "@/components/ui/button";

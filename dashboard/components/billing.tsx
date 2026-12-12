@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { openBilling, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { openBilling } from "@/app/actions/billing";
 import { Button } from "@/components/ui/button";
 
 // Opens Stripe's own page: to add a way to pay, or to manage it (ADR 0051).

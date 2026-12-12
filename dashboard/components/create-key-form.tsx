@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { createKey, type KeyState } from "@/app/actions";
+import { createKey, type KeyState } from "@/app/actions/keys";
 import { NewKey } from "@/components/new-key";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SELECT_CLASS } from "@/components/ui/field-classes";
 
 const ROLES = [
   { value: "agent", label: "Agent: asks for decisions from agent code" },
@@ -14,8 +15,6 @@ const ROLES = [
   { value: "gateway", label: "Gateway: for a Riskbound gateway, bound to agents" },
   { value: "feed", label: "Feed: for a security tool, reads the feed and nothing else" },
 ];
-
-const SELECT = "h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30";
 
 // `agents` are the registered agents an agent key can be made for.
 // `boundOnly` is whether the organisation refuses a key for any agent.
@@ -42,7 +41,7 @@ export function CreateKeyForm({ agents, boundOnly }: { agents: string[]; boundOn
             name="role"
             value={role}
             onChange={(e) => setRole(e.target.value)}
-            className={SELECT}
+            className={SELECT_CLASS}
           >
             {ROLES.map((r) => (
               <option key={r.value} value={r.value}>
@@ -62,7 +61,7 @@ export function CreateKeyForm({ agents, boundOnly }: { agents: string[]; boundOn
               name="agent"
               required={boundOnly}
               defaultValue={agents[0] ?? ""}
-              className={`${SELECT} md:max-w-sm`}
+              className={`${SELECT_CLASS} md:max-w-sm`}
             >
               {agents.map((a) => (
                 <option key={a} value={a}>

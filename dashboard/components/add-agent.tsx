@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { addAgent, type AddAgentState } from "@/app/actions";
+import { addAgent, type AddAgentState } from "@/app/actions/agents";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

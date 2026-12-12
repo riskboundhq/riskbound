@@ -3,6 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/app/actions";
+import { message } from "@/lib/action-helpers";
 import { ApiError, callWithKey } from "@/lib/api";
 import { ssoCallbackUrl, ssoSamlUrl, writePendingSso } from "./sso";
 
@@ -49,9 +50,7 @@ export async function signInWithSso(_prev: ActionState, form: FormData): Promise
         error: "This Riskbound server runs the Community edition, which has no SSO.",
       };
     }
-    return {
-      error: err instanceof ApiError ? err.message : "Riskbound could not be reached. Try again.",
-    };
+    return { error: message(err) };
   }
   const saml = started.protocol === "saml";
   if (saml && !started.requestId) {

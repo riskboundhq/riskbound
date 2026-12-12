@@ -17,10 +17,10 @@ import {
 } from "@/components/ui/table";
 import { dateTime, money } from "@/lib/format";
 import type { Benchmark, BenchmarkMetric, Loss, LossFigures, LossKind } from "@/lib/types";
+import { Problem } from "@/components/problem";
+import { SELECT_CLASS } from "@/components/ui/field-classes";
 
 // What a failure cost (ADR 0043).
-
-const SELECT = "h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30";
 
 export const KIND: Record<LossKind, string> = {
   wrong_amount: "Wrong amount",
@@ -31,15 +31,6 @@ export const KIND: Record<LossKind, string> = {
   data: "Data changed or lost",
   other: "Something else",
 };
-
-function Problem({ state }: { state: PeopleState }) {
-  if (!state.error) return null;
-  return (
-    <p role="alert" className="text-xs text-destructive">
-      {state.error}
-    </p>
-  );
-}
 
 export function RecordLossForm({ agents }: { agents: string[] }) {
   const [state, action, pending] = useActionState<PeopleState, FormData>(recordLoss, {});
@@ -59,7 +50,7 @@ export function RecordLossForm({ agents }: { agents: string[] }) {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="loss-kind">What went wrong</Label>
-          <select id="loss-kind" name="kind" defaultValue="wrong_amount" className={SELECT}>
+          <select id="loss-kind" name="kind" defaultValue="wrong_amount" className={SELECT_CLASS}>
             {(Object.keys(KIND) as LossKind[]).map((k) => (
               <option key={k} value={k}>
                 {KIND[k]}
@@ -72,7 +63,7 @@ export function RecordLossForm({ agents }: { agents: string[] }) {
       <div className="grid gap-4 md:grid-cols-3">
         <div className="grid gap-2">
           <Label htmlFor="loss-agent">Agent, with no decision</Label>
-          <select id="loss-agent" name="agent" className={SELECT}>
+          <select id="loss-agent" name="agent" className={SELECT_CLASS}>
             {agents.map((a) => (
               <option key={a} value={a}>
                 {a}
@@ -111,7 +102,7 @@ export function RecordLossForm({ agents }: { agents: string[] }) {
         page only. A loss from an action Riskbound was never asked about is worth recording too: it
         shows where an agent acts unchecked.
       </p>
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </form>
   );
 }
@@ -126,7 +117,7 @@ function LossActions({ loss }: { loss: Loss }) {
         <Button type="submit" size="sm" variant="outline" disabled={pending}>
           Open again
         </Button>
-        <Problem state={state} />
+        <Problem text={state.error} small />
       </form>
     );
   }
@@ -162,7 +153,7 @@ function LossActions({ loss }: { loss: Loss }) {
           <input type="hidden" name="status" value="closed" />
         </ConfirmDialog>
       </div>
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </div>
   );
 }
@@ -365,7 +356,7 @@ export function BenchmarkBox({ on, benchmark }: { on: boolean; benchmark: Benchm
           </p>
         </>
       )}
-      <Problem state={state} />
+      <Problem text={state.error} small />
     </div>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { setAgentStatus, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { setAgentStatus } from "@/app/actions/agents";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import type { Agent } from "@/lib/types";

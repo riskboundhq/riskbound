@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { trySamples, type SampleState } from "@/app/actions";
+import { trySamples, type SampleState } from "@/app/actions/policies";
 import { OutcomeBadge } from "@/components/badges";
 import { Button } from "@/components/ui/button";
 import { money } from "@/lib/format";

@@ -1,9 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { and, desc, eq, gte, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Clock } from '../../common/clock';
 import { ConflictError, NotFoundError } from '../../common/errors';
-import { canonicalJson } from '../../common/hash';
 import { rowsOf } from '../../db/rows';
 import { agents, agentTools, attackTests, decisions, tenants } from '../../db/schema';
 import type { Db } from '../../db/types';
@@ -19,6 +18,7 @@ import {
 } from '../policy/policy-engine';
 import type { PolicyStore } from '../policy/policy.store';
 import { screen } from '../screening/screening';
+import { signDocument } from '../evidence/sign-document';
 
 export const ATTACK_TEST = Symbol('ATTACK_TEST');
 
@@ -163,19 +163,7 @@ export class AttackTestService {
 
     // Signed with the server's evidence key, when it has one, so a report
     // shown to someone else can be checked.
-    let signature: Record<string, unknown> | null = null;
-    if (signer) {
-      const digest = createHash('sha256').update(canonicalJson(report), 'utf8').digest();
-      const [signed, key] = await Promise.all([signer.sign(digest), signer.publicKey()]);
-      signature = {
-        signedMessage: SIGNED_MESSAGE,
-        digestSha256: digest.toString('hex'),
-        algorithm: signed.algorithm,
-        keyId: signed.keyId,
-        signature: signed.signature,
-        publicKeyPem: key.publicKeyPem,
-      };
-    }
+    const signature = signer ? await signDocument(signer, report, SIGNED_MESSAGE) : null;
 
     const row = await db.transaction(async (tx) => {
       const [made] = await tx

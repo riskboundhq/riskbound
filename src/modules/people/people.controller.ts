@@ -13,7 +13,7 @@ import {
 import { ForbiddenError, InvalidInputError } from '../../common/errors';
 import { ZodPipe } from '../../common/zod.pipe';
 import { ApiKeyGuard, CurrentPrincipal, People, Roles } from '../auth/api-key.guard';
-import { actorOf, type Principal } from '../auth/api-keys.service';
+import { actorOrKey, type Principal } from '../auth/api-keys.service';
 import type { Person } from '../auth/dashboard-sso';
 import {
   actorSchema,
@@ -43,9 +43,6 @@ import {
   type SetRole,
   type SignInBody,
 } from './people.service';
-
-const actor = (principal: Principal, given: string | undefined) =>
-  actorOf(principal, given ?? `admin key ${principal.keyId}`);
 
 // What the dashboard needs to keep a person signed in. The tenant's id is
 // left out: the session token says it.
@@ -166,7 +163,7 @@ export class PeopleController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(addPersonSchema)) body: AddPerson,
   ) {
-    return this.people.add(principal.tenantId, body, actor(principal, body.actor));
+    return this.people.add(principal.tenantId, body, actorOrKey(principal, body.actor));
   }
 
   @Get('rule')
@@ -179,7 +176,7 @@ export class PeopleController {
     @CurrentPrincipal() principal: Principal,
     @Body(new ZodPipe(peopleRuleSchema)) body: PeopleRule,
   ) {
-    return this.people.setRule(principal, body.on, actor(principal, body.actor));
+    return this.people.setRule(principal, body.on, actorOrKey(principal, body.actor));
   }
 
   // The signed-in person and their own passkeys. Null for a key and for a
@@ -233,7 +230,7 @@ export class PeopleController {
     await this.people.removePasskey(
       principal.tenantId,
       id,
-      actor(principal, undefined),
+      actorOrKey(principal, undefined),
       person.subject,
     );
   }
@@ -254,7 +251,11 @@ export class PeopleController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(actorSchema)) body: ActorBody,
   ) {
-    await this.people.removePasskey(principal.tenantId, id, actor(principal, body.actor));
+    await this.people.removePasskey(
+      principal.tenantId,
+      id,
+      actorOrKey(principal, body.actor),
+    );
   }
 
   @Post(':id/role')
@@ -268,7 +269,7 @@ export class PeopleController {
       principal.tenantId,
       id,
       body.role,
-      actor(principal, body.actor),
+      actorOrKey(principal, body.actor),
     );
   }
 
@@ -279,7 +280,7 @@ export class PeopleController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(actorSchema)) body: ActorBody,
   ) {
-    return this.people.newLink(principal.tenantId, id, actor(principal, body.actor));
+    return this.people.newLink(principal.tenantId, id, actorOrKey(principal, body.actor));
   }
 
   @Post(':id/remove')
@@ -289,6 +290,6 @@ export class PeopleController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(actorSchema)) body: ActorBody,
   ) {
-    await this.people.remove(principal.tenantId, id, actor(principal, body.actor));
+    await this.people.remove(principal.tenantId, id, actorOrKey(principal, body.actor));
   }
 }

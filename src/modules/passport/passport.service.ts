@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, randomBytes } from 'node:crypto';
+import { createPublicKey, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gte, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Clock } from '../../common/clock';
@@ -9,7 +9,6 @@ import {
   InvalidInputError,
   NotFoundError,
 } from '../../common/errors';
-import { canonicalJson } from '../../common/hash';
 import {
   admittedOrgs,
   agents,
@@ -30,6 +29,7 @@ import { verifySignature } from '../evidence/verify';
 import type { RateLimiter } from '../limits/rate-limiter';
 import type { PassportContext } from '../policy/policy-engine';
 import { evaluate, rulesSchema } from '../requirements/rules';
+import { documentDigest } from '../evidence/sign-document';
 
 export const PASSPORTS = Symbol('PASSPORTS');
 
@@ -200,9 +200,6 @@ export function toPassportContext(passport: Passport, now: Date): PassportContex
     blocked_30d: passport.record.blocked,
   };
 }
-
-const digestOf = (passport: Passport) =>
-  createHash('sha256').update(canonicalJson(passport), 'utf8').digest();
 
 function encode(passport: Passport, signature: Signature): string {
   const body = Buffer.from(JSON.stringify({ passport, signature }), 'utf8');
@@ -463,7 +460,7 @@ export class PassportService {
       audience: input.audience,
       keyBound: heldTo !== null,
     };
-    const signed = await signer.sign(digestOf(statement));
+    const signed = await signer.sign(documentDigest(statement));
     await db.transaction((tx) =>
       eventLog.append(tx, now, {
         tenantId,
@@ -510,7 +507,7 @@ export class PassportService {
     const good = verifySignature(
       key.algorithm,
       createPublicKey(key.publicKeyPem),
-      digestOf(passport).toString('hex'),
+      documentDigest(passport).toString('hex'),
       signature.signature,
     );
     if (!good) return refuse('bad_signature');

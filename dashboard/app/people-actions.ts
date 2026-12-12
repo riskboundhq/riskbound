@@ -2,7 +2,9 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
+import { UNREACHABLE, actor, message, run } from "@/lib/action-helpers";
 import { ApiError, api, callWithKey } from "@/lib/api";
+import { parseMinor } from "@/lib/parse";
 import { toRole, type Role } from "@/lib/roles";
 import { readSession, writeSession } from "@/lib/session";
 import type { AttackTestLevel, PersonLink, RequirementRules, RequirementsCheck } from "@/lib/types";
@@ -24,9 +26,6 @@ export interface PeopleState {
   // A link just made, shown once when it was not emailed.
   link?: PersonLink & { name: string };
 }
-
-const UNREACHABLE = "Riskbound could not be reached. Try again.";
-const message = (err: unknown) => (err instanceof ApiError ? err.message : UNREACHABLE);
 
 interface Opened {
   token: string;
@@ -213,13 +212,7 @@ export async function myPasskeyOptions(): Promise<Options> {
 }
 
 export async function addMyPasskey(response: unknown, label: string): Promise<{ error?: string }> {
-  try {
-    await api.addMyPasskey(response, label);
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+  return run(() => api.addMyPasskey(response, label));
 }
 
 // Removing one of your own passkeys signs you out everywhere, so the next
@@ -234,12 +227,6 @@ export async function removeMyPasskey(_prev: PeopleState, form: FormData): Promi
 }
 
 // ---- For admins.
-
-async function actor(): Promise<string> {
-  const session = await readSession();
-  if (!session) redirect("/login");
-  return session.actor;
-}
 
 const ROLES: readonly Role[] = ["viewer", "approver", "admin"];
 const roleOf = (value: FormDataEntryValue | null): Role | null =>
@@ -275,46 +262,22 @@ export async function setPersonRole(_prev: PeopleState, form: FormData): Promise
   const by = await actor();
   const role = roleOf(form.get("role"));
   if (!role) return { error: "Choose a role." };
-  try {
-    await api.setPersonRole(String(form.get("id") ?? ""), role, by);
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+  return run(() => api.setPersonRole(String(form.get("id") ?? ""), role, by));
 }
 
 export async function removePerson(_prev: PeopleState, form: FormData): Promise<PeopleState> {
   const by = await actor();
-  try {
-    await api.removePerson(String(form.get("id") ?? ""), by);
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+  return run(() => api.removePerson(String(form.get("id") ?? ""), by));
 }
 
 export async function removePasskey(_prev: PeopleState, form: FormData): Promise<PeopleState> {
   const by = await actor();
-  try {
-    await api.removePasskey(String(form.get("id") ?? ""), by);
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+  return run(() => api.removePasskey(String(form.get("id") ?? ""), by));
 }
 
 export async function setPeopleOnly(_prev: PeopleState, form: FormData): Promise<PeopleState> {
   const by = await actor();
-  try {
-    await api.setPeopleRule(form.get("on") === "true", by);
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+  return run(() => api.setPeopleRule(form.get("on") === "true", by));
 }
 
 // ---- Passports (ADR 0041): who this organisation admits.
@@ -324,13 +287,7 @@ export async function setPassportAdmission(
   form: FormData,
 ): Promise<PeopleState> {
   const by = await actor();
-  try {
-    await api.setPassportAdmission(form.get("mode") === "listed" ? "listed" : "none", by);
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+  return run(() => api.setPassportAdmission(form.get("mode") === "listed" ? "listed" : "none", by));
 }
 
 export async function admitOrg(_prev: PeopleState, form: FormData): Promise<PeopleState> {
@@ -341,24 +298,12 @@ export async function admitOrg(_prev: PeopleState, form: FormData): Promise<Peop
     return { error: "That is not an organisation id. It starts with org_ and has 24 characters." };
   }
   if (!label) return { error: "Give the organisation a name you will know it by." };
-  try {
-    await api.admitOrg(orgId, label, by);
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+  return run(() => api.admitOrg(orgId, label, by));
 }
 
 export async function removeAdmittedOrg(_prev: PeopleState, form: FormData): Promise<PeopleState> {
   const by = await actor();
-  try {
-    await api.removeAdmittedOrg(String(form.get("org_id") ?? ""), by);
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+  return run(() => api.removeAdmittedOrg(String(form.get("org_id") ?? ""), by));
 }
 
 // ---- What a failure cost (ADR 0043).
@@ -373,14 +318,8 @@ const LOSS_KINDS = [
   "other",
 ] as const;
 
-// "12.50" or "1,250" as minor units. Null for anything else.
-function toMinor(value: FormDataEntryValue | null): number | null {
-  const text = String(value ?? "")
-    .trim()
-    .replace(/,/g, "");
-  if (!/^\d{1,12}(\.\d{1,2})?$/.test(text)) return null;
-  return Math.round(Number(text) * 100);
-}
+// A money field of a form as minor units. Null when it is not an amount.
+const toMinor = (value: FormDataEntryValue | null) => parseMinor(String(value ?? ""));
 
 export async function recordLoss(_prev: PeopleState, form: FormData): Promise<PeopleState> {
   const by = await actor();
@@ -408,8 +347,8 @@ export async function recordLoss(_prev: PeopleState, form: FormData): Promise<Pe
     return { error: "Enter the currency, such as USD." };
   }
   if (when && !/^\d{4}-\d{2}-\d{2}$/.test(when)) return { error: "Enter the day it happened." };
-  try {
-    await api.recordLoss(
+  return run(() =>
+    api.recordLoss(
       {
         decisionId: decisionId || undefined,
         agent: decisionId ? undefined : agent,
@@ -421,12 +360,8 @@ export async function recordLoss(_prev: PeopleState, form: FormData): Promise<Pe
         note: note || undefined,
       },
       by,
-    );
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+    ),
+  );
 }
 
 export async function updateLoss(_prev: PeopleState, form: FormData): Promise<PeopleState> {
@@ -436,31 +371,21 @@ export async function updateLoss(_prev: PeopleState, form: FormData): Promise<Pe
   const given = String(form.get("recovered") ?? "").trim();
   const recovered = given ? toMinor(given) : undefined;
   if (recovered === null) return { error: "Enter what came back as a number." };
-  try {
-    await api.updateLoss(
+  return run(() =>
+    api.updateLoss(
       id,
       {
         recoveredMinor: recovered,
         status: status === "open" || status === "closed" ? status : undefined,
       },
       by,
-    );
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+    ),
+  );
 }
 
 export async function setBenchmarkOptIn(_prev: PeopleState, form: FormData): Promise<PeopleState> {
   const by = await actor();
-  try {
-    await api.setBenchmarkOptIn(form.get("on") === "true", by);
-  } catch (err) {
-    return { error: message(err) };
-  }
-  refresh();
-  return {};
+  return run(() => api.setBenchmarkOptIn(form.get("on") === "true", by));
 }
 
 // ---- Requirements (ADR 0045): what this organisation asks of an outside

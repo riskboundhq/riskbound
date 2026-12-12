@@ -9,6 +9,10 @@ import {
   TEST_MAX_AGE_DAYS,
   type Facts,
 } from '../src/modules/certification/standard';
+import {
+  CERTIFICATION,
+  type CertificationService,
+} from '../src/modules/certification/certification.service';
 import { httpCall, REFUND, useApi } from './api-harness';
 
 // Riskbound Certified (docs/adr/0049): a published standard, a signed
@@ -220,6 +224,30 @@ describe('a certificate', () => {
     expect(dir).toHaveLength(1);
     expect(dir[0]).toMatchObject({ id, name: 'Acme', domain: 'acme.example' });
     expect(JSON.stringify(dir)).not.toContain(h.tenantId);
+  });
+
+  it('reading the directory writes nothing: a timer keeps the checks fresh', async () => {
+    const service = h.app.get<CertificationService>(CERTIFICATION);
+    const checkedAt = async () =>
+      new Date(
+        rowsOf<{ checked_at: Date | string }>(
+          await h.db.execute(
+            sql`select checked_at from certificates where tenant_id = ${h.tenantId}`,
+          ),
+        )[0]!.checked_at,
+      );
+    // Nothing is stale yet, so nothing is checked.
+    expect(await service.recheckListed()).toEqual({ checked: 0, failed: 0 });
+    // Make the check old. A visitor does not refresh it.
+    await h.db.execute(sql`
+      update certificates set checked_at = now() - interval '7 hours'
+      where tenant_id = ${h.tenantId}`);
+    const old = await checkedAt();
+    expect((await call('GET', '/v1/certified')).body.certificates).toHaveLength(1);
+    expect((await checkedAt()).getTime()).toBe(old.getTime());
+    // The timer does.
+    expect(await service.recheckListed()).toEqual({ checked: 1, failed: 0 });
+    expect((await checkedAt()).getTime()).toBeGreaterThan(old.getTime());
   });
 
   it('lapses when a criterion stops holding, leaves the directory, and says which', async () => {

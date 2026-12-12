@@ -1,9 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Clock } from '../../common/clock';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../common/errors';
-import { canonicalJson } from '../../common/hash';
 import { attackTests, certificates, decisions, policies, tenants } from '../../db/schema';
 import { rowsOf } from '../../db/rows';
 import { runWithTenant } from '../../db/tenant-scope';
@@ -20,6 +19,7 @@ import {
   type CriterionResult,
   type Facts,
 } from './standard';
+import { signDocument } from '../evidence/sign-document';
 
 export const CERTIFICATION = Symbol('CERTIFICATION');
 
@@ -267,16 +267,7 @@ export class CertificationService {
       // What was asked, and held, on the day it was issued.
       criteria: CRITERIA.map((id) => ({ id, asks: ASKS[id] })),
     };
-    const digest = createHash('sha256').update(canonicalJson(statement), 'utf8').digest();
-    const [signed, key] = await Promise.all([signer.sign(digest), signer.publicKey()]);
-    const signature = {
-      signedMessage: SIGNED_MESSAGE,
-      digestSha256: digest.toString('hex'),
-      algorithm: signed.algorithm,
-      keyId: signed.keyId,
-      signature: signed.signature,
-      publicKeyPem: key.publicKeyPem,
-    };
+    const signature = await signDocument(signer, statement, SIGNED_MESSAGE);
     return db.transaction(async (tx) => {
       const [row] = await tx
         .insert(certificates)
@@ -409,11 +400,8 @@ export class CertificationService {
     });
   }
 
-  // The public directory: certificates their organisations chose to list,
-  // that hold now. A few stale entries are checked again on each call, so
-  // the directory stays true without checking every one every time.
-  async listed() {
-    const rows = rowsOf<{
+  private async listedRows() {
+    return rowsOf<{
       id: string;
       tenant_id: string;
       public_id: string;
@@ -424,29 +412,20 @@ export class CertificationService {
       status: string;
       checked_at: string | Date;
     }>(await this.deps.db.execute(sql`select * from riskbound_listed_certificates()`));
+  }
+
+  // The public directory: certificates their organisations chose to list,
+  // that hold as of their last check. It only reads. recheckListed keeps
+  // the checks fresh, and an entry whose check is too old drops out.
+  async listed() {
+    const rows = await this.listedRows();
     const now = this.deps.clock();
-    const age = (r: { checked_at: string | Date }) =>
-      now.getTime() - new Date(r.checked_at).getTime();
-    const stale = rows
-      .filter((r) => age(r) > LIST_STALE_MS)
-      .sort((a, b) => age(b) - age(a))
-      .slice(0, LIST_RECHECKS);
-    for (const r of stale) {
-      try {
-        await runWithTenant(r.tenant_id, async () => {
-          const row = await this.live(this.deps.db, r.tenant_id);
-          if (!row) return;
-          const checked = await this.recheck(r.tenant_id, row, now);
-          r.status = checked.row.status;
-          r.checked_at = checked.row.checkedAt;
-        });
-      } catch {
-        // One organisation's failure must not break the directory. Its
-        // entry keeps its old check and drops out when that is too old.
-      }
-    }
     return rows
-      .filter((r) => r.status === 'certified' && age(r) <= LIST_MAX_AGE_MS)
+      .filter(
+        (r) =>
+          r.status === 'certified' &&
+          now.getTime() - new Date(r.checked_at).getTime() <= LIST_MAX_AGE_MS,
+      )
       .map((r) => ({
         id: r.public_id,
         name: r.name,
@@ -455,6 +434,39 @@ export class CertificationService {
         issuedAt: new Date(r.issued_at).toISOString(),
         checkedAt: new Date(r.checked_at).toISOString(),
       }));
+  }
+
+  // Checks the stalest listed certificates against the standard again, a
+  // few at a time. Run on a timer, so a visitor to the directory never
+  // causes a write. One organisation failing does not stop the others.
+  async recheckListed(): Promise<{ checked: number; failed: number }> {
+    const rows = await this.listedRows();
+    const now = this.deps.clock();
+    const age = (r: { checked_at: string | Date }) =>
+      now.getTime() - new Date(r.checked_at).getTime();
+    const stale = rows
+      .filter((r) => age(r) > LIST_STALE_MS)
+      .sort((a, b) => age(b) - age(a))
+      .slice(0, LIST_RECHECKS);
+    let checked = 0;
+    let failed = 0;
+    for (const r of stale) {
+      try {
+        await runWithTenant(r.tenant_id, async () => {
+          const row = await this.live(this.deps.db, r.tenant_id);
+          if (row) await this.recheck(r.tenant_id, row, now);
+        });
+        checked += 1;
+      } catch (err) {
+        // Its entry keeps its old check and drops out when that is too old.
+        failed += 1;
+        console.warn(
+          `certificate ${r.public_id} could not be checked again`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+    return { checked, failed };
   }
 
   // The standard itself, for anyone to read.

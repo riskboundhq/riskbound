@@ -46,6 +46,7 @@ import {
   spendTime,
   verifyPassword,
 } from './password';
+import { iso } from '../../common/iso';
 
 export const PEOPLE = Symbol('PEOPLE');
 
@@ -242,8 +243,6 @@ type Purpose = 'sign_in' | 'add';
 const PURPOSE: Record<Purpose, number> = { sign_in: 1, add: 2 };
 const HEAD_BYTES = 23; // 16 random, 6 of expiry, 1 of purpose
 const MAC_BYTES = 32;
-
-const iso = (v: Date | string) => new Date(v).toISOString();
 
 // People of an organisation who sign in to the dashboard as themselves,
 // with a passkey (docs/adr/0040).
@@ -1356,8 +1355,13 @@ export class PeopleService {
           if (await this.deps.ssoRequired(tenantId)) return;
           await this.makeLink(tenantId, row, 'the person, by "forgot password"', 'reset');
         });
-      } catch {
-        // One organisation's failure must not show in the answer.
+      } catch (err) {
+        // One organisation's failure must not show in the answer. It is
+        // logged, with no address, so it can be found.
+        console.warn(
+          `password reset link not made for an organisation (${tenantId})`,
+          err instanceof Error ? err.message : err,
+        );
       }
     }
   }

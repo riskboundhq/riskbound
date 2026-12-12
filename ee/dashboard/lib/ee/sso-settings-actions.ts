@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
+import { message as apiMessage } from "@/lib/action-helpers";
 import { ApiError } from "@/lib/api";
 import { can, type Role } from "@/lib/roles";
 import { readSession } from "@/lib/session";
@@ -39,7 +40,7 @@ function message(err: unknown): string {
   if (err instanceof ApiError && err.status === 402) {
     return "This Riskbound server runs the Community edition, which has no single sign-on.";
   }
-  return err instanceof ApiError ? err.message : "Riskbound could not be reached. Try again.";
+  return apiMessage(err);
 }
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();

@@ -49,6 +49,12 @@ export function actorOf(principal: Principal, given: string): string {
   return principal.person ? personLabel(principal.person) : given;
 }
 
+// The same, for a route where naming yourself is optional: with no name
+// given, the change is recorded against the key that made it.
+export function actorOrKey(principal: Principal, given: string | undefined): string {
+  return actorOf(principal, given ?? `admin key ${principal.keyId}`);
+}
+
 // How often a key's last-used time is written. Finer would cost a write on
 // every request for a hint nobody reads to the second.
 const LAST_USED_EVERY_MS = 60_000;

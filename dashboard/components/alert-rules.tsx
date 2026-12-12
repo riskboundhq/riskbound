@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { saveAlertRules, type AlertRulesState } from "@/app/actions";
+import { saveAlertRules, type AlertRulesState } from "@/app/actions/alerts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ALERT_KINDS, type AlertKind, type AlertRules } from "@/lib/types";

@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { stopRun, type ActionState } from "@/app/actions";
+import type { ActionState } from "@/app/actions";
+import { stopRun } from "@/app/actions/runs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
