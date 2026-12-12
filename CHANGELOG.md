@@ -6,6 +6,19 @@ Earlier ones were written by hand.
 
 <!-- releases -->
 
+## 0.21.0 (2026-12-12)
+
+### Added
+
+- A Billing page for admins: what was checked this month, what is included, and where the organisation stands. Where billing is open it links to Stripe to add a way to pay or manage it; elsewhere it says paying is not open yet.
+- Billing through Stripe, built and switched off. With four settings a hosted Riskbound lets an organisation add a way to pay on Stripe's page, and checks past the allowance are then billed, not refused. Without them nothing changes. It has not been run against Stripe yet. See ADR 0051.
+- A Certification page shows each criterion of the standard, whether it holds and where to fix it, issues the certificate, shows its public link and badge, and puts it in or out of the public directory. It needs `RISKBOUND_CERTIFIED_URL` for the link and the badge.
+- A Cover programme page, shown only where the programme is open: what is on offer, who may join and why not yet, joining by accepting the terms, what is left under the yearly cap, and claims with what the record shows for each.
+- A cover programme, built and switched off. Where an operator names a provider, a yearly cap and the terms, an organisation that is certified and has a history joins by accepting them, puts a claim in from an incident, and the provider's decision is recorded, never past the cap. Riskbound decides no claim. See ADR 0052.
+- An Incidents page, under Today. Open an incident from a decision or by hand, add decisions, recorded losses, costs and notes, see what it adds up to by currency, close or reopen it, and download the signed file.
+- Incidents: when an agent's action goes wrong, the decisions involved, recorded losses, what it cost to deal with and notes are kept together, and exported as one signed file with every signed event about those decisions. A person's words and amounts stay out of the signed record. See ADR 0050.
+- Riskbound Certified: a published standard, `RB-1`, of eight criteria read from an organisation's own setup. An admin signed in as themselves is issued a signed certificate with a public page. It is checked again whenever it is looked at, lapses when a criterion stops holding and is restored when all hold. See ADR 0049.
+
 ## 0.20.0 (2026-12-12)
 
 ### Added
