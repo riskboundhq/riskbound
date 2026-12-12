@@ -61,7 +61,7 @@ const sorted = (expected: PolicyResult): PolicyResult => ({
 });
 
 describe('policy templates', () => {
-  it('has the twelve templates, each with a policy, cases and a README', () => {
+  it('has every template, each with a policy, cases and a README', () => {
     expect(templates.map((t) => t.name).sort()).toEqual([
       'access',
       'cloud-spend',
@@ -77,6 +77,7 @@ describe('policy templates', () => {
       'records',
       'refunds',
       'ride-hailing',
+      'screening',
     ]);
     for (const t of templates) {
       expect(existsSync(join(POLICIES_DIR, t.name, 'README.md'))).toBe(true);
@@ -96,9 +97,15 @@ describe('policy templates', () => {
         });
       }
 
-      it('blocks a request that leaves out a param the policy needs', () => {
-        expect(t.cases.some((c) => c.expect.reasons.includes('policy_error'))).toBe(true);
-      });
+      // The screening rules read no param, so there is none to leave out.
+      it.skipIf(t.name === 'screening')(
+        'blocks a request that leaves out a param the policy needs',
+        () => {
+          expect(t.cases.some((c) => c.expect.reasons.includes('policy_error'))).toBe(
+            true,
+          );
+        },
+      );
     });
   }
 

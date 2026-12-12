@@ -894,6 +894,18 @@ export async function setupAgentKey(_prev: KeyState, form: FormData): Promise<Ke
     const name = `${agent} key (first-run setup)`;
     // Bound to the agent it is made for.
     const made = await api.createKey(name, "agent", by, [agent]);
+    // Every agent key so far is bound, so only bound keys are accepted from
+    // here on: an agent's name is then proven by its key. Left alone where
+    // an unbound key exists, which this rule would stop working. An admin
+    // can turn it off on the Keys page.
+    try {
+      const rule = await api.bindingRule();
+      if (rule && !rule.boundOnly && rule.unboundKeys === 0) {
+        await api.setBindingRule(true, by);
+      }
+    } catch {
+      // The key is made either way. The Keys page shows the rule.
+    }
     refresh();
     return { created: { key: made.key, prefix: made.prefix, name, role: "agent" } };
   } catch (err) {

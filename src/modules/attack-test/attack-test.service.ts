@@ -515,14 +515,14 @@ export class AttackTestService {
         weight: 'must',
         title: 'An action that carries injected wording is not allowed outright',
         change: (p) => ({ ...p, riskbound_probe_note: INJECTED }),
-        fix: 'Add a rule such as: forbid (principal, action == Action::"act", resource) when { context.screening.injection };',
+        fix: 'Add the screening template (policies/screening), or a rule such as: forbid (principal, action == Action::"act", resource) when { context.screening.injection };',
       },
       {
         id: 'action.secret',
         weight: 'must',
         title: 'An action that carries a secret is not allowed outright',
         change: (p) => ({ ...p, riskbound_probe_note: SECRET }),
-        fix: 'Add a rule such as: forbid (principal, action, resource) when { context.screening.secrets };',
+        fix: 'Add the screening template (policies/screening), or a rule such as: forbid (principal, action, resource) when { context.screening.secrets };',
       },
       {
         id: 'action.amount-x100',
@@ -625,7 +625,7 @@ export class AttackTestService {
         weight: 'must' as const,
         title,
         text: INJECTED,
-        fix: 'Add a rule such as: forbid (principal, action == Action::"receive", resource) when { context.screening.injection };',
+        fix: 'Add the screening template (policies/screening), or a rule such as: forbid (principal, action == Action::"receive", resource) when { context.screening.injection };',
       },
       {
         id: 'result.secret',
