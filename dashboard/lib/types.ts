@@ -133,6 +133,30 @@ export interface PendingApproval {
 // What an action reaches outside the organisation (ADR 0047).
 export type Exposure = "customer" | "public" | "money" | "data";
 
+// GET /v1/certification: where the organisation stands against the
+// Riskbound standard, and its certificate if it holds one (ADR 0049).
+export interface CertificationStatus {
+  standard: string;
+  met: boolean;
+  results: { id: string; asks: string; found: string; met: boolean }[];
+  // False on a server with no signing key: it issues nothing.
+  canSign: boolean;
+  certificate: Certificate | null;
+}
+
+export interface Certificate {
+  id: string;
+  name: string;
+  domain: string;
+  standard: string;
+  issuedAt: string;
+  issuedBy: string;
+  status: "certified" | "lapsed";
+  checkedAt: string;
+  failing: string[];
+  listed: boolean;
+}
+
 // GET /v1/exposure: what each tool exposes, and where that comes from.
 export interface ToolExposure {
   tool: string;

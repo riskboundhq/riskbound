@@ -177,6 +177,10 @@ async function twoTenants() {
         currency, claimed_minor, opened_by)
       select ${tenantId}, c.id, l.id, l.decision_id, '[]'::jsonb, true, 'USD', 100, 'test'
       from c, l`);
+    // certificates (ADR 0049).
+    await t.appDb.execute(sql`
+      insert into certificates (tenant_id, public_id, name, domain, standard, statement, signature, issued_by)
+      values (${tenantId}, ${'rbc_' + tenantId.slice(0, 12)}, 'Acme', 'acme.test', 'RB-1', '{}'::jsonb, '{}'::jsonb, 'test')`);
     // tool_exposures (ADR 0047).
     await t.appDb.execute(sql`
       insert into tool_exposures (tenant_id, tool, kinds, set_by)

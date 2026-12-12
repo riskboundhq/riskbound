@@ -20,6 +20,8 @@ import type {
   ToolsRule,
   ValueChecked,
   CreatedKey,
+  Certificate,
+  CertificationStatus,
   DecisionRow,
   Exposure,
   ToolExposure,
@@ -360,6 +362,14 @@ export const api = {
     callApi<{ person: Person | null }>("/v1/people/me")
       .then((r) => r.person)
       .catch(() => null),
+  // Riskbound Certified (ADR 0049). Null on a server from before it.
+  certification: () => callApi<CertificationStatus>("/v1/certification").catch(() => null),
+  issueCertificate: (name: string, actor: string) =>
+    callApi<Certificate>("/v1/certification/issue", { method: "POST", body: { name, actor } }),
+  listCertificate: (on: boolean, actor: string) =>
+    callApi<Certificate>("/v1/certification/list", { method: "POST", body: { on, actor } }),
+  withdrawCertificate: () =>
+    callApi<void>("/v1/certification/withdraw", { method: "POST", body: {} }),
   // What each tool exposes (ADR 0047). Null on a server from before it.
   toolExposure: () =>
     callApi<{ tools: ToolExposure[] }>("/v1/exposure")

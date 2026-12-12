@@ -566,6 +566,43 @@ export async function setBoundKeysOnly(_prev: ActionState, form: FormData): Prom
   return {};
 }
 
+// Riskbound Certified (ADR 0049). The backend checks the standard again
+// and refuses anything it does not allow: these only carry the request.
+export async function issueCertificate(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  const name = String(form.get("name") ?? "").trim();
+  if (name.length < 2) return { error: "Enter the name to put on the certificate." };
+  try {
+    await api.issueCertificate(name, by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function listCertificate(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const by = await actor();
+  try {
+    await api.listCertificate(form.get("on") === "true", by);
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
+export async function withdrawCertificate(): Promise<ActionState> {
+  await actor();
+  try {
+    await api.withdrawCertificate();
+  } catch (err) {
+    return { error: message(err) };
+  }
+  refresh();
+  return {};
+}
+
 // Sets what a tool exposes, or takes the setting away (ADR 0047). An admin
 // setting wins over what the agent's code states and over the tool's name.
 const EXPOSURE = ["customer", "public", "money", "data"] as const;

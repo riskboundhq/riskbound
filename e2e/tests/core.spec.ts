@@ -1266,6 +1266,51 @@ test('5i-3. an admin sets what a tool exposes, and the next decision carries it'
   await expect(row).toHaveCount(0);
 });
 
+test('5i-4. the Certification page shows the standard and what is missing', async ({
+  page,
+}) => {
+  const admin = api(t.adminKey);
+  test.skip(
+    !(await hasRoute(admin, '/v1/certification')),
+    'this server has no certification',
+  );
+  // The standard is public, and the same list the page shows.
+  const standard = await (await fetch(`${apiUrl}/v1/certified/standard`)).json();
+  expect(standard.standard).toBe('RB-1');
+  expect(standard.criteria).toHaveLength(8);
+  const status = await admin.get('/v1/certification');
+  expect(status.results).toHaveLength(8);
+  // A fresh organisation has a live policy and does not yet meet the rest.
+  expect(status.met).toBe(false);
+  expect(status.certificate).toBeNull();
+
+  await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
+  await page.getByLabel('Your name').fill('E2E Reviewer');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.goto('/certification');
+  const criteria = page.getByTestId('criteria');
+  await expect(criteria.locator('li')).toHaveCount(8);
+  await expect(criteria.locator('[data-criterion="live_policy"]')).toContainText('holds');
+  await expect(criteria.locator('[data-criterion="people_only"]')).toContainText('to do');
+  await expect(
+    page.getByText('The certificate can be issued once every criterion'),
+  ).toBeVisible();
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/certification.png`,
+      fullPage: true,
+    });
+  }
+  // Nothing is issued while the standard is not met.
+  const refused = await admin.raw('POST', '/v1/certification/issue', {
+    name: 'E2E Acme',
+  });
+  expect([403, 409]).toContain(refused.status);
+});
+
 test('5j. a security tool reads the feed with a key that can do nothing else', async () => {
   const admin = api(t.adminKey);
   test.skip(!(await hasRoute(admin, '/v1/feed')), 'this server has no feed');

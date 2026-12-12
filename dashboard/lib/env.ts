@@ -29,6 +29,21 @@ export function badgeUrl(id: string): string | null {
   return base ? `${base}/${id}/badge.svg` : null;
 }
 
+// Where a certificate can be read by someone outside (ADR 0049):
+// RISKBOUND_CERTIFIED_URL, with the certificate's id added to it. Without
+// it there is only the API's own answer, and no badge.
+export function certifiedUrl(id: string): string | null {
+  const base = process.env.RISKBOUND_CERTIFIED_URL?.trim().replace(/\/+$/, "");
+  if (base) return `${base}/${id}`;
+  const apiBase = publicApiUrl();
+  return apiBase ? `${apiBase}/v1/certified/${id}` : null;
+}
+
+export function certifiedBadgeUrl(id: string): string | null {
+  const base = process.env.RISKBOUND_CERTIFIED_URL?.trim().replace(/\/+$/, "");
+  return base ? `${base}/${id}/badge.svg` : null;
+}
+
 // Where published requirements can be read by someone outside (ADR 0045):
 // RISKBOUND_REQUIRED_URL, with the id added to it. Without it there is only
 // the API's own answer.

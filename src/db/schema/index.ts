@@ -112,6 +112,32 @@ export const people = pgTable('people', {
   lockedUntil: timestamp('locked_until', { withTimezone: true, mode: 'date' }),
 });
 
+// Riskbound Certified (docs/adr/0049): a certificate an organisation holds
+// while it meets the published standard.
+export const certificates = pgTable('certificates', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  publicId: text('public_id').notNull().unique(),
+  name: text('name').notNull(),
+  domain: text('domain').notNull(),
+  standard: text('standard').notNull(),
+  statement: jsonb('statement').$type<Record<string, unknown>>().notNull(),
+  signature: jsonb('signature').$type<Record<string, unknown>>().notNull(),
+  issuedAt: timestamp('issued_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+  issuedBy: text('issued_by').notNull(),
+  status: text('status').$type<'certified' | 'lapsed'>().notNull().default('certified'),
+  checkedAt: timestamp('checked_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+  failing: jsonb('failing').$type<string[]>().notNull().default([]),
+  listedAt: timestamp('listed_at', { withTimezone: true, mode: 'date' }),
+  withdrawnAt: timestamp('withdrawn_at', { withTimezone: true, mode: 'date' }),
+});
+
 // What an admin says a tool exposes (docs/adr/0047). One row for a tool.
 export const toolExposures = pgTable(
   'tool_exposures',
@@ -515,6 +541,12 @@ export type EventType =
   // A password beside a passkey (docs/adr/0046).
   // What an admin says a tool exposes (docs/adr/0047).
   | 'tool.exposure_set'
+  // Riskbound Certified (docs/adr/0049).
+  | 'certificate.issued'
+  | 'certificate.withdrawn'
+  | 'certificate.lapsed'
+  | 'certificate.restored'
+  | 'certificate.listed'
   | 'person.password_set'
   | 'person.sign_in_held'
   | 'tenant.people_only_changed'
