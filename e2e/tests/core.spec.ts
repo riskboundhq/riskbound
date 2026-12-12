@@ -1373,6 +1373,34 @@ test('5i-5. an incident is opened from a decision, added to, and exported as a s
   await expect(page.getByTestId('add-to-incident')).toHaveCount(0);
 });
 
+test('5i-6. the Billing page says what was checked and that paying is not open here', async ({
+  page,
+}) => {
+  const admin = api(t.adminKey);
+  test.skip(!(await hasRoute(admin, '/v1/billing')), 'this server has no billing');
+  await page.goto('/login');
+  await page.getByText('Sign in with an admin API key').click();
+  await page.getByLabel('Your name').fill('E2E Reviewer');
+  await page.getByLabel('Admin API key').fill(t.adminKey);
+  await page.getByRole('button', { name: 'Sign in with the key' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  await page.goto('/billing');
+  await expect(page.getByTestId('billing')).toContainText('Checked this month');
+  await expect(page.getByTestId('billing-status')).toHaveText('No way to pay added');
+  // This stack has no Stripe settings: no button leads anywhere.
+  await expect(
+    page.getByText('Paying for more is not open on this Riskbound yet'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a way to pay' })).toHaveCount(0);
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({
+      path: `${process.env.E2E_SHOTS}/billing.png`,
+      fullPage: true,
+    });
+  }
+});
+
 test('5j. a security tool reads the feed with a key that can do nothing else', async () => {
   const admin = api(t.adminKey);
   test.skip(!(await hasRoute(admin, '/v1/feed')), 'this server has no feed');

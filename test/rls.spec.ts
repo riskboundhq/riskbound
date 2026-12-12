@@ -177,6 +177,10 @@ async function twoTenants() {
         currency, claimed_minor, opened_by)
       select ${tenantId}, c.id, l.id, l.decision_id, '[]'::jsonb, true, 'USD', 100, 'test'
       from c, l`);
+    // billing_accounts (ADR 0051).
+    await t.appDb.execute(sql`
+      insert into billing_accounts (tenant_id, provider_customer_id, status)
+      values (${tenantId}, ${'cus_' + tenantId.slice(0, 8)}, 'active')`);
     // incidents and what is in them (ADR 0050).
     const [incident] = rowsOf<{ id: string }>(
       await t.appDb.execute(sql`

@@ -106,6 +106,11 @@ import {
   CertificationService,
 } from './modules/certification/certification.service';
 import { ExposureController } from './modules/exposure/exposure.controller';
+import {
+  BillingController,
+  BillingWebhookController,
+} from './modules/billing/billing.controller';
+import { BILLING, BillingService } from './modules/billing/billing.service';
 import { IncidentsController } from './modules/incidents/incidents.controller';
 import { INCIDENTS, IncidentsService } from './modules/incidents/incidents.service';
 import { TOOL_EXPOSURE, ToolExposureService } from './modules/exposure/exposure.service';
@@ -199,6 +204,8 @@ const CONTROLLERS = [
   PassportController,
   CertificationController,
   CertifiedController,
+  BillingController,
+  BillingWebhookController,
   IncidentsController,
   ExposureController,
   RequirementsController,
@@ -467,6 +474,27 @@ const PROVIDERS: Provider[] = [
       signer: EventSigner | null,
       keys: SigningKeyStore,
     ) => new PassportService({ db, clock, eventLog, limiter, signer, keys }),
+  },
+  {
+    // Billing (docs/adr/0051). Off unless all three Stripe settings are set.
+    provide: BILLING,
+    inject: [DB, CLOCK, EVENT_LOG, ENV],
+    useFactory: (db: Db, clock: Clock, eventLog: EventLog, env: Env) =>
+      new BillingService({
+        db,
+        clock,
+        eventLog,
+        stripe:
+          env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_ID
+            ? {
+                secretKey: env.STRIPE_SECRET_KEY,
+                webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+                priceId: env.STRIPE_PRICE_ID,
+                meterEvent: env.STRIPE_METER_EVENT,
+              }
+            : null,
+        dashboardUrl: env.DASHBOARD_URL,
+      }),
   },
   {
     // Incidents (docs/adr/0050).
@@ -820,9 +848,11 @@ export class AppModule
     @Inject(EVENT_LOG) private readonly eventLog: EventLog,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(TRACES) private readonly traces: TracesService,
+    @Inject(BILLING) private readonly billing: BillingService,
   ) {}
 
   private purgeTimer: NodeJS.Timeout | null = null;
+  private billingTimer: NodeJS.Timeout | null = null;
 
   // Every request starts with no tenant. The auth guard binds the tenant of
   // the API key, and row-level security keeps the request to it.
@@ -862,10 +892,19 @@ export class AppModule
         .catch((err) => console.error('trace housekeeping failed', err));
     }, TRACE_PURGE_EVERY_MS);
     this.purgeTimer.unref();
+    // Paying organisations' checked actions are reported to Stripe every
+    // hour (ADR 0051). Off, and no timer, without the Stripe settings.
+    if (this.billing.open) {
+      this.billingTimer = setInterval(() => {
+        this.billing.report().catch((err) => console.error('billing report failed', err));
+      }, TRACE_PURGE_EVERY_MS);
+      this.billingTimer.unref();
+    }
   }
 
   async onApplicationShutdown(): Promise<void> {
     if (this.purgeTimer) clearInterval(this.purgeTimer);
+    if (this.billingTimer) clearInterval(this.billingTimer);
     await this.sealing?.stop();
     await this.pool.end();
     this.redis?.disconnect();

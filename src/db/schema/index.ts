@@ -112,6 +112,27 @@ export const people = pgTable('people', {
   lockedUntil: timestamp('locked_until', { withTimezone: true, mode: 'date' }),
 });
 
+// Billing (docs/adr/0051): where an organisation stands with the payment
+// provider. No card and no invoice is held here.
+export const billingAccounts = pgTable('billing_accounts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .unique()
+    .references(() => tenants.id),
+  providerCustomerId: text('provider_customer_id'),
+  providerSubscriptionId: text('provider_subscription_id'),
+  status: text('status')
+    .$type<'none' | 'active' | 'past_due' | 'cancelled'>()
+    .notNull()
+    .default('none'),
+  currentPeriodEnd: timestamp('current_period_end', { withTimezone: true, mode: 'date' }),
+  reportedThrough: timestamp('reported_through', { withTimezone: true, mode: 'date' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+});
+
 // Incidents (docs/adr/0050): what went wrong, kept together.
 export const incidents = pgTable('incidents', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -584,6 +605,8 @@ export type EventType =
   // A password beside a passkey (docs/adr/0046).
   // What an admin says a tool exposes (docs/adr/0047).
   | 'tool.exposure_set'
+  // Billing (docs/adr/0051).
+  | 'billing.changed'
   // Incidents (docs/adr/0050).
   | 'incident.opened'
   | 'incident.item_added'

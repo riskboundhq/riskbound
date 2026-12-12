@@ -122,6 +122,29 @@ const schema = z
     // The address people open the dashboard at, for example
     // https://app.example.com. A passkey belongs to this address and works
     // nowhere else. Without it, nobody can add a passkey or sign in with one.
+    // Billing through Stripe on a hosted Riskbound (docs/adr/0051). All
+    // three must be set, or billing is off: nobody can add a way to pay,
+    // and the allowance refuses as before. The price is made in Stripe, as
+    // a metered price on a meter whose event name is STRIPE_METER_EVENT.
+    STRIPE_SECRET_KEY: z
+      .string()
+      .regex(/^(sk|rk)_(test|live)_[A-Za-z0-9]+$/)
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    STRIPE_WEBHOOK_SECRET: z
+      .string()
+      .regex(/^whsec_[A-Za-z0-9]+$/)
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    STRIPE_PRICE_ID: z
+      .string()
+      .regex(/^price_[A-Za-z0-9]+$/)
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    STRIPE_METER_EVENT: z
+      .string()
+      .regex(/^[a-z0-9_]{1,100}$/)
+      .default('checked_actions'),
     DASHBOARD_URL: z
       .string()
       .url()
